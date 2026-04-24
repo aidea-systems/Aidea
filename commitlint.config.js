@@ -17,7 +17,7 @@ export default {
         'release',
       ],
     ],
-    'subject-case': [2, 'always', 'sentence-case'],
+    'subject-case': [0],
     'body-max-line-length': [0],
   },
 };
