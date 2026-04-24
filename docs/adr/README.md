@@ -1,0 +1,35 @@
+# Architectural Decision Records
+
+ADRs document significant architectural choices. Each ADR is a short markdown file recording the context, decision, alternatives considered, and consequences of a single decision.
+
+## When to write an ADR
+
+- A structural choice that affects multiple modules
+- A choice between meaningful alternatives where the reasoning is non-obvious
+- A decision you'd want to revisit if circumstances changed
+
+## Format
+
+See existing ADRs for examples. Keep them short (1-2 pages). The value is in writing them down, not in detailed prose.
+
+## Numbering
+
+ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place with a status note linking to the superseding ADR.
+
+## Statuses
+
+- `Proposed` — under discussion
+- `Accepted` — active
+- `Superseded by NNNN` — replaced by a later ADR
+- `Deprecated` — no longer relevant
+
+## Current ADRs
+
+- 0001 — Modular monolith over microservices
+- 0002 — Double-entry ledger
+- 0003 — Supabase as managed platform
+- 0004 — Shared database with RLS for tenancy
+- 0005 — Drizzle-owned migrations against Supabase Postgres
+- 0006 — Business tables live in the `app` schema
+- 0007 — Outbox-backed event bus
+- 0008 — SourceRecord preservation

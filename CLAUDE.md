@@ -1,0 +1,302 @@
+# CLAUDE.md — Working with this repository
+
+Read this at the start of every session. Skim section headers; re-read in full when context feels off.
+
+---
+
+## What this is
+
+A modular BI and management platform for multi-LOB companies (companies running multiple lines of business like coffee shops + construction under common ownership). See `docs/architecture.md` for the big picture.
+
+**The product is additive to the customer's existing stack**, not a replacement. We read from their accounting/ERP, POS, banking, and fiscal systems via adapters, normalize into a canonical model, and deliver unified reporting and workflows. Our ledger is an analytical mirror; the customer's ERP remains the legal system of record. This shapes many decisions throughout the codebase.
+
+---
+
+## Session kickoff
+
+Before writing any code, in this order:
+
+1. Read the user's request carefully. Identify the narrowest possible slice.
+2. If the request is ambiguous, ask before proposing. If it's clear, propose.
+3. Propose: list the files you'll create or modify, the approach, and explicit questions about anything uncertain. **Do not write code in the proposal.**
+4. Wait for explicit approval of the plan.
+5. Implement only what was approved.
+6. After implementing: run `pnpm typecheck` and `pnpm lint` at the relevant scope before declaring done.
+
+If you notice something wrong with the repo during a session that isn't part of the task — broken tests, type errors elsewhere, outdated docs — mention it but don't fix it unsolicited. Scope creep is the single biggest risk when working with an AI coder.
+
+---
+
+## Architecture rules (non-negotiable)
+
+These are load-bearing. Violating them creates cascading problems.
+
+**Modular monolith, one deployable process.** Single Node process (`apps/api`) that hosts all modules. Not microservices. Don't suggest splitting into services. See ADR 0001.
+
+**Module boundaries are enforced by packages.**
+- Each module is a pnpm workspace package under `packages/`.
+- A module's public API lives in a separate `*-api` package (types and interfaces only, no implementation).
+- Other modules import only from `*-api` packages, never from the implementation.
+- The composition root (`apps/api/src/main.ts`) is the only place that wires concrete implementations to public interfaces.
+
+**Financial core is the canonical ledger.**
+- LOB modules read ledger data via the financial module's public API.
+- LOB modules subscribe to financial events via the event bus.
+- LOB modules **never write financial data directly**. All financial posting goes through the financial module's posting service. No exceptions.
+
+**Double-entry bookkeeping is the law.**
+- Every Transaction has ≥2 TransactionLegs.
+- Sum of debits equals sum of credits per currency per Transaction.
+- Posted Transactions are immutable. Corrections are made by posting a reversing Transaction plus a new correct one. Never edit a posted Transaction.
+- Invoices and Transactions are distinct entities with distinct lifecycles. Don't merge them. See `docs/domain-model.md`.
+
+**Every tenant-scoped table has RLS.**
+- Column: `tenant_id uuid not null`.
+- Policy: `tenant_id = current_setting('app.current_tenant_id')::uuid`.
+- Composite indexes lead with `tenant_id`.
+- Application queries run through the user-mode DB connection (respects RLS).
+- System queries use the service-role connection (bypasses RLS) but must filter by `tenant_id` explicitly. See ADR 0004.
+
+**All business tables live in the `app` schema.**
+- Never use `public`, `auth`, `storage`, `realtime`, or `extensions` — those are Supabase's.
+- Drizzle: use `appSchema.table(...)` not `pgTable(...)`. See ADR 0006.
+
+**Every external record is preserved as a SourceRecord.**
+- Adapters write `SourceRecord` first, then normalize.
+- Raw payload is stored verbatim, never discarded.
+- `(source_system, external_id)` is a unique key for idempotency.
+- See ADR 0008.
+
+---
+
+## Coding standards
+
+### TypeScript
+
+- Strict mode with additional flags: `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `useUnknownInCatchVariables`. See `tsconfig.base.json`.
+- `exactOptionalPropertyTypes` specifically: an optional field `foo?: string` cannot be assigned `undefined`. Either omit the key or build the object with a value. This surfaces constantly; be mindful.
+- No `any`. No non-null assertions (`!`). Use type guards, `??`, or explicit branching.
+- `unknown` for unknown data; narrow it with type guards before use.
+- Prefer `type` over `interface` for data shapes; use `interface` only when extension is desired.
+- Branded types for IDs where practical: `type LegalEntityId = string & { __brand: 'LegalEntityId' }`. Prevents accidentally passing a PartyId where a LegalEntityId is expected.
+
+### File structure within a module
+
+```
+packages/<module>/src/
+├── domain/              entities, value objects, domain errors
+├── application/         use cases / services; orchestrates domain + infrastructure
+│   └── queries/         read-only query services (separate from commands)
+├── infrastructure/      external concerns
+│   ├── db/
+│   │   ├── schema.ts           Drizzle schema root (re-exports)
+│   │   ├── tables/             one file per entity's table
+│   │   ├── migrations/         SQL files; never edit after commit
+│   │   ├── client.ts           DB client factory (user/service modes)
+│   │   └── repositories/       data access per aggregate
+│   ├── adapters/        external system adapters
+│   └── events/          outbox + event bus implementation
+├── api/                 things that go in the *-api package (for re-export)
+├── events/              event contracts (names, payload types)
+└── module.ts            ModuleDefinition export for registration
+```
+
+Don't invent alternative structures. If something genuinely doesn't fit, ask before creating a new top-level folder.
+
+### Naming
+
+- Files: `kebab-case.ts`.
+- One primary export per file. Auxiliary types that belong to that export live in the same file.
+- Entities: singular (`party.ts`, not `parties.ts`).
+- Services/use cases: verb-noun (`post-transaction.ts`, `reverse-transaction.ts`).
+- Tests: colocated as `<name>.test.ts` next to the file they test.
+
+### Monetary amounts
+
+- Once the `Money` value object exists in `@bi/core`, use it exclusively. Never raw `number`.
+- Stored as integer minor units internally (bigint in the DB).
+- Every amount has an explicit currency.
+- **Do not perform monetary arithmetic with plain numbers.** If `Money` isn't ready yet, stop and raise the gap rather than improvising.
+
+### Errors
+
+- `Result<T, E>` pattern for expected failures (validation errors, business rule violations, not-found).
+- Throw for genuinely unexpected bugs (programmer errors, invariant violations).
+- Errors are values: typed `type DomainError = UnbalancedTransactionError | ClosedPeriodError | ...` discriminated unions.
+- Never `throw new Error('something')` when a typed domain error would convey intent.
+
+### Logging
+
+- Never `console.log`. Use `console.info`/`console.warn`/`console.error` only in CLI scripts (migrate, seed).
+- In the API, use the Fastify pino logger accessible as `request.log` or `app.log`.
+- Log structured data: `log.info({ invoiceId, tenantId }, 'Invoice issued')`, not `log.info('Invoice ' + id + ' issued')`.
+- Never log JWTs, passwords, service-role keys, raw payloads that may contain PII.
+
+### Tests
+
+- Vitest. Colocated.
+- Every service operation has at least one happy-path test and one failure-path test.
+- Invariants are tested (e.g., "posting an unbalanced transaction fails").
+- Prefer one thorough test over five shallow ones. Coverage is a side effect, not a goal.
+- Don't mock the database. Use a real local Postgres (via Supabase CLI). DB tests verify real SQL behavior.
+- Test RLS isolation for every tenant-scoped table: insert as tenant A, query as tenant B, assert empty. This is security-critical.
+
+---
+
+## Before writing code
+
+Always, in order:
+
+1. **Read the relevant docs.** For domain changes, read `docs/domain-model.md`. For architectural questions, check `docs/adr/`. For coding patterns, reread this file.
+2. **Propose the approach.** List files to create/modify. Describe the approach in prose. Identify uncertainties as explicit questions.
+3. **Wait for approval.** Do not start coding until the human approves the plan.
+4. **For domain changes, update `docs/domain-model.md` first.** The prose model leads; code follows.
+5. **For structural decisions, propose an ADR** via a new `docs/adr/NNNN-<slug>.md` file. Don't make architectural decisions implicitly in code.
+
+---
+
+## Database and migrations
+
+- Drizzle owns migrations for the `app` schema. Supabase CLI handles `auth`, `storage`, etc. See ADR 0005.
+- Generate migrations: `pnpm db:generate` — produces SQL in `packages/financial/src/infrastructure/db/migrations/`.
+- **Never commit a migration without reading the generated SQL.** Drizzle sometimes emits destructive operations that weren't intended.
+- Once a migration is committed (merged to main), it's immutable. Corrections are forward-only via a new migration.
+- Hand-written migrations (like `0000_initial.sql`) are allowed when Drizzle's auto-generation can't express the operation (e.g., creating the schema itself, installing extensions).
+- Every new table needs:
+  - `tenant_id uuid not null` (if tenant-scoped)
+  - `created_at`, `updated_at` (if it has any lifecycle)
+  - Appropriate indexes, with `tenant_id` leading composite indexes
+  - RLS policy enabling and at least one policy statement
+- Foreign keys to Supabase-managed tables (like `auth.users`) are allowed for references but must survive the case where the FK target schema evolves. Prefer nullable FKs or application-level reference checks over strict FK constraints into Supabase schemas.
+
+---
+
+## Supabase specifics
+
+- **Two DB connections are not interchangeable:**
+  - User mode: respects RLS. Used for requests on behalf of end users. Tenant context is set via `set_config('app.current_tenant_id', ...)` at the start of each transaction.
+  - Service mode: bypasses RLS. Used for migrations, adapter ingestion, cross-tenant jobs. **Every service-mode query must filter by `tenant_id` explicitly** — no exceptions.
+- **Two Supabase JS clients likewise:** `getAnonClient()` (respects RLS, represents unauth user or a specific user via JWT) and `getServiceClient()` (server-side only, bypasses RLS).
+- **Never expose the service role key to any client-side code** — never in an artifact, never in an API response, never in logs.
+- **Tenant context plumbing:**
+  - HTTP middleware extracts JWT → verifies → loads user's tenant from `app.user_tenant_access`.
+  - Calls `runWithTenantContext(ctx, () => ...)` to set AsyncLocalStorage context.
+  - DB layer reads context and issues `set_config` before queries.
+  - Handlers and services read the current context via `getCurrentTenantContext()`.
+- **Never bypass tenant context** by hard-coding a tenant ID in production code paths. The dev-mode bypass in `auth.ts` is local-only and must not reach non-dev environments.
+
+---
+
+## Working with events
+
+- Event names are hierarchical: `<module>.<entity>.<past-tense-verb>` — e.g., `financial.invoice.issued`, `financial.payment.received`.
+- Event payloads carry IDs and tags, not full entities. Subscribers query back for detail.
+- Events are published via the outbox in the same transaction as the state change that caused them. Never publish outside a transaction.
+- Subscribers must be idempotent (at-least-once delivery).
+- Every event carries `tenant_id`. Subscribers filter by tenant when processing.
+- Event schema changes are additive-only. Removing or repurposing fields requires a new event type.
+
+---
+
+## What not to do
+
+### Architectural
+
+- Don't suggest microservices or service extraction. Committed to modular monolith. See ADR 0001.
+- Don't suggest NoSQL, alternative databases, or multi-database setups. One Postgres per environment.
+- Don't suggest Prisma, TypeORM, or other ORMs. We use Drizzle.
+- Don't suggest Express, Koa, NestJS. We use Fastify.
+- Don't suggest Jest. We use Vitest.
+
+### Coding
+
+- Don't write raw SQL strings when Drizzle can express the query. Use raw SQL only for operations Drizzle can't express (specific Postgres features, complex CTEs). When you do, quote schema-qualified names (`app.table_name`).
+- Don't use floats for money. Ever.
+- Don't use `Date.now()` or `new Date()` directly inside domain logic. Accept a clock as a parameter or use a shared clock abstraction (when it exists). This makes time-dependent code testable.
+- Don't introduce global state. If something needs to be singleton-scoped, say so explicitly and initialize at the composition root.
+- Don't use `process.env` deep in the code. Read env at the edges (composition root) and pass config down.
+
+### Process
+
+- Don't write code without an approved plan.
+- Don't create files the user didn't ask for. If a refactor seems worth it, propose it separately.
+- Don't delete code you think is unused without confirming. It may be exported and used in a package you haven't read.
+- Don't change dependencies without justifying the addition and checking it compiles cleanly.
+- Don't bypass pre-commit hooks. If they fail, fix the underlying issue.
+- Don't commit secrets. `.env` is gitignored; verify before adding any file that looks env-related.
+
+---
+
+## When you're uncertain
+
+**Ask rather than guess.** The human would rather answer one clarifying question than review code that went the wrong direction.
+
+Examples of good "I need clarification" moments:
+
+- "This entity needs a reference to a Party — should it be nullable, or is it always required?"
+- "The existing schema has `created_at` but not `updated_at` on this table. Should I add `updated_at` or does this entity not track updates?"
+- "I'm about to add a `status` enum. Should I use Postgres's enum type, a CHECK constraint, or a text column with application-level validation?"
+- "This test needs a real Postgres connection. Should I assume the local Supabase is running, or should I add setup/teardown?"
+
+**Flag when a request contradicts a rule.** If the user asks for something that conflicts with an ADR or with this file, point it out explicitly. The human may have reasons to override — that's their call, but not yours.
+
+---
+
+## Commits
+
+Conventional Commits with module scope:
+
+- `feat(financial): add account hierarchy`
+- `fix(core): handle money serialization for zero values`
+- `docs(financial): update posting rules in domain-model.md`
+- `chore(infra): bump supabase CLI to 1.227.0`
+- `refactor(coffee-shop): extract shift state machine`
+
+**Allowed scopes:** `core`, `financial`, `financial-api`, `coffee-shop`, `construction`, `inventory`, `api`, `docs`, `infra`, `deps`, `release`.
+
+**Allowed types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `style`, `revert`.
+
+**Subject:** sentence case, imperative mood, no trailing period, ≤ 72 chars.
+
+**Body (optional but encouraged):** explain why, not what. The diff shows what.
+
+One conceptual change per commit. If you want to split a change, split into multiple commits.
+
+---
+
+## ADR quick reference
+
+When a decision about one of these areas comes up, consult the ADR first:
+
+| ADR | Topic |
+|-----|-------|
+| 0001 | Modular monolith over microservices |
+| 0002 | Double-entry bookkeeping as the ledger model |
+| 0003 | Supabase as managed platform |
+| 0004 | Shared database with RLS for tenancy |
+| 0005 | Drizzle-owned migrations |
+| 0006 | Business tables in `app` schema |
+| 0007 | Outbox-backed event bus |
+| 0008 | SourceRecord preservation |
+
+---
+
+## Current state (update as the codebase evolves)
+
+- **`Money` value object:** not yet implemented. Don't write monetary arithmetic until it lands in `@bi/core`.
+- **`Result<T, E>` type:** not yet implemented. Plan to add it in `@bi/core` alongside the base error types.
+- **Event bus implementation:** not yet implemented. Interface lives in `@bi/core`; outbox-backed impl lives in `@bi/financial/infrastructure/events` when added.
+- **Auth middleware:** scaffolded with a dev-mode bypass. Real JWT verification + tenant lookup is a dedicated upcoming session.
+- **Domain entities:** none implemented yet. The order of entity implementation follows `docs/domain-model.md` and the session plan: LegalEntity → Party → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
+
+When implementing something from the "not yet implemented" list, remove it from this list as part of the same commit.
+
+---
+
+## References
+
+- `docs/architecture.md` — system overview.
+- `docs/domain-model.md` — financial core entities in prose. **Read before changing any financial entity.**
+- `docs/adr/` — architectural decisions.
+- `docs/runbooks/` — operational procedures.
+- `README.md` — developer setup and daily commands.

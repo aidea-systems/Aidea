@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist"
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"],
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/financial-api" },
+    { "path": "../../packages/financial" },
+    { "path": "../../packages/module-coffee-shop" },
+    { "path": "../../packages/module-construction" }
+  ]
+}

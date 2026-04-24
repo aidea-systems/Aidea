@@ -1,0 +1,98 @@
+# BI Platform
+
+Modular BI and management platform for multi-LOB companies.
+
+## Getting started
+
+### Prerequisites
+
+- Node 22+ (`.nvmrc` pins the version; use `nvm use` if you have nvm)
+- pnpm 9+ (`corepack enable` or `npm install -g pnpm`)
+- Docker (the Supabase CLI uses Docker under the hood to run local services)
+- A Supabase account (free tier is fine for getting started)
+
+### First-time setup
+
+```bash
+# 1. Install dependencies
+pnpm install
+
+# 2. Start local Supabase stack (Postgres, Auth, Studio, etc.)
+#    First run downloads images; takes a few minutes.
+pnpm supabase:start
+
+# 3. Copy env template and fill in the keys from step 2's output
+cp .env.example .env
+# Edit .env: paste the anon key and service_role key that
+# `pnpm supabase:start` printed. Also visible via `pnpm supabase:status`.
+
+# 4. Run migrations
+pnpm db:migrate
+
+# 5. Seed development data
+pnpm db:seed
+
+# 6. Start the API
+pnpm dev
+```
+
+The API runs on http://localhost:3000.
+Supabase Studio (DB browser) runs on http://localhost:54323.
+
+### Daily workflow
+
+```bash
+pnpm supabase:start   # if not already running
+pnpm dev              # start the API with hot reload
+```
+
+To reset the local database (drops everything, re-runs migrations and seeds):
+
+```bash
+pnpm supabase:reset
+pnpm db:migrate
+pnpm db:seed
+```
+
+## Repository structure
+
+- `apps/api` — the deployable API process (Fastify).
+- `packages/core` — shared primitives (Money, Result, tenant context, event bus, Supabase client).
+- `packages/financial` — financial module: ledger, invoices, payments, adapters, migrations.
+- `packages/financial-api` — public interface of the financial module (types only).
+- `packages/module-coffee-shop` — coffee shop LOB module.
+- `packages/module-construction` — construction LOB module.
+- `supabase/` — Supabase CLI configuration and Auth/Storage/Realtime settings.
+- `docs/` — architecture, domain model, ADRs, runbooks.
+
+## Database
+
+Postgres is provided by Supabase (locally via `supabase start`, in cloud via a Supabase project). Schema migrations are owned per-module and run via Drizzle. See `docs/adr/0005-drizzle-owned-migrations.md`.
+
+All business tables live in the `app` schema. The `public`, `auth`, `storage`, `realtime`, and `extensions` schemas are managed by Supabase and we don't touch them directly. See `docs/adr/0006-app-schema.md`.
+
+Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-shared-db-rls-tenancy.md`.
+
+## Documentation
+
+- `docs/architecture.md` — system overview.
+- `docs/domain-model.md` — financial core domain (prose source of truth).
+- `docs/adr/` — architectural decision records.
+- `CLAUDE.md` — instructions for Claude Code when working in this repo.
+
+## Development commands
+
+- `pnpm dev` — watch mode for all packages.
+- `pnpm test` — run all tests.
+- `pnpm typecheck` — TypeScript checks across all packages.
+- `pnpm lint` — Biome linting.
+- `pnpm lint:fix` — auto-fix.
+- `pnpm supabase:start` / `supabase:stop` / `supabase:status` — manage local Supabase.
+- `pnpm supabase:reset` — wipe local DB and re-run migrations.
+- `pnpm db:migrate` — run Drizzle migrations.
+- `pnpm db:generate` — generate new migration from schema changes.
+- `pnpm db:seed` — seed development data.
+
+## Commits
+
+Conventional Commits with enforced module scopes. See `CLAUDE.md` for the rules.

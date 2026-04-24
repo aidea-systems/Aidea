@@ -1,0 +1,42 @@
+{
+  "name": "bi-platform",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Modular BI and management platform for multi-LOB companies",
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=9"
+  },
+  "packageManager": "pnpm@9.12.0",
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop",
+    "supabase:status": "supabase status",
+    "supabase:reset": "supabase db reset",
+    "supabase:studio": "open http://localhost:54323",
+    "db:migrate": "pnpm --filter @bi/financial run db:migrate",
+    "db:generate": "pnpm --filter @bi/financial run db:generate",
+    "db:seed": "pnpm --filter @bi/financial run db:seed",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.0",
+    "@commitlint/cli": "^19.0.0",
+    "@commitlint/config-conventional": "^19.0.0",
+    "husky": "^9.0.0",
+    "lint-staged": "^15.0.0",
+    "supabase": "^1.200.0",
+    "typescript": "^5.7.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,json}": ["biome check --write --no-errors-on-unmatched"],
+    "*.md": ["biome format --write --no-errors-on-unmatched"]
+  }
+}

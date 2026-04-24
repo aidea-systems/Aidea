@@ -1,0 +1,11 @@
+/**
+ * Implementation of the financial module.
+ *
+ * LOB modules should import from @bi/financial-api, not from here.
+ * apps/api imports from here at the composition root to wire up the
+ * module registry.
+ *
+ * Exports will be added incrementally.
+ */
+
+export {};

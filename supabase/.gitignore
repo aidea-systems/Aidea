@@ -1,0 +1,4 @@
+# Supabase CLI runtime artifacts — do not commit
+.branches
+.temp
+seed-output.sql
