@@ -1,14 +1,16 @@
 import { type TenantContext, enterTenantContext } from '@bi/core';
 import { type Database, userTenantAccess } from '@bi/financial';
 import { and, eq } from 'drizzle-orm';
-import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import type { JwtVerifier } from '../auth/verify-jwt.js';
 
 /**
  * Auth plugin.
  *
- * Registers a global onRequest hook that:
+ * Registers an onRequest hook scoped to the encapsulation context where
+ * THIS plugin is registered (not a child scope of its own — see fastify-plugin
+ * below). The hook:
  *   1. Honours the dev-mode bypass when both gates are set (NODE_ENV !== 'production'
  *      AND BI_DEV_AUTH_BYPASS=1). Synthesises a TenantContext from BI_DEV_TENANT_ID
  *      and BI_DEV_USER_ID and skips JWT verification.
@@ -18,8 +20,12 @@ import type { JwtVerifier } from '../auth/verify-jwt.js';
  *      by design — no tenant context exists yet), resolves the tenant, and
  *      enters the AsyncLocalStorage frame via `enterTenantContext`.
  *
- * Plugin ordering matters: routes that should skip auth (e.g. `/health`) MUST
- * be registered BEFORE this plugin so the onRequest hook never fires for them.
+ * The plugin is wrapped with `fastify-plugin` so its addHook bypasses Fastify's
+ * default per-plugin encapsulation and applies to the PARENT scope where the
+ * plugin was registered. The composition root registers this plugin INSIDE an
+ * inner encapsulation scope so the hook applies only to that scope's siblings
+ * (the protected routes). Public routes (e.g. /health) live as siblings of
+ * that inner scope at the outer app level; the hook never fires for them.
  *
  * One mechanism: `getCurrentTenantContext()` reads from AsyncLocalStorage and
  * nothing else. There is no `req.tenantContext` parallel reader.
@@ -114,8 +120,3 @@ export const authPlugin = fp<AuthPluginOptions>(authPluginInner, {
   name: 'auth',
   fastify: '5.x',
 });
-
-// Re-exported for callers that want to type a Fastify instance after the
-// plugin has registered. No request decoration is added (we use ALS), but
-// importing this signals the dependency.
-export type AppWithAuth = FastifyInstance;
