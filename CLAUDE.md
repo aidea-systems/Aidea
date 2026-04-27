@@ -180,6 +180,14 @@ Always, in order:
   - `created_at`, `updated_at` (if it has any lifecycle)
   - Appropriate indexes, with `tenant_id` leading composite indexes
   - RLS policy enabling and at least one policy statement
+- Every new table is classified as either tenant-scoped or control-plane (see ADR 0010):
+  - Tenant-scoped tables carry `tenant_id uuid not null` and have an RLS policy `tenant_id = current_setting('app.current_tenant_id')::uuid`. This is the default for business entities.
+  - Control-plane tables do not carry `tenant_id`. They model cross-tenant concerns (the tenants registry, user-to-tenant mappings, future billing or operator audit). RLS shape varies per table.
+  - Every table in the `app` schema gets `ENABLE ROW LEVEL SECURITY`, regardless of whether it has policies. Absence of a policy means `app_user` sees nothing; only `app_service` (via BYPASSRLS) accesses such tables. Deny-by-default is the failure mode.
+  - There is no third category. A table that "logically belongs to a tenant but happens not to have `tenant_id`" is a bug — pick one classification.
+
+
+
 - Foreign keys to Supabase-managed tables (like `auth.users`) are allowed for references but must survive the case where the FK target schema evolves. Prefer nullable FKs or application-level reference checks over strict FK constraints into Supabase schemas.
 
 ---
@@ -192,13 +200,15 @@ Always, in order:
 - **Two Supabase JS clients likewise:** `getAnonClient()` (respects RLS, represents unauth user or a specific user via JWT) and `getServiceClient()` (server-side only, bypasses RLS).
 - **Never expose the service role key to any client-side code** - never in an artifact, never in an API response, never in logs.
   **Tenant context plumbing:**
-    - HTTP middleware extracts JWT → verifies via Supabase JWKS → loads user's tenant from `app.user_tenant_access`.
-    - Calls `runWithTenantContext(ctx, () => ...)` to set the AsyncLocalStorage frame.
-    - DB layer reads context inside `withTenantTx(...)` and issues `set_config('app.current_tenant_id', $1, true)` at the start of each transaction. The `true` makes it transaction-scoped - critical because connections are pooled and pre-set values would leak between requests.
+    - HTTP middleware extracts JWT → verifies via Supabase JWKS using jose (issuer and audience always checked) → loads user's tenant access from app.user_tenant_access via service-mode → resolves a single tenant (single-access: automatic; multi-access with x-tenant-id: that tenant; multi-access without header: 400; no access or wrong tenant: 403).
+    - Calls runWithTenantContext(ctx, () => ...) to set the AsyncLocalStorage frame. TenantContext carries { tenantId, userId, roles }.
+    - DB layer reads context inside withTenantTx(...) and issues both set_config('app.current_tenant_id', $1, true) and set_config('app.current_user_id', $2, true) at the start of each transaction. The true makes them transaction-scoped — critical because connections are pooled and pre-set values would leak between requests.
     - Handlers and services read the current context via `getCurrentTenantContext()`.
-    - Service-mode operations (migrations, adapters, cross-tenant jobs) use `withExplicitTenant(tenantId, ...)` instead, taking the tenant ID as an explicit parameter rather than reading from context.
-    - **Never set `app.current_tenant_id` outside one of these helpers.** Direct `set_config` calls bypass the safety contract.
-  - **Never bypass tenant context** by hard-coding a tenant ID in production code paths. The dev-mode bypass in `auth.ts` is local-only and must not reach non-dev environments.
+    - Service-mode operations (migrations, adapters, cross-tenant jobs) use withExplicitTenant(tenantId, actorId, ...) instead, taking both IDs as explicit parameters. For system-originated work where there is no human actor, actorId is SYSTEM_ACTOR_ID from @bi/core/runtime.
+    - **Never set `app.current_tenant_id` or `app.current_user_id` outside one of these helpers.** Direct `set_config` calls bypass the safety contract.
+  - **Never bypass tenant context** by hard-coding a tenant ID in production code paths. The dev-mode bypass in `auth.ts` is local-only and must not reach non-dev environments. The dev-mode bypass in auth.ts is gated on both NODE_ENV !== 'production' and BI_DEV_AUTH_BYPASS=1, and must not reach non-dev environments.
+
+
 
 ---
 
