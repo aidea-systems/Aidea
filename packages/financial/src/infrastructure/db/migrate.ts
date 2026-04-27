@@ -1,12 +1,15 @@
+import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
-import { createDbClient } from './client.js';
+import postgres from 'postgres';
 
 /**
  * Runs Drizzle migrations against the configured database.
  *
- * Uses the service-role connection because migrations need to bypass RLS
- * and create schemas/tables. This is the one place where bypassing RLS
- * is correct by design.
+ * Migrations connect as the Postgres superuser (`DATABASE_URL`) — not via
+ * `app_service` — because they need to create tables, manage RLS policies,
+ * and grant privileges, all of which require ownership semantics that
+ * BYPASSRLS alone doesn't cover. ADR 0010 intentionally separates role
+ * creation (scripts/bootstrap-roles.sql) from schema migrations.
  */
 
 async function main() {
@@ -15,11 +18,8 @@ async function main() {
     throw new Error('DATABASE_URL is required to run migrations');
   }
 
-  const { client, db } = createDbClient({
-    databaseUrl,
-    mode: 'service',
-    maxConnections: 1,
-  });
+  const client = postgres(databaseUrl, { max: 1, prepare: false });
+  const db = drizzle(client);
 
   console.info('Running migrations...');
   await migrate(db, {
@@ -29,6 +29,7 @@ async function main() {
   });
 
   console.info('Migrations complete.');
+  await client.end();
 }
 
 main().catch((err) => {

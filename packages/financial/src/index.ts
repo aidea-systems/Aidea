@@ -8,4 +8,9 @@
  * Exports will be added incrementally.
  */
 
-export {};
+export {
+  type Database,
+  type DbClientOptions,
+  getUserModeDb,
+  getServiceModeDb,
+} from './infrastructure/db/client.js';

@@ -1,47 +1,49 @@
-import { drizzle } from 'drizzle-orm/postgres-js';
+import { type PostgresJsDatabase, drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
 /**
- * Two connection modes exist for a reason:
+ * Two distinct DB connection modes per ADR 0010.
  *
- * - `user`: a regular Postgres connection that honors RLS policies.
- *   Use for any query made on behalf of an end user. The tenant context
- *   (set via `set_config('app.current_tenant_id', ...)`) determines what
- *   rows are visible. This is how day-to-day application queries run.
+ *  - `getUserModeDb`    — connects as `app_user` (no BYPASSRLS). Used for
+ *    request handlers acting on behalf of an authenticated user. Tenant
+ *    context is set via `set_config('app.current_tenant_id', ...)` at the
+ *    start of each transaction (Part 2 lands the helper).
  *
- * - `service`: a service-role connection that bypasses RLS.
- *   Use for system operations: migrations, cross-tenant jobs, adapter
- *   ingestion that resolves tenant from payload, admin tooling. With great
- *   power comes great responsibility - any query on this client that
- *   forgets to filter by tenant_id is a data leak.
+ *  - `getServiceModeDb` — connects as `app_service` (BYPASSRLS). Used for
+ *    system jobs, adapter ingestion, cross-tenant maintenance, and the
+ *    auth middleware (which is necessarily cross-tenant). Every query
+ *    issued through this client must filter by tenant_id explicitly —
+ *    no exceptions.
  *
- * The distinction is load-bearing. Never paper over it with a "just use
- * service role, it's simpler" shortcut - that's how multi-tenant systems
- * leak data between customers.
+ * The two factories return the same `Database` type by design: repository
+ * code shouldn't care which mode it got. Selecting the right mode is the
+ * caller's responsibility (request flow vs. system flow). Roles are created
+ * out-of-band via scripts/bootstrap-roles.sql.
+ *
+ * Both factories use `prepare: false` because Supavisor runs in transaction
+ * mode by default; prepared statements don't survive between transactions
+ * across pooled connections. Locally (direct connection) it's harmless.
  */
 
-export type DbMode = 'user' | 'service';
+export type Database = PostgresJsDatabase;
 
-export interface DbClientConfig {
+export interface DbClientOptions {
   databaseUrl: string;
-  mode: DbMode;
   maxConnections?: number;
 }
 
-export function createDbClient(config: DbClientConfig) {
-  const client = postgres(config.databaseUrl, {
-    max: config.maxConnections ?? 10,
-    // Transaction-scoped session variables require sessions, not transactions,
-    // from the pooler. If you use Supavisor in transaction mode, tenant context
-    // must be re-set per transaction.
+function createDb(opts: DbClientOptions): Database {
+  const client = postgres(opts.databaseUrl, {
+    max: opts.maxConnections ?? 10,
     prepare: false,
   });
-
-  return {
-    client,
-    db: drizzle(client),
-    mode: config.mode,
-  };
+  return drizzle(client);
 }
 
-export type Database = ReturnType<typeof createDbClient>['db'];
+export function getUserModeDb(opts: DbClientOptions): Database {
+  return createDb(opts);
+}
+
+export function getServiceModeDb(opts: DbClientOptions): Database {
+  return createDb(opts);
+}
