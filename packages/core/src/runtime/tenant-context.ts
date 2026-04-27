@@ -1,51 +1,58 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
- * Request-scoped tenant context.
+ * Request-scoped tenant context. See ADR 0010.
  *
- * AsyncLocalStorage propagates context through async boundaries without
- * having to pass it explicitly through every function call. Set once in
- * the HTTP middleware; read anywhere downstream.
+ * Set by the auth middleware via `runWithTenantContext`; read anywhere
+ * downstream via `getCurrentTenantContext`. Propagation across async
+ * boundaries is handled by Node's AsyncLocalStorage.
  *
- * Every database query that might touch tenant data must either:
- *  (a) read the current tenant from this context and apply it as a filter, or
- *  (b) be explicitly marked as cross-tenant (system jobs, admin tools)
- *
- * For RLS-enforced queries via the user-mode DB client, the tenant is
- * set on the Postgres session via `set_config('app.current_tenant_id', ...)`
- * at the start of each transaction. RLS policies read from there.
- * This TypeScript-side context is what tells the middleware what value to set.
+ * The shape is deliberately minimal: anything finer-grained (a specific
+ * LegalEntity for the current request, a JWT for PostgREST passthrough)
+ * does NOT live here. Those are scope-specific and would invite ambient
+ * coupling.
  */
 
-export interface TenantContext {
+export type TenantContext = {
   tenantId: string;
   userId: string;
-  legalEntityId?: string;
-  roles: string[];
-  /**
-   * JWT of the user making the request. Used when calling Supabase PostgREST
-   * on behalf of the user (rare - most queries go through Drizzle).
-   */
-  jwt?: string;
+  roles: readonly string[];
+};
+
+export class MissingTenantContextError extends Error {
+  override readonly name = 'MissingTenantContextError' as const;
+  constructor() {
+    super(
+      'No tenant context set. Call runWithTenantContext() in the auth middleware ' +
+        'before invoking code that needs the current tenant. System jobs that run ' +
+        'cross-tenant must use withExplicitTenant(...) instead.',
+    );
+  }
 }
 
 const storage = new AsyncLocalStorage<TenantContext>();
 
-export function runWithTenantContext<T>(context: TenantContext, fn: () => T): T {
-  return storage.run(context, fn);
+export function runWithTenantContext<T>(ctx: TenantContext, fn: () => T): T {
+  return storage.run(ctx, fn);
 }
 
+/**
+ * Returns the active tenant context, throwing if none is set.
+ * Calling this without a context is a programming error — the caller forgot
+ * to wrap their work in `runWithTenantContext` (request handlers) or to use
+ * `withExplicitTenant` (system jobs / adapters).
+ */
 export function getCurrentTenantContext(): TenantContext {
   const ctx = storage.getStore();
-  if (!ctx) {
-    throw new Error(
-      'No tenant context set. This code path must run inside runWithTenantContext(). ' +
-        'System jobs that run cross-tenant should use explicit tenant IDs, not this getter.',
-    );
-  }
+  if (!ctx) throw new MissingTenantContextError();
   return ctx;
 }
 
+/**
+ * Returns the active tenant context if one is set, or `undefined` otherwise.
+ * Use sparingly — most call sites should use `getCurrentTenantContext` and
+ * fail loud if context is missing.
+ */
 export function tryGetCurrentTenantContext(): TenantContext | undefined {
   return storage.getStore();
 }
