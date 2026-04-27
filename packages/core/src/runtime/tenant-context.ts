@@ -32,8 +32,32 @@ export class MissingTenantContextError extends Error {
 
 const storage = new AsyncLocalStorage<TenantContext>();
 
+/**
+ * Synchronous nested scope. Sets the context for the duration of `fn` and
+ * restores the previous frame (or absence of one) when `fn` returns. Use this
+ * in tests, system jobs, library helpers, and anywhere the frame should close
+ * with the callback.
+ *
+ * For HTTP request lifetimes — where the frame must persist for the rest of
+ * the request without wrapping handlers in a callback — use
+ * `enterTenantContext` instead.
+ */
 export function runWithTenantContext<T>(ctx: TenantContext, fn: () => T): T {
   return storage.run(ctx, fn);
+}
+
+/**
+ * Fire-and-forget: binds the context for the rest of the current async chain
+ * via `als.enterWith`. Returns immediately; subsequent code in the same
+ * request lifecycle (Fastify handlers, onResponse hooks, error handlers) sees
+ * the context via `getCurrentTenantContext`.
+ *
+ * Use this only in HTTP-style hooks (e.g., the auth middleware's onRequest).
+ * Anywhere else, prefer `runWithTenantContext` so the frame closes when the
+ * scope ends.
+ */
+export function enterTenantContext(ctx: TenantContext): void {
+  storage.enterWith(ctx);
 }
 
 /**
