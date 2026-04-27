@@ -326,7 +326,8 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 ### Required RLS
 
 - `alter table <name> enable row level security;`
-- A policy `tenant_isolation` filtering on `tenant_id = current_setting('app.current_tenant_id')::uuid`
+- A policy `tenant_isolation` filtering on `tenant_id = current_setting('app.current_tenant_id', true)::uuid`
+- **Always use the two-argument form `current_setting(name, true)` in RLS policies.** The single-argument form throws `unrecognized configuration parameter` when the GUC is unset, and Postgres evaluates RLS USING clauses for every query against the table — making the policy reject any query outside a `withTenantTx` frame. The two-argument form returns NULL when unset, the policy correctly returns no rows, and `withTenantTx`-wrapped queries are unaffected. This matches ADR 0010's intent that "a user with no context sees nothing," not "a user with no context errors."
 
 ### Required indexes
 
