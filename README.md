@@ -26,15 +26,53 @@ cp .env.example .env
 # Edit .env: paste the anon key and service_role key that
 # `pnpm supabase:start` printed. Also visible via `pnpm supabase:status`.
 
-# 4. Run migrations
+# 4. Bootstrap the application database roles (one-time per environment).
+#    See "One-time: bootstrap database roles" below.
+psql "$DATABASE_URL" -f scripts/bootstrap-roles.sql
+
+# 5. Run migrations
 pnpm db:migrate
 
-# 5. Seed development data
+# 6. Seed development data
 pnpm db:seed
 
-# 6. Start the API
+# 7. Start the API
 pnpm dev
 ```
+
+### One-time: bootstrap database roles
+
+Before running migrations the first time on any environment, a Postgres
+superuser must run [scripts/bootstrap-roles.sql](scripts/bootstrap-roles.sql)
+to create the `app_user` and `app_service` Postgres roles. Per ADR 0010, role
+creation is intentionally separate from schema migrations — migrations only
+`GRANT` privileges to roles that are assumed to exist.
+
+**Local:**
+
+```bash
+psql "$DATABASE_URL" -f scripts/bootstrap-roles.sql
+```
+
+The local-dev passwords default to `app_user_dev` and `app_service_dev`,
+matching the values baked into `.env.example`'s
+`SUPABASE_USER_MODE_DB_URL` / `SUPABASE_SERVICE_MODE_DB_URL`.
+
+**Production / hosted Supabase:** override the passwords explicitly via
+environment variables before invoking psql:
+
+```bash
+APP_USER_PASSWORD='...' APP_SERVICE_PASSWORD='...' \
+  psql "$DATABASE_URL" -f scripts/bootstrap-roles.sql
+```
+
+Or paste the script into the Supabase project's SQL editor as the `postgres`
+superuser, replacing the `\set` lines with literal passwords first. The
+passwords must match the application's `SUPABASE_USER_MODE_DB_URL` and
+`SUPABASE_SERVICE_MODE_DB_URL` env vars.
+
+The script is idempotent: re-running it leaves existing roles untouched. To
+rotate a password, run `ALTER ROLE app_user PASSWORD '...'` explicitly.
 
 The API runs on http://localhost:3000.
 Supabase Studio (DB browser) runs on http://localhost:54323.
