@@ -10,7 +10,9 @@
 -- Role creation is intentionally separate from schema migrations: migrations
 -- only GRANT privileges to roles that are assumed to exist (ADR 0010). This
 -- script must be run once per environment by a Postgres superuser BEFORE the
--- first migration.
+-- first migration. Schema-level GRANTs live with the migrations that create
+-- those schemas; this script does not touch schemas (the `app` schema doesn't
+-- yet exist at bootstrap time).
 --
 -- IMPORTANT: Local-dev defaults (`app_user_dev`, `app_service_dev`) are fine
 -- for local Supabase only. Production MUST override via APP_USER_PASSWORD and
@@ -28,23 +30,13 @@
 \set app_user_password `echo "${APP_USER_PASSWORD:-app_user_dev}"`
 \set app_service_password `echo "${APP_SERVICE_PASSWORD:-app_service_dev}"`
 
-do $$
-begin
-  if not exists (select 1 from pg_roles where rolname = 'app_user') then
-    execute format('create role app_user login password %L', :'app_user_password');
-  end if;
-end
-$$;
+-- psql's `:'var'` substitution is suppressed inside dollar-quoted DO blocks,
+-- so we use `\gexec`: the SELECT below produces either a CREATE ROLE statement
+-- (if the role doesn't exist) or an empty result, and `\gexec` runs whatever
+-- the SELECT returned as SQL.
 
-do $$
-begin
-  if not exists (select 1 from pg_roles where rolname = 'app_service') then
-    execute format('create role app_service login bypassrls password %L', :'app_service_password');
-  end if;
-end
-$$;
+select format('create role %I login password %L', 'app_user', :'app_user_password')
+where not exists (select 1 from pg_roles where rolname = 'app_user') \gexec
 
--- Both roles need to see and reference the `app` schema. Per-table privileges
--- (SELECT/INSERT/UPDATE/...) are granted in the migrations that create those
--- tables.
-grant usage on schema app to app_user, app_service;
+select format('create role %I login bypassrls password %L', 'app_service', :'app_service_password')
+where not exists (select 1 from pg_roles where rolname = 'app_service') \gexec
