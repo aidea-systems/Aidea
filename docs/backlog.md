@@ -1,0 +1,80 @@
+# Backlog
+
+Items noticed during sessions that are real but out of scope for the session that found them. Each entry includes:
+
+- **Why it's here** — what was noticed and where (the session report or commit that surfaced it).
+- **What it'd take** — rough sketch of the fix; not a full plan.
+- **Cost of not fixing** — what gets worse over time if this stays open.
+- **Trigger** — when to actually pick it up. "Next time we touch X" is a valid trigger.
+
+When picking up a backlog item, move its full text into the relevant session prompt or ADR draft, and delete it from this file in the same commit. The backlog shrinks; it does not accumulate annotations.
+
+If an item has been here for more than ~5 sessions without being picked up, that's a signal to either do it or admit we're not going to.
+
+---
+
+## Open items
+
+### Static typecheck for test files in `apps/api`
+
+**Why it's here.** Surfaced in Session 0.5 Part 2's report. `tsc --noEmit` for `apps/api` doesn't typecheck the `test/` directory because `rootDir: ./src` conflicts with widening `include`. Vitest typechecks at runtime, so currently a type error in an integration test only surfaces when the test exercises that path.
+
+**What it'd take.** Either (a) split the apps/api tsconfig into build (`tsconfig.build.json` with `rootDir: ./src`) + check (`tsconfig.json` with wider `include` and no `rootDir`) variants and point `pnpm typecheck` at the wider one; (b) add a separate `tsc --noEmit` invocation for the test directory; or (c) enable `vitest --typecheck` (with its own caveats around speed and incomplete coverage).
+
+**Cost of not fixing.** Integration tests are now load-bearing — they prove RLS isolation, which is a security guarantee. Type errors in tests that pass at runtime (because the broken path isn't exercised) are exactly the class of bug that turns a green test suite into a false sense of security.
+
+**Trigger.** Either: (1) before the first integration test that exercises a load-bearing security invariant gets refactored, or (2) if/when a test is found to have been silently broken at the type level, whichever comes first.
+
+---
+
+### `pnpm db:migrate` doesn't auto-load `.env`
+
+**Why it's here.** Surfaced in Session 0.5 Part 2's report. The migration runner reads `DATABASE_URL` from `process.env` directly, so a fresh terminal needs `set -a; source .env; set +a` (or equivalent) before `pnpm db:migrate` works.
+
+**What it'd take.** Either (a) wrap the migrate script in `dotenv-cli` at the package.json level (`"db:migrate": "dotenv -- node ..."`); (b) load `.env` in the migrator entrypoint itself via `dotenv/config`; or (c) leave it manual and document only.
+
+**Cost of not fixing.** Friction for new contributors and for any session that runs migrations against a fresh shell. Not a correctness issue.
+
+**Trigger.** Next time someone touches the migration entrypoint script for any reason, fold this in.
+
+---
+
+### `_test_tenant_scoped does not exist, skipping` NOTICE noise
+
+**Why it's here.** Surfaced in Session 0.5 Part 2's report. The integration test fixture's `drop ... if exists` runs as a pre-create cleanup; Postgres emits a NOTICE that's printed to test output.
+
+**What it'd take.** Set the `postgres-js` client's logger to filter NOTICE level, or pass `connection: { client_min_messages: 'warning' }` for the test client only.
+
+**Cost of not fixing.** Cosmetic. Once you've seen it twice, it disappears.
+
+**Trigger.** Pick up only if test output noise becomes meaningful (e.g., it starts hiding actual warnings).
+
+---
+
+### Decide whether `app` should remain in PostgREST's `[api] schemas`
+
+**Why it's here.** Surfaced in Session 0.5 Part 1's report. `supabase/config.toml` has `schemas = ["public", "app", "graphql_public"]`. On a truly fresh stack, PostgREST retries the schema cache until our migrations create the `app` schema. CLAUDE.md states PostgREST is not our primary API surface.
+
+**What it'd take.** Decision: do we use PostgREST for anything? If no, remove `app` from `[api] schemas` (and possibly the whole array). If yes, document what for and why. Either outcome is small; the question is what the answer is.
+
+**Cost of not fixing.** Cold-boot ordering quirks; a small mental tax for anyone reading the config and wondering why `app` is there.
+
+**Trigger.** Before the first session that touches anything PostgREST-related, or when fresh-stack boot ordering causes a real problem.
+
+---
+
+### Drizzle-kit auto-generation broken
+
+**Why it's here.** Surfaced in Session 0.5 Part 1's report; documented as a workaround in CLAUDE.md. drizzle-kit 0.28's loader fails on NodeNext `.js` relative imports in our schema files, so `pnpm db:generate` doesn't work. Migrations and journal entries are hand-written.
+
+**What it'd take.** Upgrade drizzle-kit to a version that fixes the loader, or change the schema file imports to a form drizzle-kit can handle, or accept hand-written migrations as the long-term plan.
+
+**Cost of not fixing.** Hand-writing migrations is more work per migration and more error-prone (the journal format must be kept in sync manually). Acceptable for our current cadence; will chafe more as table count grows.
+
+**Trigger.** Re-test after each drizzle-kit minor/major upgrade. If still broken at >0.32, decide between filing an upstream issue and committing to hand-written long-term.
+
+---
+
+## Recently closed
+
+(empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)

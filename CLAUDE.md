@@ -409,4 +409,5 @@ When implementing something from these lists, remove it from the list as part of
 - `docs/domain-model.md` - financial core entities in prose. **Read before changing any financial entity.**
 - `docs/adr/` - architectural decisions.
 - `docs/runbooks/` - operational procedures.
+- `docs/backlog.md` — noticed-but-not-fixed items with triggers for when to pick them up.
 - `README.md` - developer setup and daily commands.
