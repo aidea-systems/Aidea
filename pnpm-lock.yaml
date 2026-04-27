@@ -80,10 +80,6 @@ importers:
         version: 2.1.9(@types/node@22.19.17)
 
   packages/core:
-    dependencies:
-      '@supabase/supabase-js':
-        specifier: ^2.45.0
-        version: 2.104.1
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
