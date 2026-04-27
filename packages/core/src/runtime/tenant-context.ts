@@ -33,31 +33,29 @@ export class MissingTenantContextError extends Error {
 const storage = new AsyncLocalStorage<TenantContext>();
 
 /**
- * Synchronous nested scope. Sets the context for the duration of `fn` and
- * restores the previous frame (or absence of one) when `fn` returns. Use this
- * in tests, system jobs, library helpers, and anywhere the frame should close
- * with the callback.
+ * Sets the context for the duration of `fn` and restores the previous frame
+ * (or absence of one) when `fn` returns. The store is visible to any
+ * asynchronous operations created inside `fn`, including `process.nextTick`
+ * callbacks and microtasks like Fastify's `done()` lifecycle advancement.
  *
- * For HTTP request lifetimes — where the frame must persist for the rest of
- * the request without wrapping handlers in a callback — use
- * `enterTenantContext` instead.
+ * Use this everywhere a tenant context needs to be in scope:
+ *   - HTTP middleware: callback-style hooks call `runWithTenantContext(ctx,
+ *     () => done())` so the rest of the request lifecycle inherits the store.
+ *   - System jobs and library helpers: pass a function whose body is the
+ *     work that should run inside the frame.
+ *
+ * Note: an earlier draft of this module also exposed an `enterTenantContext`
+ * that called `als.enterWith` for fire-and-forget binding inside async hooks.
+ * That primitive was removed because `enterWith` does not propagate to
+ * continuations scheduled before the call — and `await` schedules its
+ * continuation before any post-await code, so an async hook that awaits
+ * before calling `enterWith` (the realistic auth case) ends up with no store
+ * visible to the route handler. `runWithTenantContext` does not have this
+ * problem because `als.run` establishes the frame before the callback body
+ * runs.
  */
 export function runWithTenantContext<T>(ctx: TenantContext, fn: () => T): T {
   return storage.run(ctx, fn);
-}
-
-/**
- * Fire-and-forget: binds the context for the rest of the current async chain
- * via `als.enterWith`. Returns immediately; subsequent code in the same
- * request lifecycle (Fastify handlers, onResponse hooks, error handlers) sees
- * the context via `getCurrentTenantContext`.
- *
- * Use this only in HTTP-style hooks (e.g., the auth middleware's onRequest).
- * Anywhere else, prefer `runWithTenantContext` so the frame closes when the
- * scope ends.
- */
-export function enterTenantContext(ctx: TenantContext): void {
-  storage.enterWith(ctx);
 }
 
 /**
