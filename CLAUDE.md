@@ -187,6 +187,8 @@ Always, in order:
   - Every table in the `app` schema gets `ENABLE ROW LEVEL SECURITY`, regardless of whether it has policies. Absence of a policy means `app_user` sees nothing; only `app_service` (via BYPASSRLS) accesses such tables. Deny-by-default is the failure mode.
   - There is no third category. A table that "logically belongs to a tenant but happens not to have `tenant_id`" is a bug — pick one classification.
 
+-**Environment loading**: `pnpm db:migrate` does not auto-load `.env`. Run with `set -a; source .env; set +a; pnpm db:migrate` (or wrap in `dotenv-cli`). This is a known workflow gotcha — fixing it cleanly requires deciding whether the migration runner should depend on `.env` at all.
+
 
 
 - Foreign keys to Supabase-managed tables (like `auth.users`) are allowed for references but must survive the case where the FK target schema evolves. Prefer nullable FKs or application-level reference checks over strict FK constraints into Supabase schemas.
@@ -208,6 +210,16 @@ Always, in order:
     - **Never set `app.current_tenant_id` or `app.current_user_id` outside one of these helpers.** Direct `set_config` calls bypass the safety contract.
   - **Never bypass tenant context** by hard-coding a tenant ID in production code paths. The dev-mode bypass in `auth.ts` is gated on both `NODE_ENV !== 'production'` and `BI_DEV_AUTH_BYPASS=1`, and must not reach non-dev environments.
 
+
+
+---
+
+## HTTP layer conventions
+
+- **Public vs. authenticated routes use Fastify encapsulation, not plugin order.** The auth plugin uses `fastify-plugin` (`fp`) so its `onRequest` hook propagates correctly across plugin boundaries. As a side effect, `fp` bypasses Fastify's normal encapsulation: registering a route "before" the auth plugin does not exempt it from the hook. The pattern in `apps/api/src/main.ts` is:
+  - Public routes (`/health`, future webhook receivers, public APIs) register at the outer Fastify instance scope.
+  - The auth plugin registers in an inner encapsulation scope, alongside all authenticated routes (`/whoami`, future business endpoints).
+- When adding a new route, the first question is "public or authenticated?" — and the answer determines which scope it goes in. Don't try to use plugin order alone.
 
 
 ---
