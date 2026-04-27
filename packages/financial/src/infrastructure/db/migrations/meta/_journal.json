@@ -15,6 +15,13 @@
       "when": 1777281279191,
       "tag": "0001_tenants_and_user_tenant_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1777286233057,
+      "tag": "0002_grant_app_schema_usage",
+      "breakpoints": true
     }
   ]
 }
