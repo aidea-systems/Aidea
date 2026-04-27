@@ -362,11 +362,21 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 These are the next thing to build. Nothing else can land cleanly without them.
 
 **Auth and tenant infrastructure:**
-- **`tenants` table:** not yet implemented. Top-level tenant registry.
-- **`user_tenant_access` table:** not yet implemented. Maps Supabase `auth.users` to tenants with roles.
-- **Real auth middleware:** scaffolded with a dev-mode bypass only. JWT verification via Supabase JWKS + tenant lookup is a dedicated upcoming session.
-- **`withTenantTx` helper:** not yet implemented. Wraps DB operations in a transaction that sets `app.current_tenant_id` via `set_config`.
-- **`withExplicitTenant` helper:** not yet implemented. Service-mode equivalent for jobs and adapters.
+- **`app_user` and `app_service` Postgres roles:** created out-of-band by `scripts/bootstrap-roles.sql` (one-time per environment). `app_user` honors RLS; `app_service` has BYPASSRLS. See ADR 0010.
+- **`app.tenants` table:** implemented. Control-plane (no `tenant_id`); RLS enabled with no policy (deny-by-default — only `app_service` reads).
+- **`app.user_tenant_access` table:** implemented. Control-plane; RLS enabled with the forward-looking policy `user_id = current_setting('app.current_user_id')::uuid`. Carries `is_active` per ADR 0009.
+- **Tenant-context runtime in `@bi/core/runtime`:** implemented. Exports:
+  - `TenantContext` — `{ tenantId, userId, roles: readonly string[] }`
+  - `runWithTenantContext(ctx, fn)` — sets context for the duration of `fn`
+  - `getCurrentTenantContext()` — reads the active context; throws if none
+  - `tryGetCurrentTenantContext()` — reads or returns `undefined`
+  - `MissingTenantContextError` — typed error thrown by `getCurrentTenantContext`
+  - `SYSTEM_ACTOR_ID` — sentinel UUID for system-originated work
+  - `isSystemActor(userId)` — checks against the sentinel
+- **DB clients (`getUserModeDb` / `getServiceModeDb` from `@bi/financial`):** implemented and constructed at the composition root (`apps/api/src/main.ts`); not consumed yet — Part 2 wires them into the auth middleware and request handlers.
+- **Real auth middleware:** still scaffolded with a dev-mode bypass only. JWT verification via Supabase JWKS + tenant lookup is Part 2.
+- **`withTenantTx` helper:** not yet implemented. Wraps user-mode DB operations in a transaction that sets `app.current_tenant_id` and `app.current_user_id` via `set_config`. Reads context from `runWithTenantContext` (now available).
+- **`withExplicitTenant` helper:** not yet implemented. Service-mode equivalent for jobs and adapters; takes `tenantId` and `actorId` as explicit parameters (use `SYSTEM_ACTOR_ID` for system-originated work with no human actor).
 
 **Domain entities:** none implemented yet. Implementation order, after the foundational types and tenant infrastructure: LegalEntity (with self-Party in the same migration) → Party → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
 
