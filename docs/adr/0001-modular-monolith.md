@@ -26,7 +26,7 @@ When a module genuinely outgrows the monolith (load, isolation, team ownership),
 
 ## Alternatives considered
 
-- **Microservices from day one.** Rejected. We don't yet know where the right module boundaries land — committing to them as network boundaries would freeze design choices we haven't made well. We'd also pay the full operational complexity (deployment, observability, service mesh, distributed tracing) for no benefit until we have meaningful load.
+- **Microservices from day one.** Rejected. We don't yet know where the right module boundaries land - committing to them as network boundaries would freeze design choices we haven't made well. We'd also pay the full operational complexity (deployment, observability, service mesh, distributed tracing) for no benefit until we have meaningful load.
 - **Unstructured monolith.** Rejected. Without enforced boundaries, the codebase collapses into interdependent spaghetti within months. The modular-monolith discipline is what keeps the boundaries real.
 - **Hybrid: monolith with some services extracted.** This is the eventual destination for specific modules that grow beyond the monolith's fit. But starting hybrid is premature optimization.
 
@@ -40,8 +40,8 @@ When a module genuinely outgrows the monolith (load, isolation, team ownership),
 
 **Negative:**
 - Vertical scaling is the primary knob; horizontal scaling requires being careful about shared state (job runners, locks).
-- No process isolation between modules — a bug in one module's synchronous code can affect the whole API.
-- Deployment is coarse-grained — shipping one module's change ships all modules.
+- No process isolation between modules - a bug in one module's synchronous code can affect the whole API.
+- Deployment is coarse-grained - shipping one module's change ships all modules.
 
 **Neutral:**
 - Module extraction to separate services is a future option we preserve by maintaining real boundaries now.

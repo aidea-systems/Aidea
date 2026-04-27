@@ -56,14 +56,14 @@ pnpm db:seed
 
 ## Repository structure
 
-- `apps/api` — the deployable API process (Fastify).
-- `packages/core` — shared primitives (Money, Result, tenant context, event bus, Supabase client).
-- `packages/financial` — financial module: ledger, invoices, payments, adapters, migrations.
-- `packages/financial-api` — public interface of the financial module (types only).
-- `packages/module-coffee-shop` — coffee shop LOB module.
-- `packages/module-construction` — construction LOB module.
-- `supabase/` — Supabase CLI configuration and Auth/Storage/Realtime settings.
-- `docs/` — architecture, domain model, ADRs, runbooks.
+- `apps/api` - the deployable API process (Fastify).
+- `packages/core` - shared primitives (Money, Result, tenant context, event bus, Supabase client).
+- `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.
+- `packages/financial-api` - public interface of the financial module (types only).
+- `packages/module-coffee-shop` - coffee shop LOB module.
+- `packages/module-construction` - construction LOB module.
+- `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
+- `docs/` - architecture, domain model, ADRs, runbooks.
 
 ## Database
 
@@ -75,23 +75,23 @@ Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-sh
 
 ## Documentation
 
-- `docs/architecture.md` — system overview.
-- `docs/domain-model.md` — financial core domain (prose source of truth).
-- `docs/adr/` — architectural decision records.
-- `CLAUDE.md` — instructions for Claude Code when working in this repo.
+- `docs/architecture.md` - system overview.
+- `docs/domain-model.md` - financial core domain (prose source of truth).
+- `docs/adr/` - architectural decision records.
+- `CLAUDE.md` - instructions for Claude Code when working in this repo.
 
 ## Development commands
 
-- `pnpm dev` — watch mode for all packages.
-- `pnpm test` — run all tests.
-- `pnpm typecheck` — TypeScript checks across all packages.
-- `pnpm lint` — Biome linting.
-- `pnpm lint:fix` — auto-fix.
-- `pnpm supabase:start` / `supabase:stop` / `supabase:status` — manage local Supabase.
-- `pnpm supabase:reset` — wipe local DB and re-run migrations.
-- `pnpm db:migrate` — run Drizzle migrations.
-- `pnpm db:generate` — generate new migration from schema changes.
-- `pnpm db:seed` — seed development data.
+- `pnpm dev` - watch mode for all packages.
+- `pnpm test` - run all tests.
+- `pnpm typecheck` - TypeScript checks across all packages.
+- `pnpm lint` - Biome linting.
+- `pnpm lint:fix` - auto-fix.
+- `pnpm supabase:start` / `supabase:stop` / `supabase:status` - manage local Supabase.
+- `pnpm supabase:reset` - wipe local DB and re-run migrations.
+- `pnpm db:migrate` - run Drizzle migrations.
+- `pnpm db:generate` - generate new migration from schema changes.
+- `pnpm db:seed` - seed development data.
 
 ## Commits
 

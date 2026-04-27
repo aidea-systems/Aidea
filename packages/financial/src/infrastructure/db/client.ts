@@ -12,11 +12,11 @@ import postgres from 'postgres';
  * - `service`: a service-role connection that bypasses RLS.
  *   Use for system operations: migrations, cross-tenant jobs, adapter
  *   ingestion that resolves tenant from payload, admin tooling. With great
- *   power comes great responsibility — any query on this client that
+ *   power comes great responsibility - any query on this client that
  *   forgets to filter by tenant_id is a data leak.
  *
  * The distinction is load-bearing. Never paper over it with a "just use
- * service role, it's simpler" shortcut — that's how multi-tenant systems
+ * service role, it's simpler" shortcut - that's how multi-tenant systems
  * leak data between customers.
  */
 

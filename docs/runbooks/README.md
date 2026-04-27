@@ -12,4 +12,4 @@ Keep each runbook short and action-oriented: what triggered it, what to do, how 
 
 ## Index
 
-*(empty — runbooks will be added as the system matures)*
+*(empty - runbooks will be added as the system matures)*

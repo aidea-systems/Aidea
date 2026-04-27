@@ -18,18 +18,18 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 
 ## Statuses
 
-- `Proposed` — under discussion
-- `Accepted` — active
-- `Superseded by NNNN` — replaced by a later ADR
-- `Deprecated` — no longer relevant
+- `Proposed` - under discussion
+- `Accepted` - active
+- `Superseded by NNNN` - replaced by a later ADR
+- `Deprecated` - no longer relevant
 
 ## Current ADRs
 
-- 0001 — Modular monolith over microservices
-- 0002 — Double-entry ledger
-- 0003 — Supabase as managed platform
-- 0004 — Shared database with RLS for tenancy
-- 0005 — Drizzle-owned migrations against Supabase Postgres
-- 0006 — Business tables live in the `app` schema
-- 0007 — Outbox-backed event bus
-- 0008 — SourceRecord preservation
+- 0001 - Modular monolith over microservices
+- 0002 - Double-entry ledger
+- 0003 - Supabase as managed platform
+- 0004 - Shared database with RLS for tenancy
+- 0005 - Drizzle-owned migrations against Supabase Postgres
+- 0006 - Business tables live in the `app` schema
+- 0007 - Outbox-backed event bus
+- 0008 - SourceRecord preservation

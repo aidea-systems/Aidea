@@ -27,7 +27,7 @@ Rules for the codebase:
 - Every tenant-scoped table has RLS enabled and at least one policy filtering on `tenant_id = current_setting('app.current_tenant_id')::uuid`.
 - All application queries on behalf of end users go through the user-mode DB connection (respects RLS).
 - System queries (migrations, adapter ingestion with explicit tenant resolution, cross-tenant admin jobs) use the service-role connection (bypasses RLS) but must still filter by `tenant_id` explicitly. The middleware contract is: **service-role queries that forget to filter by tenant are security bugs.**
-- Every tenant-scoped table has an index on `(tenant_id, ...)` — `tenant_id` leads every composite index on these tables.
+- Every tenant-scoped table has an index on `(tenant_id, ...)` - `tenant_id` leads every composite index on these tables.
 - Integration tests verify tenant isolation per-table: insert as tenant A, query as tenant B, assert zero results. This suite is a security test, not an optional test.
 
 ## Alternatives considered
@@ -42,7 +42,7 @@ Rules for the codebase:
 - Supabase's dashboard shows all tenant data for ops visibility.
 - One migration job per environment.
 - Backup/restore at the project level handles all tenants together.
-- Auth works uniformly across tenants — one user can have access to multiple tenants if we later build that.
+- Auth works uniformly across tenants - one user can have access to multiple tenants if we later build that.
 
 **Negative:**
 - RLS policies are extra surface area for bugs. Every new table needs policies.

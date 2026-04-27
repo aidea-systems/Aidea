@@ -16,7 +16,7 @@ Options considered:
 
 ## Decision
 
-Use Supabase as the managed platform for Postgres and authentication. Treat it as managed infrastructure, not as a framework — our application architecture (modular monolith, domain-driven service layer) is independent of Supabase and would work against any Postgres.
+Use Supabase as the managed platform for Postgres and authentication. Treat it as managed infrastructure, not as a framework - our application architecture (modular monolith, domain-driven service layer) is independent of Supabase and would work against any Postgres.
 
 Specifically:
 
@@ -39,7 +39,7 @@ Specifically:
 
 **Positive:**
 - No auth system to build. Password reset, email verification, OAuth providers come for free.
-- Local development parity via Supabase CLI — local stack mirrors cloud.
+- Local development parity via Supabase CLI - local stack mirrors cloud.
 - Dashboard access for ops without building admin UI.
 - Single vendor for MVP-stage operational concerns.
 

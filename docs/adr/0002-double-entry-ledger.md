@@ -36,7 +36,7 @@ This matches standard accounting practice, is compatible with every ERP/accounti
 
 **Negative:**
 - Higher cognitive load for developers unfamiliar with accounting. Onboarding requires reading `docs/domain-model.md` carefully.
-- UI for direct Transaction editing is constrained — users see higher-level entities (Invoice, Payment) and the system generates the posting.
+- UI for direct Transaction editing is constrained - users see higher-level entities (Invoice, Payment) and the system generates the posting.
 
 **Neutral:**
 - Test infrastructure must verify the balance invariant continuously. The invariant itself is a feature.

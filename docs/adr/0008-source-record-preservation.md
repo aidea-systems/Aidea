@@ -22,11 +22,11 @@ Every piece of data entering the system from an external source is preserved as 
 Rules:
 
 - Every adapter's first action on ingesting data is to write a SourceRecord. Normalization happens second.
-- `(source_system, external_id)` is a unique key — re-ingesting the same data is a no-op (idempotency).
+- `(source_system, external_id)` is a unique key - re-ingesting the same data is a no-op (idempotency).
 - Raw payload is stored in `jsonb` (or blob for non-JSON sources). Never truncated, never "cleaned up."
 - The link from a SourceRecord to its resulting entity (Invoice, Transaction, etc.) is explicit and bidirectional.
 - SourceRecords that fail normalization go to a review queue, not discarded.
-- Deleting a SourceRecord that's linked to an internal entity is forbidden — it would break the audit chain.
+- Deleting a SourceRecord that's linked to an internal entity is forbidden - it would break the audit chain.
 
 ## Alternatives considered
 
@@ -43,7 +43,7 @@ Rules:
 
 **Negative:**
 - Storage grows. Not a problem for MVP; eventually requires archival for old raw payloads.
-- Raw payloads may contain PII that wasn't sanitized — must be considered in GDPR posture.
+- Raw payloads may contain PII that wasn't sanitized - must be considered in GDPR posture.
 
 **Neutral:**
 - Adapters become thinner (they normalize but always preserve). The normalization rules live in one place and are re-runnable.

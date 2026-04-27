@@ -3,7 +3,7 @@
  *
  * All tables live in the `app` schema. See ADR 0006.
  *
- * Entities are added incrementally — one per Claude Code session —
+ * Entities are added incrementally - one per Claude Code session -
  * following the sequence in docs/domain-model.md. This file starts
  * empty intentionally.
  *
@@ -12,7 +12,7 @@
  *   2. Define the table in a focused file like ./tables/legal-entities.ts
  *   3. Re-export from this file
  *   4. Run `pnpm db:generate` to emit a migration SQL file
- *   5. Review the generated SQL — never commit unreviewed migrations
+ *   5. Review the generated SQL - never commit unreviewed migrations
  *   6. Run `pnpm db:migrate` locally to verify
  */
 

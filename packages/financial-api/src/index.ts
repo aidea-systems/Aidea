@@ -1,7 +1,7 @@
 /**
  * Public API of the financial module.
  *
- * This package contains only types and interfaces — no implementation.
+ * This package contains only types and interfaces - no implementation.
  * LOB modules import from here. The implementation in @bi/financial is
  * wired in at the composition root (apps/api).
  *

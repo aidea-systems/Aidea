@@ -9,7 +9,7 @@ CLAUDE.md is a sibling document meant for Claude Code to read. If you're looking
 ## The short version
 
 1. **Think in chat, build in Claude Code.** Architectural conversations happen in chat with Claude. Implementation happens in Claude Code against decisions you've already made.
-2. **Write the prose before the code.** Domain model, ADRs, proposals — all prose first, code second.
+2. **Write the prose before the code.** Domain model, ADRs, proposals - all prose first, code second.
 3. **Small slices, understood fully.** A session that produces 3 files you can defend beats a session that produces 15 you skimmed.
 4. **Every commit is an understood change.** If you can't describe it in one sentence, split it.
 5. **When in doubt, ask.** Claude Code's willingness to keep going is a trap when you're uncertain.
@@ -44,7 +44,7 @@ Use Claude Code for:
 - Mechanical tasks: migrations, test scaffolding, refactoring
 - Debugging a specific failure
 
-Claude Code is fast and produces a lot of code. That's its strength and its hazard. Never use it for thinking — it will happily build the wrong thing beautifully.
+Claude Code is fast and produces a lot of code. That's its strength and its hazard. Never use it for thinking - it will happily build the wrong thing beautifully.
 
 ### The handoff
 
@@ -77,19 +77,19 @@ If any of these are unclear, go back to chat.
 
 A good Claude Code session has a predictable shape. Deviating from it is usually a sign of drift.
 
-**Phase 1 — Plan (5–10 minutes)**
+**Phase 1 - Plan (5–10 minutes)**
 
 Paste your context (spec from chat, relevant ADRs, file paths). Ask for a plan, not code. Review the plan carefully: does it cover the slice? Does it do more than needed? Does it make assumptions that should be clarified?
 
 Don't approve a plan you don't understand. Asking Claude to explain the plan back is free.
 
-**Phase 2 — Implement (30–90 minutes)**
+**Phase 2 - Implement (30–90 minutes)**
 
 Approve the plan. Let Claude write. Watch what it produces. If it deviates from the plan, stop and redirect.
 
-Keep the diff reviewable. If a single tool call touches 15 files, that's too big — break the session into smaller chunks.
+Keep the diff reviewable. If a single tool call touches 15 files, that's too big - break the session into smaller chunks.
 
-**Phase 3 — Review (10–15 minutes)**
+**Phase 3 - Review (10–15 minutes)**
 
 Before accepting any change:
 
@@ -99,7 +99,7 @@ Before accepting any change:
 - Can I explain what this does? If not, ask Claude to explain, then verify the explanation.
 - Does this match the domain model doc? The ADRs? CLAUDE.md?
 
-**Phase 4 — Verify (2–5 minutes)**
+**Phase 4 - Verify (2–5 minutes)**
 
 ```bash
 pnpm typecheck
@@ -109,11 +109,11 @@ pnpm test
 
 Run them all. If anything fails, fix before committing.
 
-**Phase 5 — Commit (2 minutes)**
+**Phase 5 - Commit (2 minutes)**
 
 One commit per conceptual change. Descriptive message. Follow Conventional Commits (CLAUDE.md has the scopes).
 
-**Phase 6 — Update docs (2–5 minutes)**
+**Phase 6 - Update docs (2–5 minutes)**
 
 If the change affects:
 - Domain model → update `docs/domain-model.md`
@@ -181,7 +181,7 @@ If Claude produces files you didn't ask for, revert them. Don't keep code you di
 At the end of each working session:
 
 1. Commit everything (nothing stays uncommitted overnight).
-2. Push to a branch — never leave work only on your machine.
+2. Push to a branch - never leave work only on your machine.
 3. Leave a note in the PR description or a scratch file: what you did, what's next, anything blocking.
 4. Run `pnpm typecheck && pnpm lint` one final time as a smoke test.
 
@@ -227,7 +227,7 @@ For team reviews (when your colleague reviews your PR, or vice versa):
 
 ### What not to look for
 
-- Style nits — Biome handles that.
+- Style nits - Biome handles that.
 - Personal preferences that don't affect correctness.
 - Hypothetical future problems. Review against current concerns.
 
@@ -263,7 +263,7 @@ When adding a new entity:
 
 ### When reality drifts
 
-If you notice code does something the doc doesn't describe, or the doc says something the code doesn't do, one of them is wrong. Don't ignore the discrepancy — investigate the same day. If the doc is wrong, fix it. If the code is wrong, fix the code or update the doc to reflect reality.
+If you notice code does something the doc doesn't describe, or the doc says something the code doesn't do, one of them is wrong. Don't ignore the discrepancy - investigate the same day. If the doc is wrong, fix it. If the code is wrong, fix the code or update the doc to reflect reality.
 
 ---
 
@@ -288,7 +288,7 @@ ADRs (`docs/adr/`) capture decisions that affect multiple modules or that we'd w
 1. Open an issue with the `adr` label using the ADR template.
 2. Discuss in chat if helpful.
 3. Draft the ADR on a branch: `docs/adr/NNNN-<kebab-slug>.md`.
-4. Open a PR — the ADR is reviewed like any other change.
+4. Open a PR - the ADR is reviewed like any other change.
 5. Once merged, the ADR is `Accepted`.
 
 ADRs are not permanent. If circumstances change, write a new ADR that supersedes the old one; don't edit the old one's decision.
@@ -349,7 +349,7 @@ Patterns that indicate something's going wrong:
 - **A commit message you can't summarize in one sentence.** Split it.
 - **A Claude Code session where you stopped reading diffs.** Start over.
 - **A PR that touches 20+ files.** Split it.
-- **Fixing a bug by copying code from another module.** One of them should be abstracted — or the "fix" is wrong.
+- **Fixing a bug by copying code from another module.** One of them should be abstracted - or the "fix" is wrong.
 - **Working around a failing test instead of fixing it.** The test is trying to tell you something.
 - **"We'll document this later."** You won't. Write it now.
 - **A Claude chat conversation you've been in for an hour without resolving anything.** Start fresh with a cleaner prompt.
@@ -372,8 +372,8 @@ These cost little and pay back a lot:
 
 If you're new to this codebase, here's the order:
 
-1. Read `README.md` — get your environment running.
-2. Read `docs/architecture.md` — understand the overall shape.
+1. Read `README.md` - get your environment running.
+2. Read `docs/architecture.md` - understand the overall shape.
 3. Read `docs/domain-model.md` at least twice.
 4. Skim every ADR.
 5. Read `CLAUDE.md`.

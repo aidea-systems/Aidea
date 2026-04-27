@@ -1,4 +1,4 @@
-# CLAUDE.md — Working with this repository
+# CLAUDE.md - Working with this repository
 
 Read this at the start of every session. Skim section headers; re-read in full when context feels off.
 
@@ -23,7 +23,7 @@ Before writing any code, in this order:
 5. Implement only what was approved.
 6. After implementing: run `pnpm typecheck` and `pnpm lint` at the relevant scope before declaring done.
 
-If you notice something wrong with the repo during a session that isn't part of the task — broken tests, type errors elsewhere, outdated docs — mention it but don't fix it unsolicited. Scope creep is the single biggest risk when working with an AI coder.
+If you notice something wrong with the repo during a session that isn't part of the task - broken tests, type errors elsewhere, outdated docs - mention it but don't fix it unsolicited. Scope creep is the single biggest risk when working with an AI coder.
 
 ---
 
@@ -58,7 +58,7 @@ These are load-bearing. Violating them creates cascading problems.
 - System queries use the service-role connection (bypasses RLS) but must filter by `tenant_id` explicitly. See ADR 0004.
 
 **All business tables live in the `app` schema.**
-- Never use `public`, `auth`, `storage`, `realtime`, or `extensions` — those are Supabase's.
+- Never use `public`, `auth`, `storage`, `realtime`, or `extensions` - those are Supabase's.
 - Drizzle: use `appSchema.table(...)` not `pgTable(...)`. See ADR 0006.
 
 **Every external record is preserved as a SourceRecord.**
@@ -111,6 +111,19 @@ Don't invent alternative structures. If something genuinely doesn't fit, ask bef
 - Services/use cases: verb-noun (`post-transaction.ts`, `reverse-transaction.ts`).
 - Tests: colocated as `<name>.test.ts` next to the file they test.
 
+### Foundational types
+
+A small set of types in `@bi/core` is foundational. Every other module imports them. They must exist before domain entities are written.
+
+- **`Money`** - integer minor units plus currency. All arithmetic on monetary values goes through it. See "Monetary amounts" below.
+- **`Result<T, E>`** - discriminated union for expected failures. `ok(value)` and `err(error)` constructors. See "Errors" below.
+- **`Currency`** - string literal union of supported ISO 4217 codes (currently `'EUR' | 'USD' | 'HRK' | 'GBP' | 'CHF'`). DB representation is `text` with a CHECK constraint. Adding a currency requires a migration to update the CHECK and a domain decision (FX handling).
+- **`Oib`** - branded type for Croatian tax IDs. Construction is via `parseOib(input)` which validates the MOD 11,10 checksum. Once typed as `Oib`, no further validation is needed.
+
+Pattern for branded types and parsers: parsers return `Result<BrandedType, ValidationError>`. Once the value carries the branded type, downstream code trusts it. Don't re-validate. Don't accept raw strings where a branded type is expected.
+
+When you need a new identifier type that has its own validation rules (IBAN, EU VAT IDs, etc.), follow the same pattern: branded type, parser returning `Result`, no implicit string coercion.
+
 ### Monetary amounts
 
 - Once the `Money` value object exists in `@bi/core`, use it exclusively. Never raw `number`.
@@ -158,7 +171,7 @@ Always, in order:
 ## Database and migrations
 
 - Drizzle owns migrations for the `app` schema. Supabase CLI handles `auth`, `storage`, etc. See ADR 0005.
-- Generate migrations: `pnpm db:generate` — produces SQL in `packages/financial/src/infrastructure/db/migrations/`.
+- Generate migrations: `pnpm db:generate` - produces SQL in `packages/financial/src/infrastructure/db/migrations/`.
 - **Never commit a migration without reading the generated SQL.** Drizzle sometimes emits destructive operations that weren't intended.
 - Once a migration is committed (merged to main), it's immutable. Corrections are forward-only via a new migration.
 - Hand-written migrations (like `0000_initial.sql`) are allowed when Drizzle's auto-generation can't express the operation (e.g., creating the schema itself, installing extensions).
@@ -175,21 +188,23 @@ Always, in order:
 
 - **Two DB connections are not interchangeable:**
   - User mode: respects RLS. Used for requests on behalf of end users. Tenant context is set via `set_config('app.current_tenant_id', ...)` at the start of each transaction.
-  - Service mode: bypasses RLS. Used for migrations, adapter ingestion, cross-tenant jobs. **Every service-mode query must filter by `tenant_id` explicitly** — no exceptions.
+  - Service mode: bypasses RLS. Used for migrations, adapter ingestion, cross-tenant jobs. **Every service-mode query must filter by `tenant_id` explicitly** - no exceptions.
 - **Two Supabase JS clients likewise:** `getAnonClient()` (respects RLS, represents unauth user or a specific user via JWT) and `getServiceClient()` (server-side only, bypasses RLS).
-- **Never expose the service role key to any client-side code** — never in an artifact, never in an API response, never in logs.
-- **Tenant context plumbing:**
-  - HTTP middleware extracts JWT → verifies → loads user's tenant from `app.user_tenant_access`.
-  - Calls `runWithTenantContext(ctx, () => ...)` to set AsyncLocalStorage context.
-  - DB layer reads context and issues `set_config` before queries.
-  - Handlers and services read the current context via `getCurrentTenantContext()`.
-- **Never bypass tenant context** by hard-coding a tenant ID in production code paths. The dev-mode bypass in `auth.ts` is local-only and must not reach non-dev environments.
+- **Never expose the service role key to any client-side code** - never in an artifact, never in an API response, never in logs.
+  **Tenant context plumbing:**
+    - HTTP middleware extracts JWT → verifies via Supabase JWKS → loads user's tenant from `app.user_tenant_access`.
+    - Calls `runWithTenantContext(ctx, () => ...)` to set the AsyncLocalStorage frame.
+    - DB layer reads context inside `withTenantTx(...)` and issues `set_config('app.current_tenant_id', $1, true)` at the start of each transaction. The `true` makes it transaction-scoped - critical because connections are pooled and pre-set values would leak between requests.
+    - Handlers and services read the current context via `getCurrentTenantContext()`.
+    - Service-mode operations (migrations, adapters, cross-tenant jobs) use `withExplicitTenant(tenantId, ...)` instead, taking the tenant ID as an explicit parameter rather than reading from context.
+    - **Never set `app.current_tenant_id` outside one of these helpers.** Direct `set_config` calls bypass the safety contract.
+  - **Never bypass tenant context** by hard-coding a tenant ID in production code paths. The dev-mode bypass in `auth.ts` is local-only and must not reach non-dev environments.
 
 ---
 
 ## Working with events
 
-- Event names are hierarchical: `<module>.<entity>.<past-tense-verb>` — e.g., `financial.invoice.issued`, `financial.payment.received`.
+- Event names are hierarchical: `<module>.<entity>.<past-tense-verb>` - e.g., `financial.invoice.issued`, `financial.payment.received`.
 - Event payloads carry IDs and tags, not full entities. Subscribers query back for detail.
 - Events are published via the outbox in the same transaction as the state change that caused them. Never publish outside a transaction.
 - Subscribers must be idempotent (at-least-once delivery).
@@ -215,6 +230,8 @@ Always, in order:
 - Don't use `Date.now()` or `new Date()` directly inside domain logic. Accept a clock as a parameter or use a shared clock abstraction (when it exists). This makes time-dependent code testable.
 - Don't introduce global state. If something needs to be singleton-scoped, say so explicitly and initialize at the composition root.
 - Don't use `process.env` deep in the code. Read env at the edges (composition root) and pass config down.
+- Don't accept raw strings where a branded type exists. If a function takes an OIB, its parameter type is `Oib`, not `string`. Callers who have a raw string parse it via `parseOib(...)` first and handle the `Result`.
+- Don't validate the same thing in multiple places. Validation happens at the boundary (parsers, adapter ingestion, request deserialization). Once data is past the boundary as a typed value, downstream code trusts the type.
 
 ### Process
 
@@ -233,12 +250,12 @@ Always, in order:
 
 Examples of good "I need clarification" moments:
 
-- "This entity needs a reference to a Party — should it be nullable, or is it always required?"
+- "This entity needs a reference to a Party - should it be nullable, or is it always required?"
 - "The existing schema has `created_at` but not `updated_at` on this table. Should I add `updated_at` or does this entity not track updates?"
 - "I'm about to add a `status` enum. Should I use Postgres's enum type, a CHECK constraint, or a text column with application-level validation?"
 - "This test needs a real Postgres connection. Should I assume the local Supabase is running, or should I add setup/teardown?"
 
-**Flag when a request contradicts a rule.** If the user asks for something that conflicts with an ADR or with this file, point it out explicitly. The human may have reasons to override — that's their call, but not yours.
+**Flag when a request contradicts a rule.** If the user asks for something that conflicts with an ADR or with this file, point it out explicitly. The human may have reasons to override - that's their call, but not yours.
 
 ---
 
@@ -278,25 +295,81 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0006 | Business tables in `app` schema |
 | 0007 | Outbox-backed event bus |
 | 0008 | SourceRecord preservation |
+| 0009 | No deletes for tenant-scoped entities; use is_active |
+
+---
+
+## Conventions for tenant-scoped entities
+
+Most business entities follow a shared shape. Treat these as the default; deviate only with explicit justification.
+
+### Required columns
+
+- `id uuid primary key default gen_random_uuid()`
+- `tenant_id uuid not null` (with FK to `app.tenants(id)`)
+- `created_at timestamptz not null default now()`
+- `updated_at timestamptz not null default now()` (with a trigger or application-level update)
+- `is_active boolean not null default true` - see ADR 0009
+- `deactivated_at timestamptz null` - set to now() when is_active flips to false, reset to null on reactivation. See ADR 0009.
+
+### Required RLS
+
+- `alter table <name> enable row level security;`
+- A policy `tenant_isolation` filtering on `tenant_id = current_setting('app.current_tenant_id')::uuid`
+
+### Required indexes
+
+- The primary key (automatic)
+- Any composite index that is used for queries leads with `tenant_id`. Example: `(tenant_id, oib)` for unique constraints, `(tenant_id, is_active)` for default-filtered list queries, `(tenant_id, created_at desc)` for chronological lists.
+
+### Repository conventions
+
+- All read methods filter `is_active = true` by default. A separately named method (`findIncludingInactive`, `listAll`) is required for queries that need to see deactivated rows.
+- All operations go through `withTenantTx(...)` (user mode) or `withExplicitTenant(tenantId, ...)` (service mode). Never query without one of these wrappers.
+- Repository methods accept and return domain types, not DB rows. The mapping happens inside the repository.
+- List endpoints in *-api packages filter to is_active = true by default. Including inactive rows requires an explicit include_inactive=true query parameter, mapped to the repository's findIncludingInactive / listAll method.
+
+### Uniqueness
+
+- Cross-tenant uniqueness leaks existence between tenants. Default to `(tenant_id, ...)` for unique constraints unless there's a specific reason for global uniqueness.
+- The single exception so far is `tenants.id` itself, which is globally unique by construction.
+
+### Deletion
+
+- No hard deletes. Set `is_active = false` instead. See ADR 0009.
+- Genuine GDPR-style erasure is a separate, audited operation that doesn't go through normal CRUD.
 
 ---
 
 ## Current state (update as the codebase evolves)
 
-- **`Money` value object:** not yet implemented. Don't write monetary arithmetic until it lands in `@bi/core`.
-- **`Result<T, E>` type:** not yet implemented. Plan to add it in `@bi/core` alongside the base error types.
-- **Event bus implementation:** not yet implemented. Interface lives in `@bi/core`; outbox-backed impl lives in `@bi/financial/infrastructure/events` when added.
-- **Auth middleware:** scaffolded with a dev-mode bypass. Real JWT verification + tenant lookup is a dedicated upcoming session.
-- **Domain entities:** none implemented yet. The order of entity implementation follows `docs/domain-model.md` and the session plan: LegalEntity → Party → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
+**Foundational types in `@bi/core` (priority order):**
+- **`Money` value object:** not yet implemented. Integer minor units + currency, arithmetic with currency safety. Don't write monetary arithmetic until this lands.
+- **`Result<T, E>` type:** not yet implemented. Used for expected failures across the codebase.
+- **`Currency` constrained type:** not yet implemented. ISO 4217 codes from a defined supported set.
+- **`Oib` branded type:** not yet implemented. Croatian tax ID with MOD 11,10 checksum validation.
 
-When implementing something from the "not yet implemented" list, remove it from this list as part of the same commit.
+These are the next thing to build. Nothing else can land cleanly without them.
+
+**Auth and tenant infrastructure:**
+- **`tenants` table:** not yet implemented. Top-level tenant registry.
+- **`user_tenant_access` table:** not yet implemented. Maps Supabase `auth.users` to tenants with roles.
+- **Real auth middleware:** scaffolded with a dev-mode bypass only. JWT verification via Supabase JWKS + tenant lookup is a dedicated upcoming session.
+- **`withTenantTx` helper:** not yet implemented. Wraps DB operations in a transaction that sets `app.current_tenant_id` via `set_config`.
+- **`withExplicitTenant` helper:** not yet implemented. Service-mode equivalent for jobs and adapters.
+
+**Domain entities:** none implemented yet. Implementation order, after the foundational types and tenant infrastructure: LegalEntity (with self-Party in the same migration) → Party → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
+
+**Event bus:** not yet implemented. Outbox-backed implementation in `@bi/financial/infrastructure/events` when added.
+
+When implementing something from these lists, remove it from the list as part of the same commit.
 
 ---
 
 ## References
 
-- `docs/architecture.md` — system overview.
-- `docs/domain-model.md` — financial core entities in prose. **Read before changing any financial entity.**
-- `docs/adr/` — architectural decisions.
-- `docs/runbooks/` — operational procedures.
-- `README.md` — developer setup and daily commands.
+- `docs/architecture.md` - system overview.
+- `docs/domain-model.md` - financial core entities in prose. **Read before changing any financial entity.**
+- `docs/adr/` - architectural decisions.
+- `docs/runbooks/` - operational procedures.
+- `README.md` - developer setup and daily commands.

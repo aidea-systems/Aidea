@@ -49,7 +49,7 @@ The `EventBus` interface is defined in `@bi/core`. The Postgres-backed implement
 ## Consequences
 
 **Positive:**
-- Events and their causing state changes commit together — no split-brain.
+- Events and their causing state changes commit together - no split-brain.
 - Observability is trivial: the outbox table IS the event log.
 - At-least-once delivery is built in.
 - No new infrastructure for MVP.

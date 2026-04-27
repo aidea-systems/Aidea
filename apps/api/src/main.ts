@@ -7,7 +7,7 @@ import Fastify from 'fastify';
  * file becomes the composition root: loads config, initializes Supabase,
  * registers modules, wires the event bus, mounts HTTP routes.
  *
- * Don't add logic directly here — extract into modules or dedicated
+ * Don't add logic directly here - extract into modules or dedicated
  * bootstrap helpers as soon as it grows.
  */
 

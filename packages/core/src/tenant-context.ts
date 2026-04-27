@@ -24,7 +24,7 @@ export interface TenantContext {
   roles: string[];
   /**
    * JWT of the user making the request. Used when calling Supabase PostgREST
-   * on behalf of the user (rare — most queries go through Drizzle).
+   * on behalf of the user (rare - most queries go through Drizzle).
    */
   jwt?: string;
 }

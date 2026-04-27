@@ -37,7 +37,7 @@ export async function authMiddleware(
     return reply.code(401).send({ error: 'Missing or malformed Authorization header' });
   }
 
-  // For local development only — bypass auth when DEV_TENANT_ID is set.
+  // For local development only - bypass auth when DEV_TENANT_ID is set.
   // Remove this branch before any non-dev deploy.
   if (process.env.NODE_ENV === 'development' && process.env.DEV_TENANT_ID) {
     const ctx: AuthenticatedRequest['tenantContext'] = {

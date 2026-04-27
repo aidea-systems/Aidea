@@ -1,12 +1,12 @@
-# Domain Model — Financial Core
+# Domain Model - Financial Core
 
-This document is the prose source of truth for the financial module's domain. Code implements this document. When code and document disagree, one is wrong — decide which and fix it.
+This document is the prose source of truth for the financial module's domain. Code implements this document. When code and document disagree, one is wrong - decide which and fix it.
 
-The financial module is the canonical mirror of the customer's financial reality. It is not the legal system of record; the customer's existing ERP, POS, and Fiskalizacija provider remain authoritative. Our ledger is the unified, analytical representation that other modules (coffee shop, construction, sales, funding) consume. It must be internally correct — double-entry, immutable, balanced — but its purpose is insight, not legal compliance.
+The financial module is the canonical mirror of the customer's financial reality. It is not the legal system of record; the customer's existing ERP, POS, and Fiskalizacija provider remain authoritative. Our ledger is the unified, analytical representation that other modules (coffee shop, construction, sales, funding) consume. It must be internally correct - double-entry, immutable, balanced - but its purpose is insight, not legal compliance.
 
 ## Core principles
 
-**Double-entry bookkeeping is the law.** Every financial fact is recorded as at least two entries whose debits and credits sum to zero per currency. This is not optional and not a later addition — single-entry breaks down within weeks, and the retrofit is catastrophic.
+**Double-entry bookkeeping is the law.** Every financial fact is recorded as at least two entries whose debits and credits sum to zero per currency. This is not optional and not a later addition - single-entry breaks down within weeks, and the retrofit is catastrophic.
 
 **Money is never a float.** All monetary amounts are stored as integer minor units (e.g., cents) with an explicit currency. Floating-point arithmetic produces silent errors in financial code and is never acceptable.
 
@@ -18,6 +18,10 @@ The financial module is the canonical mirror of the customer's financial reality
 
 **Tags are the bridge to other modules.** The financial core knows nothing about shops, projects, or cost centers. LOB modules attach tags to transaction legs, and query the ledger by tag. The financial module's ignorance is the feature.
 
+**Tenant-scoped entities don't get deleted.** Once an entity is created, it remains queryable. Lifecycle is managed via an is_active flag plus a deactivated_at timestamp (and richer state machines where needed, like Invoice). Hard delete is reserved for genuine GDPR erasure operations, which are rare and audited. See ADR 0009.
+
+**Validation happens at the boundary.** Identifiers like OIB, VAT ID, IBAN, and currency codes have specific format rules. Parsers in `@bi/core` validate at construction; once a value carries a branded type (`Oib`, `Currency`, etc.), downstream code trusts it. Re-validating downstream is a code smell.
+
 **Nothing from an external source is ever discarded.** Every piece of data entering the system from an ERP, POS, bank, or fiscal provider is preserved as a SourceRecord with its raw payload. This enables audit, reprocessing, and reconciliation.
 
 ---
@@ -26,20 +30,20 @@ The financial module is the canonical mirror of the customer's financial reality
 
 The financial core contains the following entities:
 
-- **LegalEntity** — one of the customer's legal companies
-- **Party** — anyone on the other side of a transaction (customer, supplier, employee, tax authority, self)
-- **Account** — a bucket in the chart of accounts (e.g., "Cash", "Revenue from coffee sales")
-- **BankAccount** — an actual bank account where money sits
-- **CashRegister** — an actual till where physical cash sits
-- **Transaction** — an atomic, balanced posting to the ledger
-- **TransactionLeg** — one side of a transaction (a debit or credit to one account)
-- **Invoice** — a commercial document; generates transactions when posted
-- **InvoiceLine** — one line item on an invoice
-- **Payment** — the movement of money against invoices
-- **PaymentAllocation** — links a payment to one or more invoices it settles
-- **FiscalDocument** — record of fiscal reporting to the tax authority
-- **Period** — a named accounting period (month, quarter, year) with open/closed status
-- **SourceRecord** — any piece of data received from an external system, preserved verbatim
+- **LegalEntity** - one of the customer's legal companies
+- **Party** - anyone on the other side of a transaction (customer, supplier, employee, tax authority, self)
+- **Account** - a bucket in the chart of accounts (e.g., "Cash", "Revenue from coffee sales")
+- **BankAccount** - an actual bank account where money sits
+- **CashRegister** - an actual till where physical cash sits
+- **Transaction** - an atomic, balanced posting to the ledger
+- **TransactionLeg** - one side of a transaction (a debit or credit to one account)
+- **Invoice** - a commercial document; generates transactions when posted
+- **InvoiceLine** - one line item on an invoice
+- **Payment** - the movement of money against invoices
+- **PaymentAllocation** - links a payment to one or more invoices it settles
+- **FiscalDocument** - record of fiscal reporting to the tax authority
+- **Period** - a named accounting period (month, quarter, year) with open/closed status
+- **SourceRecord** - any piece of data received from an external system, preserved verbatim
 
 Each entity is documented below with its purpose, fields (with justification), and invariants.
 
@@ -51,52 +55,61 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Why it's separate.** Many BI systems get this wrong by assuming "one customer = one company." For our target market (small-to-medium Croatian business owners with multi-LOB operations), multi-entity is the common case, not the exception. Baking it in from the start avoids a structural migration later.
 
+**LegalEntity and its self-Party are created together.** Every LegalEntity has a corresponding Party of type `self` representing it as a counterparty in external-facing data. Creation is atomic: `createLegalEntity` creates both rows in one transaction. The schema enforces this with a non-nullable FK from LegalEntity to its base Party, and a non-nullable FK from Party to its parent LegalEntity. Both tables are created in the same migration to avoid bootstrap problems.
+
 **Fields.**
 
-- `id` — internal UUID. Primary key.
-- `name` — display name of the company.
-- `oib` — Croatian tax ID (11 digits). The universal business identifier in Croatia; required for virtually all integrations and reporting.
-- `vat_id` — VAT identifier with country prefix (e.g., `HR12345678901`). Needed for EU cross-border invoices and e-Račun.
-- `fiscal_year_start` — the date (month/day) when the fiscal year begins. Usually January 1 in Croatia but configurable for entities with non-calendar fiscal years.
-- `default_currency` — the reporting currency for this entity. EUR for all post-2023 Croatian entities. Stored explicitly to support edge cases (a Croatian subsidiary of a foreign parent might use USD internally).
-- `base_party_id` — links to the Party record representing "us" (the LegalEntity as counterparty in external-facing data). See Party below.
-- `created_at`, `updated_at` — standard audit timestamps.
+- `oib` - Croatian tax ID (11 digits). Stored as `Oib` branded type at the application layer; `text` with format constraint at the DB layer. Validated via `parseOib` at construction (MOD 11,10 checksum). The universal business identifier in Croatia; required for virtually all integrations and reporting.
+- `vat_id` - structured `{ country: string, value: string }` stored as jsonb. `country` is ISO 3166-1 alpha-2 (`HR`, `SI`, `IT`, `DE`, ...); `value` is the country-specific identifier portion. For Croatian entities, `value` typically equals the OIB. Structured rather than a single concatenated string because cross-border invoices and EU VIES validation need them separated.
+- `fiscal_year_start` - `{ month: 1-12, day: 1-31 }` stored as jsonb. Defaults to `{ month: 1, day: 1 }`. Almost all Croatian companies use Jan 1, but the structure permits non-calendar fiscal years without a future migration.
+- `default_currency` - `Currency` (constrained to the supported set: `EUR`, `USD`, `HRK`, `GBP`, `CHF`). DB representation is `text` with a CHECK constraint. EUR for all post-2023 Croatian entities. HRK retained for historical data.
+- `base_party_id` - non-nullable FK to the Party record representing this LegalEntity as counterparty (`type='self'`). Created in the same transaction as the LegalEntity itself.
+- `is_active` - boolean. Inactive entities can no longer receive new postings via this LegalEntity but historical data remains queryable. See ADR 0009.
+- `deactivated_at` - timestamp set when is_active flips to false; null otherwise.
+- `created_at`, `updated_at` - standard audit timestamps.
 
 **Invariants.**
 
-- `oib` is unique within a tenant.
-- Deletion is forbidden if any Transaction, Invoice, or Account references this entity. Use soft-delete (an `archived_at` field) if needed.
+- `(tenant_id, oib)` is unique. Cross-tenant uniqueness would leak existence; per-tenant uniqueness is what we actually need.
+- `(tenant_id, vat_id->>'country', vat_id->>'value')` is unique when `vat_id` is set.
+- `base_party_id` is non-nullable and references a Party row in the same tenant with `type='self'`.
+- `oib` always passes MOD 11,10 checksum validation (enforced by `parseOib` at construction; not enforced at the DB layer because the validity rule is application-domain).
+- LegalEntity is never deleted. Deactivation is via `is_active = false`. See ADR 0009.
 
 ---
 
 ## Party
 
-**Purpose.** Represents any entity that can be on the other side of a transaction — customers, suppliers, employees, tax authorities, banks, and the customer's own legal entities. One unified concept because the same legal entity is often simultaneously a customer and a supplier.
+**Purpose.** Represents any entity that can be on the other side of a transaction - customers, suppliers, employees, tax authorities, banks, and the customer's own legal entities. One unified concept because the same legal entity is often simultaneously a customer and a supplier.
 
 **Why single table with type discriminator.** A construction subcontractor is often both a supplier (you pay them for work) and a customer (they buy materials from you on a different project). Separate tables force duplication and miss this. Retailers, restaurants, and hospitality businesses all exhibit this same pattern. One Party, multiple roles, same data.
 
-**Why "self" is a Party.** Your own LegalEntity appears on the counterparty side of external-facing data (e.g., when you look at an incoming invoice, the "from" is the supplier but the "to" is you). Modeling "us" as a Party makes external data uniform — every transaction has two parties, one of them is us.
+**Why "self" is a Party.** Your own LegalEntity appears on the counterparty side of external-facing data (e.g., when you look at an incoming invoice, the "from" is the supplier but the "to" is you). Modeling "us" as a Party makes external data uniform - every transaction has two parties, one of them is us. The self-Party for a LegalEntity is created together with the LegalEntity in a single transaction; it cannot exist standalone, and its parent LegalEntity cannot exist without it.
 
 **Fields.**
 
-- `id` — internal UUID.
-- `legal_entity_id` — which of our legal entities this Party belongs to. Parties are scoped per LegalEntity; the same supplier might be a Party for both the coffee shop entity and the construction entity, with separate internal records, because they're transacted with separately. (An alternative is tenant-scoped parties; we default to entity-scoped for simpler reporting and isolation.)
-- `type` — one of `company`, `individual`, `government`, `self`. Used for display and for selecting the right tax handling.
-- `legal_name` — the full registered name (e.g., "KAVANA PRIMORKA d.o.o.").
-- `display_name` — shorter form for UI (e.g., "Primorka"). Often the same as legal_name.
-- `tax_ids` — array of `{ kind, value, country }`. Kinds include `oib`, `vat`, and `other`. Array rather than a single field because some entities carry multiple IDs; country is stored because cross-border parties need it.
-- `addresses` — array of `{ kind, street, city, postal_code, country }`. Kind is `billing`, `shipping`, or `registered`. Array because real parties have multiple addresses; registered address is legally significant, billing is for invoices, shipping is for deliveries.
-- `bank_accounts` — array of `{ iban, swift, bank_name, currency, is_primary }`. Needed for outgoing payments and for matching incoming payments. Primary flag because most parties have one main account but may have fallbacks.
-- `contacts` — array of `{ name, email, phone, role }`. For communications; not used for accounting logic but essential for any workflow that reaches out (invoice reminders, document requests).
-- `relationships` — `{ is_customer, is_supplier, is_employee, is_tax_authority, is_bank, is_self }`. Booleans because a Party can play multiple roles. Used for filtering in UIs ("show me all suppliers") and for validating postings ("an invoice can only be issued to a Party with is_customer=true").
-- `metadata` — jsonb for LOB-specific data (e.g., the coffee shop module might store a loyalty ID here). Kept deliberately loose.
-- `created_at`, `updated_at`, `archived_at` — audit and soft-delete.
+- `id` - internal UUID.
+- `legal_entity_id` - which of our legal entities this Party belongs to. Parties are scoped per LegalEntity; the same supplier might be a Party for both the coffee shop entity and the construction entity, with separate internal records, because they're transacted with separately. (An alternative is tenant-scoped parties; we default to entity-scoped for simpler reporting and isolation.)
+- `type` - one of `company`, `individual`, `government`, `self`. Used for display and for selecting the right tax handling.
+- `legal_name` - the full registered name (e.g., "KAVANA PRIMORKA d.o.o.").
+- `display_name` - shorter form for UI (e.g., "Primorka"). Often the same as legal_name.
+- `tax_ids` - array of `{ kind, value, country }`. Kinds include `oib`, `vat`, and `other`. Array rather than a single field because some entities carry multiple IDs; country is stored because cross-border parties need it. Values are stored as strings; the application layer parses them into branded types (`Oib`, etc.) when reading.
+- `addresses` - array of `{ kind, street, city, postal_code, country }`. Kind is `billing`, `shipping`, or `registered`. Array because real parties have multiple addresses; registered address is legally significant, billing is for invoices, shipping is for deliveries.
+- `bank_accounts` - array of `{ iban, swift, bank_name, currency, is_primary }`. Needed for outgoing payments and for matching incoming payments. Primary flag because most parties have one main account but may have fallbacks.
+- `contacts` - array of `{ name, email, phone, role }`. For communications; not used for accounting logic but essential for any workflow that reaches out (invoice reminders, document requests).
+- `relationships` - `{ is_customer, is_supplier, is_employee, is_tax_authority, is_bank, is_self }`. Booleans because a Party can play multiple roles. Used for filtering in UIs ("show me all suppliers") and for validating postings ("an invoice can only be issued to a Party with is_customer=true").
+- `metadata` - jsonb for LOB-specific data (e.g., the coffee shop module might store a loyalty ID here). Kept deliberately loose.
+- `is_active` - boolean. Deactivated parties are hidden from default queries but historical references remain valid. See ADR 0009.
+- `deactivated_at` - timestamp set when is_active flips to false; null otherwise.
+- `created_at`, `updated_at` - audit timestamps.
 
 **Invariants.**
 
-- A Party with `type='self'` has `relationships.is_self = true` and is linked from a LegalEntity's `base_party_id`.
-- Each LegalEntity has exactly one `self` Party.
-- OIBs within a LegalEntity's Party list are unique (you can't have two suppliers with the same OIB).
+- A Party with `type='self'` has `relationships.is_self = true` and is linked from exactly one LegalEntity's `base_party_id`.
+- Each LegalEntity has exactly one `self` Party (enforced by the FK plus a unique constraint on `(legal_entity_id, type)` filtered to `type='self'`).
+- A self-Party cannot be created or deleted independently; it lives and dies with its LegalEntity.
+- Within a LegalEntity, OIBs across non-self Parties are unique (you can't have two suppliers with the same OIB).
+- Party is never hard-deleted. Deactivation via `is_active = false`. See ADR 0009.
 
 ---
 
@@ -110,17 +123,18 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — internal UUID.
-- `legal_entity_id` — charts of accounts are per LegalEntity because the coffee shop company and the construction company will have different structures and different codes.
-- `code` — the account code (e.g., "1020", "4100"). String because some codes have leading zeros or letters in specific schemes. Unique within a LegalEntity.
-- `name` — human-readable name (e.g., "Cash in bank - current account").
-- `parent_id` — nullable; references another Account. Null means top-level. Used for tree traversal and rollup reporting.
-- `account_type` — one of `asset`, `liability`, `equity`, `revenue`, `expense`. The five canonical accounting categories. Drives reporting layout (balance sheet vs. P&L) and sign conventions.
-- `normal_balance` — `debit` or `credit`. Derivable from `account_type` (assets/expenses are debit-normal; liabilities/equity/revenue are credit-normal) but stored explicitly because it's queried constantly and derivability is brittle.
-- `is_postable` — boolean. Some accounts are summary nodes used only for rollup (e.g., "4 - Revenue" as a parent for all revenue sub-accounts); you don't post directly to them. False means this node is structural only.
-- `is_active` — boolean. Inactive accounts can't receive new postings but historical data remains queryable. Used for closing out retired accounts without losing history.
-- `currency` — nullable. Most accounts are multi-currency (amounts stored in their original currency with FX conversion at posting time). Some accounts are pinned to one currency (e.g., a USD cash account). Null = multi-currency; set = pinned.
-- `description` — free text. Usage notes, policy hints for bookkeepers.
+- `id` - internal UUID.
+- `legal_entity_id` - charts of accounts are per LegalEntity because the coffee shop company and the construction company will have different structures and different codes.
+- `code` - the account code (e.g., "1020", "4100"). String because some codes have leading zeros or letters in specific schemes. Unique within a LegalEntity.
+- `name` - human-readable name (e.g., "Cash in bank - current account").
+- `parent_id` - nullable; references another Account. Null means top-level. Used for tree traversal and rollup reporting.
+- `account_type` - one of `asset`, `liability`, `equity`, `revenue`, `expense`. The five canonical accounting categories. Drives reporting layout (balance sheet vs. P&L) and sign conventions.
+- `normal_balance` - `debit` or `credit`. Derivable from `account_type` (assets/expenses are debit-normal; liabilities/equity/revenue are credit-normal) but stored explicitly because it's queried constantly and derivability is brittle.
+- `is_postable` - boolean. Some accounts are summary nodes used only for rollup (e.g., "4 - Revenue" as a parent for all revenue sub-accounts); you don't post directly to them. False means this node is structural only.
+- `is_active` - boolean. Inactive accounts can't receive new postings but historical data remains queryable. Used for closing out retired accounts without losing history.
+- `deactivated_at` - timestamp set when is_active flips to false; null otherwise.
+- `currency` - nullable. Most accounts are multi-currency (amounts stored in their original currency with FX conversion at posting time). Some accounts are pinned to one currency (e.g., a USD cash account). Null = multi-currency; set = pinned.
+- `description` - free text. Usage notes, policy hints for bookkeepers.
 - `created_at`, `updated_at`.
 
 **Invariants.**
@@ -140,17 +154,18 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — internal UUID.
-- `legal_entity_id` — which of our entities owns this.
-- `party_id` — links to the Party representing the owner. Usually the "self" Party of the same LegalEntity. Stored as a link rather than derived because in edge cases (shared accounts, trust accounts) it may differ.
-- `iban` — the IBAN. Used for outgoing payments and for matching incoming bank feeds.
-- `swift` — SWIFT/BIC code. Needed for international transfers.
-- `bank_name` — display string (e.g., "Erste&Steiermärkische Bank"). Useful in UIs.
-- `currency` — the account's currency. Most Croatian accounts are EUR since 2023; some businesses still hold foreign currency accounts.
-- `linked_account_id` — the GL Account this bank account posts to (usually the cash account, e.g., "1020 - Cash in bank"). When money lands in the bank, the transaction debits this Account.
-- `is_active` — closed accounts stay in history but can't receive new postings.
-- `adapter_config` — jsonb holding integration credentials/config for the banking adapter (PSD2 consent IDs, API keys). Encrypted at rest. Kept here (not in a separate secrets table) because it's naturally per-bank-account; referenced by secret manager in real deployments.
-- `opening_balance` — the starting balance when this account was onboarded into our system. Posted as an opening-balance transaction.
+- `id` - internal UUID.
+- `legal_entity_id` - which of our entities owns this.
+- `party_id` - links to the Party representing the owner. Usually the "self" Party of the same LegalEntity. Stored as a link rather than derived because in edge cases (shared accounts, trust accounts) it may differ.
+- `iban` - the IBAN. Used for outgoing payments and for matching incoming bank feeds.
+- `swift` - SWIFT/BIC code. Needed for international transfers.
+- `bank_name` - display string (e.g., "Erste&Steiermärkische Bank"). Useful in UIs.
+- `currency` - the account's currency. Most Croatian accounts are EUR since 2023; some businesses still hold foreign currency accounts.
+- `linked_account_id` - the GL Account this bank account posts to (usually the cash account, e.g., "1020 - Cash in bank"). When money lands in the bank, the transaction debits this Account.
+- `is_active` - closed accounts stay in history but can't receive new postings.
+- `deactivated_at` - timestamp set when is_active flips to false; null otherwise.
+- `adapter_config` - jsonb holding integration credentials/config for the banking adapter (PSD2 consent IDs, API keys). Encrypted at rest. Kept here (not in a separate secrets table) because it's naturally per-bank-account; referenced by secret manager in real deployments.
+- `opening_balance` - the starting balance when this account was onboarded into our system. Posted as an opening-balance transaction.
 - `created_at`, `updated_at`, `archived_at`.
 
 **Invariants.**
@@ -168,13 +183,13 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
-- `legal_entity_id` — owner.
-- `name` — display name (e.g., "Shop A - Main till").
-- `location_tag` — jsonb tag linking this register to a LOB-specific location. The coffee shop module sets `{shop_id: "..."}` here. Keeps the financial module ignorant of what a shop is while still allowing meaningful reporting.
-- `currency` — usually the LegalEntity's default currency.
-- `linked_account_id` — GL Account for cash in till (typically "1010 - Cash on hand" or a per-register sub-account).
-- `is_active` — closures.
+- `id` - UUID.
+- `legal_entity_id` - owner.
+- `name` - display name (e.g., "Shop A - Main till").
+- `location_tag` - jsonb tag linking this register to a LOB-specific location. The coffee shop module sets `{shop_id: "..."}` here. Keeps the financial module ignorant of what a shop is while still allowing meaningful reporting.
+- `currency` - usually the LegalEntity's default currency.
+- `linked_account_id` - GL Account for cash in till (typically "1010 - Cash on hand" or a per-register sub-account).
+- `is_active` - closures.
 - `opening_balance`, `created_at`, `updated_at`, `archived_at`.
 
 **Invariants.**
@@ -191,19 +206,19 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
-- `legal_entity_id` — every transaction belongs to exactly one entity.
-- `transaction_number` — human-readable sequential ID, per entity, per year (e.g., "2026-001247"). Assigned at posting time, not before. Required by Croatian accounting regulations. Stored explicitly rather than derived from auto-increment so we can assign gaps, reset per year, and survive re-import.
-- `effective_date` — when the transaction happened in the business sense (the invoice date, the payment date). Date, not timestamp, because it's about the business day, not the clock time.
-- `posted_at` — when it was finalized in our ledger. Timestamp with timezone. Differs from effective_date when bookkeeping catches up after the fact.
-- `description` — free text summary. Not the legal record but useful for humans scanning the ledger.
-- `source_kind` — what caused this transaction: `invoice_issued`, `invoice_received`, `payment_received`, `payment_sent`, `adjustment`, `opening_balance`, `period_close`, `fx_revaluation`, `reversal`, `system`. Drives posting rules and enables "show me all transactions caused by invoices" queries.
-- `source_id` — nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, etc.). Polymorphic — interpretation depends on `source_kind`. Null for opening balances and ad-hoc adjustments.
-- `status` — `draft`, `posted`, `reversed`. Drafts can be edited; posted cannot; reversed means a later Transaction mirrors this one out.
-- `reversed_by_transaction_id` — if this Transaction has been reversed, points to the reversal. Null otherwise.
-- `reverses_transaction_id` — if this Transaction *is* a reversal, points to the original. Null otherwise.
-- `created_by` — user ID of whoever posted it (or the adapter ID if posted automatically).
-- `metadata` — jsonb for LOB-specific or adapter-specific context that doesn't fit elsewhere. Kept deliberately loose.
+- `id` - UUID.
+- `legal_entity_id` - every transaction belongs to exactly one entity.
+- `transaction_number` - human-readable sequential ID, per entity, per year (e.g., "2026-001247"). Assigned at posting time, not before. Required by Croatian accounting regulations. Stored explicitly rather than derived from auto-increment so we can assign gaps, reset per year, and survive re-import.
+- `effective_date` - when the transaction happened in the business sense (the invoice date, the payment date). Date, not timestamp, because it's about the business day, not the clock time.
+- `posted_at` - when it was finalized in our ledger. Timestamp with timezone. Differs from effective_date when bookkeeping catches up after the fact.
+- `description` - free text summary. Not the legal record but useful for humans scanning the ledger.
+- `source_kind` - what caused this transaction: `invoice_issued`, `invoice_received`, `payment_received`, `payment_sent`, `adjustment`, `opening_balance`, `period_close`, `fx_revaluation`, `reversal`, `system`. Drives posting rules and enables "show me all transactions caused by invoices" queries.
+- `source_id` - nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, etc.). Polymorphic - interpretation depends on `source_kind`. Null for opening balances and ad-hoc adjustments.
+- `status` - `draft`, `posted`, `reversed`. Drafts can be edited; posted cannot; reversed means a later Transaction mirrors this one out.
+- `reversed_by_transaction_id` - if this Transaction has been reversed, points to the reversal. Null otherwise.
+- `reverses_transaction_id` - if this Transaction *is* a reversal, points to the original. Null otherwise.
+- `created_by` - user ID of whoever posted it (or the adapter ID if posted automatically).
+- `metadata` - jsonb for LOB-specific or adapter-specific context that doesn't fit elsewhere. Kept deliberately loose.
 - `created_at`, `updated_at`.
 
 **Invariants.**
@@ -212,7 +227,7 @@ Each entity is documented below with its purpose, fields (with justification), a
 - A posted Transaction has at least two legs.
 - A posted Transaction cannot be edited; any update attempt must fail.
 - A Transaction's `effective_date` must fall in an open Period for its LegalEntity (posting to closed periods requires special authorization).
-- `reverses_transaction_id` and `reversed_by_transaction_id` are mutually exclusive — a Transaction is either an original or a reversal, never both.
+- `reverses_transaction_id` and `reversed_by_transaction_id` are mutually exclusive - a Transaction is either an original or a reversal, never both.
 - `transaction_number` is unique within `(legal_entity_id, year_of_effective_date)`.
 
 ---
@@ -221,24 +236,24 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Purpose.** One side of a Transaction. The actual movement: "debit 100 EUR to account 1020". A Transaction with N legs encodes an N-sided posting. Most transactions have exactly two legs (simple case); invoices with multiple VAT rates or expense splits have more.
 
-**Why amounts are always positive.** Direction (`debit` or `credit`) is stored explicitly rather than using signed amounts. This avoids sign confusion in aggregations — "sum debits minus sum credits for account X" is unambiguous. Signed amounts invite "just negate it" bugs that get the sign wrong half the time.
+**Why amounts are always positive.** Direction (`debit` or `credit`) is stored explicitly rather than using signed amounts. This avoids sign confusion in aggregations - "sum debits minus sum credits for account X" is unambiguous. Signed amounts invite "just negate it" bugs that get the sign wrong half the time.
 
 **Fields.**
 
-- `id` — UUID.
-- `transaction_id` — parent Transaction.
-- `line_number` — ordering within the Transaction. Presentation only.
-- `account_id` — the GL Account this leg posts to. The core classification.
-- `direction` — `debit` or `credit`.
-- `amount` — positive bigint, minor units. Always positive.
-- `currency` — the currency of this leg. May differ from the Account's currency (if the Account is multi-currency) or from other legs in the same Transaction (multi-currency transaction).
-- `fx_rate` — nullable decimal. If this leg's currency differs from the LegalEntity's default currency, the rate used for conversion. Stored explicitly so that historical transactions don't shift when exchange rates change later.
-- `amount_in_base_currency` — pre-computed conversion to the LegalEntity's default currency. Stored for query performance — every P&L query would otherwise re-compute conversions. Source of truth is still `amount` + `fx_rate`.
-- `party_id` — nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices).
-- `bank_account_id` — nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation.
-- `cash_register_id` — nullable. Same for till-based cash legs.
-- `tags` — jsonb. This is the critical field for LOB module integration. The coffee shop module filters with `tags->>'shop_id' = '...'`; the construction module filters with `tags->>'project_id' = '...'`. Tag namespaces are module-owned (e.g., `coffee_shop.shop_id`) to avoid collisions. GIN-indexed.
-- `description` — optional free text for this leg specifically.
+- `id` - UUID.
+- `transaction_id` - parent Transaction.
+- `line_number` - ordering within the Transaction. Presentation only.
+- `account_id` - the GL Account this leg posts to. The core classification.
+- `direction` - `debit` or `credit`.
+- `amount` - positive bigint, minor units. Always positive.
+- `currency` - the currency of this leg. May differ from the Account's currency (if the Account is multi-currency) or from other legs in the same Transaction (multi-currency transaction).
+- `fx_rate` - nullable decimal. If this leg's currency differs from the LegalEntity's default currency, the rate used for conversion. Stored explicitly so that historical transactions don't shift when exchange rates change later.
+- `amount_in_base_currency` - pre-computed conversion to the LegalEntity's default currency. Stored for query performance - every P&L query would otherwise re-compute conversions. Source of truth is still `amount` + `fx_rate`.
+- `party_id` - nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices).
+- `bank_account_id` - nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation.
+- `cash_register_id` - nullable. Same for till-based cash legs.
+- `tags` - jsonb. This is the critical field for LOB module integration. The coffee shop module filters with `tags->>'shop_id' = '...'`; the construction module filters with `tags->>'project_id' = '...'`. Tag namespaces are module-owned (e.g., `coffee_shop.shop_id`) to avoid collisions. GIN-indexed.
+- `description` - optional free text for this leg specifically.
 
 **Invariants.**
 
@@ -251,42 +266,42 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 ## Invoice
 
-**Purpose.** A commercial/legal document — either one we issued (outgoing) or one we received (incoming). Invoices have their own lifecycle independent of the Transactions they generate. The distinction between Invoice (the document) and Transaction (the accounting record) is load-bearing: a cancelled-and-reissued invoice is a common operation that doesn't change historical accounting, and that's only coherent if the two entities are separate.
+**Purpose.** A commercial/legal document - either one we issued (outgoing) or one we received (incoming). Invoices have their own lifecycle independent of the Transactions they generate. The distinction between Invoice (the document) and Transaction (the accounting record) is load-bearing: a cancelled-and-reissued invoice is a common operation that doesn't change historical accounting, and that's only coherent if the two entities are separate.
 
 **Fields.**
 
-- `id` — UUID.
-- `legal_entity_id` — our LegalEntity involved.
-- `direction` — `outgoing` (we issued it) or `incoming` (we received it).
-- `invoice_number` — the invoice number as it appears on the document. For outgoing, this is a number we generate (formatted per Croatian regulations: e.g., "2026-1-001"). For incoming, this is the supplier's number (we store it as-is for matching and search).
-- `internal_number` — our own tracking number, always assigned, always unique within LegalEntity. Useful because incoming invoice numbers collide across suppliers.
-- `counterparty_id` — Party on the other side. For outgoing invoices, the customer; for incoming, the supplier.
-- `issue_date` — date on the document.
-- `delivery_date` — when the goods/services were delivered. Nullable; often same as issue_date. Matters for VAT timing in certain cases.
-- `due_date` — when payment is expected. Derived from issue_date + payment_terms or set explicitly.
-- `currency` — invoice currency.
-- `subtotal` — sum of line net amounts (before VAT). Stored rather than computed because historical rounding needs to be preserved exactly.
-- `vat_total` — sum of line VAT amounts.
-- `total` — what's actually owed (subtotal + vat_total, possibly plus rounding adjustments).
-- `paid_amount` — running total of payments allocated against this invoice. Updated when allocations change.
-- `status` — `draft`, `issued`, `partially_paid`, `paid`, `overdue`, `cancelled`, `written_off`. State machine; transitions are strictly defined.
-- `payment_terms` — free text (e.g., "30 days net").
-- `reference_numbers` — jsonb: `{ model: "00", reference: "2026-1-001" }`. Croatian payment reference format. Used by the payer to identify which invoice they're paying.
-- `fiscal_data` — jsonb. For outgoing invoices after fiskalizacija: `{ jir, zki, fiscalized_at }`. Null before fiscalization or for incoming invoices.
-- `external_references` — jsonb array of `[{ system, id }]`. Links to the invoice as it exists in other systems (the customer's ERP, eRačun, the POS that generated it). Enables cross-system navigation and reconciliation.
-- `tags` — jsonb. Header-level tags; line-level tags take precedence for posting. LOB modules use these for overall invoice classification.
-- `notes` — free text for internal annotation.
+- `id` - UUID.
+- `legal_entity_id` - our LegalEntity involved.
+- `direction` - `outgoing` (we issued it) or `incoming` (we received it).
+- `invoice_number` - the invoice number as it appears on the document. For outgoing, this is a number we generate (formatted per Croatian regulations: e.g., "2026-1-001"). For incoming, this is the supplier's number (we store it as-is for matching and search).
+- `internal_number` - our own tracking number, always assigned, always unique within LegalEntity. Useful because incoming invoice numbers collide across suppliers.
+- `counterparty_id` - Party on the other side. For outgoing invoices, the customer; for incoming, the supplier.
+- `issue_date` - date on the document.
+- `delivery_date` - when the goods/services were delivered. Nullable; often same as issue_date. Matters for VAT timing in certain cases.
+- `due_date` - when payment is expected. Derived from issue_date + payment_terms or set explicitly.
+- `currency` - invoice currency.
+- `subtotal` - sum of line net amounts (before VAT). Stored rather than computed because historical rounding needs to be preserved exactly.
+- `vat_total` - sum of line VAT amounts.
+- `total` - what's actually owed (subtotal + vat_total, possibly plus rounding adjustments).
+- `paid_amount` - running total of payments allocated against this invoice. Updated when allocations change.
+- `status` - `draft`, `issued`, `partially_paid`, `paid`, `overdue`, `cancelled`, `written_off`. State machine; transitions are strictly defined.
+- `payment_terms` - free text (e.g., "30 days net").
+- `reference_numbers` - jsonb: `{ model: "00", reference: "2026-1-001" }`. Croatian payment reference format. Used by the payer to identify which invoice they're paying.
+- `fiscal_data` - jsonb. For outgoing invoices after fiskalizacija: `{ jir, zki, fiscalized_at }`. Null before fiscalization or for incoming invoices.
+- `external_references` - jsonb array of `[{ system, id }]`. Links to the invoice as it exists in other systems (the customer's ERP, eRačun, the POS that generated it). Enables cross-system navigation and reconciliation.
+- `tags` - jsonb. Header-level tags; line-level tags take precedence for posting. LOB modules use these for overall invoice classification.
+- `notes` - free text for internal annotation.
 - `created_at`, `updated_at`, `issued_at`, `cancelled_at`.
 
 **Lifecycle (states and transitions).**
 
-- `draft` — editable, no accounting impact.
-- `issued` — posted to the ledger; immutable. Can be cancelled (transitions to `cancelled`) or partially/fully paid.
-- `partially_paid` — some payments allocated but not full amount.
-- `paid` — fully covered by allocated payments.
-- `overdue` — past due_date, not fully paid. Computed lazily or by scheduled job.
-- `cancelled` — original posting has been reversed. Terminal state; a cancelled invoice is not reissued but superseded by a new Invoice.
-- `written_off` — marked as uncollectible; the receivable is written off to a bad-debt expense account via an adjustment Transaction. Terminal.
+- `draft` - editable, no accounting impact.
+- `issued` - posted to the ledger; immutable. Can be cancelled (transitions to `cancelled`) or partially/fully paid.
+- `partially_paid` - some payments allocated but not full amount.
+- `paid` - fully covered by allocated payments.
+- `overdue` - past due_date, not fully paid. Computed lazily or by scheduled job.
+- `cancelled` - original posting has been reversed. Terminal state; a cancelled invoice is not reissued but superseded by a new Invoice.
+- `written_off` - marked as uncollectible; the receivable is written off to a bad-debt expense account via an adjustment Transaction. Terminal.
 
 **Invariants.**
 
@@ -307,24 +322,24 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
-- `invoice_id` — parent Invoice.
-- `line_number` — ordering.
-- `description` — free text describing what was sold/purchased.
-- `quantity` — decimal. Supports fractional units (0.5 hours, 2.5 kg).
-- `unit` — string. Croatian norms: `kom` (piece), `kg`, `l`, `h`, `m`, `m2`, `m3`. Free text because there's no universal enum and new units appear.
-- `unit_price` — bigint minor units, pre-tax.
-- `discount_percent` — decimal. Line-level discount.
-- `net_amount` — bigint. Pre-tax line total after discount. Stored explicitly for rounding fidelity.
-- `vat_rate` — decimal. Croatian rates: 0, 5, 13, 25. Stored per line because different lines on one invoice may have different rates (e.g., food at 13% and alcohol at 25% on a restaurant invoice).
-- `vat_amount` — bigint. Stored rather than computed.
-- `total` — bigint. `net_amount + vat_amount`.
-- `account_id` — the GL Account this line posts to when the Invoice is issued. For outgoing invoices, usually a revenue account; for incoming, an expense or asset account. Set either manually or via rules during invoice entry.
-- `vat_account_id` — nullable. Which VAT account this line's VAT posts to. Usually derivable from direction and rate (e.g., "VAT payable 25%" for outgoing, "VAT receivable 25%" for incoming); stored for explicit override.
-- `party_id` — nullable. Usually inherits from the Invoice's counterparty but can override (expense splits).
-- `tags` — jsonb. The line-level tags that flow into the Transaction legs when posted. This is where `shop_id` or `project_id` is typically set. Tags here are merged with (and override) invoice-header tags.
-- `product_code` — nullable string. For future inventory linkage — SKU or internal product ID.
-- `external_reference` — nullable. The line's ID in the source system, for reconciliation.
+- `id` - UUID.
+- `invoice_id` - parent Invoice.
+- `line_number` - ordering.
+- `description` - free text describing what was sold/purchased.
+- `quantity` - decimal. Supports fractional units (0.5 hours, 2.5 kg).
+- `unit` - string. Croatian norms: `kom` (piece), `kg`, `l`, `h`, `m`, `m2`, `m3`. Free text because there's no universal enum and new units appear.
+- `unit_price` - bigint minor units, pre-tax.
+- `discount_percent` - decimal. Line-level discount.
+- `net_amount` - bigint. Pre-tax line total after discount. Stored explicitly for rounding fidelity.
+- `vat_rate` - decimal. Croatian rates: 0, 5, 13, 25. Stored per line because different lines on one invoice may have different rates (e.g., food at 13% and alcohol at 25% on a restaurant invoice).
+- `vat_amount` - bigint. Stored rather than computed.
+- `total` - bigint. `net_amount + vat_amount`.
+- `account_id` - the GL Account this line posts to when the Invoice is issued. For outgoing invoices, usually a revenue account; for incoming, an expense or asset account. Set either manually or via rules during invoice entry.
+- `vat_account_id` - nullable. Which VAT account this line's VAT posts to. Usually derivable from direction and rate (e.g., "VAT payable 25%" for outgoing, "VAT receivable 25%" for incoming); stored for explicit override.
+- `party_id` - nullable. Usually inherits from the Invoice's counterparty but can override (expense splits).
+- `tags` - jsonb. The line-level tags that flow into the Transaction legs when posted. This is where `shop_id` or `project_id` is typically set. Tags here are merged with (and override) invoice-header tags.
+- `product_code` - nullable string. For future inventory linkage - SKU or internal product ID.
+- `external_reference` - nullable. The line's ID in the source system, for reconciliation.
 
 **Invariants.**
 
@@ -343,24 +358,24 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
-- `legal_entity_id` — our entity.
-- `direction` — `incoming` or `outgoing`.
-- `payment_date` — when the money moved (value date from the bank).
-- `amount` — total payment amount, minor units.
-- `currency` — payment currency.
-- `counterparty_id` — Party who sent (incoming) or received (outgoing) the payment.
-- `bank_account_id` — nullable. The bank account involved. Set for bank-based payments; null for cash payments.
-- `cash_register_id` — nullable. For cash payments.
-- `method` — `bank_transfer`, `cash`, `card`, `direct_debit`, `other`. Drives UI and some posting rules.
-- `reference` — free text. Whatever reference was on the payment (the payer's reference number).
-- `parsed_reference` — jsonb: `{ model, reference }` if we parsed a Croatian payment reference. Enables automated invoice matching.
-- `external_id` — nullable. The bank's transaction ID or the card processor's transaction ID. Used for idempotency (don't import the same payment twice).
-- `external_source` — which system this payment came from (`erste_bank`, `manual`, `mikrocop_pos`).
-- `status` — `pending_allocation`, `partially_allocated`, `allocated`, `posted`, `reversed`.
-- `unallocated_amount` — running balance. Starts equal to `amount`; decreases as allocations are made.
-- `notes` — free text.
-- `metadata` — jsonb.
+- `id` - UUID.
+- `legal_entity_id` - our entity.
+- `direction` - `incoming` or `outgoing`.
+- `payment_date` - when the money moved (value date from the bank).
+- `amount` - total payment amount, minor units.
+- `currency` - payment currency.
+- `counterparty_id` - Party who sent (incoming) or received (outgoing) the payment.
+- `bank_account_id` - nullable. The bank account involved. Set for bank-based payments; null for cash payments.
+- `cash_register_id` - nullable. For cash payments.
+- `method` - `bank_transfer`, `cash`, `card`, `direct_debit`, `other`. Drives UI and some posting rules.
+- `reference` - free text. Whatever reference was on the payment (the payer's reference number).
+- `parsed_reference` - jsonb: `{ model, reference }` if we parsed a Croatian payment reference. Enables automated invoice matching.
+- `external_id` - nullable. The bank's transaction ID or the card processor's transaction ID. Used for idempotency (don't import the same payment twice).
+- `external_source` - which system this payment came from (`erste_bank`, `manual`, `mikrocop_pos`).
+- `status` - `pending_allocation`, `partially_allocated`, `allocated`, `posted`, `reversed`.
+- `unallocated_amount` - running balance. Starts equal to `amount`; decreases as allocations are made.
+- `notes` - free text.
+- `metadata` - jsonb.
 - `created_at`, `updated_at`, `posted_at`.
 
 **Invariants.**
@@ -379,13 +394,13 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
-- `payment_id` — parent Payment.
-- `invoice_id` — target Invoice.
-- `amount` — how much of the Payment is allocated to this Invoice. Positive minor units.
-- `allocated_at` — timestamp.
-- `allocated_by` — user ID or adapter ID. Automated matching records the adapter; manual matching records the user.
-- `match_method` — `exact_reference`, `fuzzy_match`, `manual`. Helps audit and tune matching logic.
+- `id` - UUID.
+- `payment_id` - parent Payment.
+- `invoice_id` - target Invoice.
+- `amount` - how much of the Payment is allocated to this Invoice. Positive minor units.
+- `allocated_at` - timestamp.
+- `allocated_by` - user ID or adapter ID. Automated matching records the adapter; manual matching records the user.
+- `match_method` - `exact_reference`, `fuzzy_match`, `manual`. Helps audit and tune matching logic.
 
 **Invariants.**
 
@@ -404,18 +419,18 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
+- `id` - UUID.
 - `legal_entity_id`.
-- `kind` — `fiskalizacija_racun`, `fiskalizacija_predracun`, `e_racun_submission`, `e_racun_response`, etc.
-- `source_invoice_id` — the Invoice this relates to.
-- `submission_date` — when submitted to the tax authority.
-- `jir` — Jedinstveni identifikator računa. The unique ID assigned by the tax authority upon successful fiscalization. Null until confirmed.
-- `zki` — Zaštitni kod izdavatelja. The issuer protection code, computed locally. Always set for Fiskalizacija records.
-- `payload` — jsonb. The exact payload sent to the tax authority. Stored verbatim for audit.
-- `response` — jsonb. The tax authority's response. Stored verbatim.
-- `status` — `pending`, `submitted`, `confirmed`, `rejected`, `superseded`.
-- `error` — nullable. If rejected, the error details.
-- `retry_count` — how many submission attempts have been made. Drives backoff.
+- `kind` - `fiskalizacija_racun`, `fiskalizacija_predracun`, `e_racun_submission`, `e_racun_response`, etc.
+- `source_invoice_id` - the Invoice this relates to.
+- `submission_date` - when submitted to the tax authority.
+- `jir` - Jedinstveni identifikator računa. The unique ID assigned by the tax authority upon successful fiscalization. Null until confirmed.
+- `zki` - Zaštitni kod izdavatelja. The issuer protection code, computed locally. Always set for Fiskalizacija records.
+- `payload` - jsonb. The exact payload sent to the tax authority. Stored verbatim for audit.
+- `response` - jsonb. The tax authority's response. Stored verbatim.
+- `status` - `pending`, `submitted`, `confirmed`, `rejected`, `superseded`.
+- `error` - nullable. If rejected, the error details.
+- `retry_count` - how many submission attempts have been made. Drives backoff.
 - `created_at`, `updated_at`.
 
 **Invariants.**
@@ -432,15 +447,15 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `id` — UUID.
-- `legal_entity_id` — periods are per LegalEntity (different entities may close on different schedules).
-- `period_kind` — `month`, `quarter`, `year`. Separate records for nested periods (January 2026 as a month, Q1 2026 as a quarter, 2026 as a year).
-- `start_date`, `end_date` — inclusive date range.
-- `status` — `open`, `closed`, `locked`. Closed: no new postings without authorization. Locked: no postings even with authorization (truly final — e.g., after tax filing).
-- `closed_at` — when it was closed. Null if still open.
-- `closed_by` — who closed it.
-- `closing_transactions` — array of Transaction IDs that were generated as part of closing (e.g., revenue-to-retained-earnings for year-end).
-- `notes` — free text for why it was closed, any anomalies, etc.
+- `id` - UUID.
+- `legal_entity_id` - periods are per LegalEntity (different entities may close on different schedules).
+- `period_kind` - `month`, `quarter`, `year`. Separate records for nested periods (January 2026 as a month, Q1 2026 as a quarter, 2026 as a year).
+- `start_date`, `end_date` - inclusive date range.
+- `status` - `open`, `closed`, `locked`. Closed: no new postings without authorization. Locked: no postings even with authorization (truly final - e.g., after tax filing).
+- `closed_at` - when it was closed. Null if still open.
+- `closed_by` - who closed it.
+- `closing_transactions` - array of Transaction IDs that were generated as part of closing (e.g., revenue-to-retained-earnings for year-end).
+- `notes` - free text for why it was closed, any anomalies, etc.
 
 **Invariants.**
 
@@ -455,27 +470,27 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Purpose.** Every piece of data that enters our system from an external source (ERP, POS, bank, fiscal provider) is preserved as a SourceRecord. The raw payload is stored verbatim, plus metadata about when it arrived, where from, and what we did with it. This is the entity that makes auditability, reprocessing, and reconciliation possible.
 
-**Why this is first-class, not a bolt-on.** Since our financial ledger is analytical rather than authoritative, tracing every record back to its source is essential. When someone asks "why does your system show this transaction?" the answer is "click here — this is the exact bank statement row / POS receipt / ERP invoice export that produced it." When our normalization logic has a bug, we can re-run it against stored raw payloads without re-fetching. When reconciling, we can show "ERP had 147 invoices, bank had 143 payments, here's the 4 unmatched."
+**Why this is first-class, not a bolt-on.** Since our financial ledger is analytical rather than authoritative, tracing every record back to its source is essential. When someone asks "why does your system show this transaction?" the answer is "click here - this is the exact bank statement row / POS receipt / ERP invoice export that produced it." When our normalization logic has a bug, we can re-run it against stored raw payloads without re-fetching. When reconciling, we can show "ERP had 147 invoices, bank had 143 payments, here's the 4 unmatched."
 
 **Fields.**
 
-- `id` — UUID.
-- `legal_entity_id` — which entity this data pertains to (inferred at ingestion time).
-- `source_system` — adapter identifier (`erste_bank`, `remaris_pos`, `pantheon_erp`, `fiskalizacija`, `manual_entry`).
-- `source_record_type` — per-source type (`bank_transaction`, `pos_receipt`, `erp_invoice_export`, `erp_payment_export`, etc.).
-- `external_id` — the record's unique ID in the source system. Composite with `source_system` forms a global natural key for idempotency.
-- `received_at` — when we received/fetched it.
-- `source_timestamp` — the timestamp from the source system itself (may differ from received_at by hours or days).
-- `raw_payload` — jsonb. The original data, unmodified. This is the source of truth for what we received; normalization errors can be corrected by re-running against this.
-- `payload_hash` — hash of raw_payload. For idempotency and duplicate detection.
-- `normalized_data` — jsonb. Post-normalization result. Nullable — if normalization failed or is deferred, this is null.
-- `matched_entity_type` — nullable. What internal entity this became (`invoice`, `payment`, `transaction`). Null if unmatched.
-- `matched_entity_id` — nullable UUID of the matched entity.
-- `match_confidence` — `exact`, `fuzzy`, `manual`, `unmatched`.
-- `reconciliation_status` — `matched`, `pending_review`, `conflict`, `ignored`, `superseded`.
-- `processing_errors` — jsonb array. Any errors encountered during normalization or matching. Enables the "unmapped items review queue" UI.
-- `processed_at` — nullable. When normalization and matching completed.
-- `notes` — free text for manual annotations during review.
+- `id` - UUID.
+- `legal_entity_id` - which entity this data pertains to (inferred at ingestion time).
+- `source_system` - adapter identifier (`erste_bank`, `remaris_pos`, `pantheon_erp`, `fiskalizacija`, `manual_entry`).
+- `source_record_type` - per-source type (`bank_transaction`, `pos_receipt`, `erp_invoice_export`, `erp_payment_export`, etc.).
+- `external_id` - the record's unique ID in the source system. Composite with `source_system` forms a global natural key for idempotency.
+- `received_at` - when we received/fetched it.
+- `source_timestamp` - the timestamp from the source system itself (may differ from received_at by hours or days).
+- `raw_payload` - jsonb. The original data, unmodified. This is the source of truth for what we received; normalization errors can be corrected by re-running against this.
+- `payload_hash` - hash of raw_payload. For idempotency and duplicate detection.
+- `normalized_data` - jsonb. Post-normalization result. Nullable - if normalization failed or is deferred, this is null.
+- `matched_entity_type` - nullable. What internal entity this became (`invoice`, `payment`, `transaction`). Null if unmatched.
+- `matched_entity_id` - nullable UUID of the matched entity.
+- `match_confidence` - `exact`, `fuzzy`, `manual`, `unmatched`.
+- `reconciliation_status` - `matched`, `pending_review`, `conflict`, `ignored`, `superseded`.
+- `processing_errors` - jsonb array. Any errors encountered during normalization or matching. Enables the "unmapped items review queue" UI.
+- `processed_at` - nullable. When normalization and matching completed.
+- `notes` - free text for manual annotations during review.
 
 **Invariants.**
 
@@ -505,21 +520,43 @@ Tags are the mechanism that lets LOB modules slice the ledger without the financ
 
 ---
 
+## Identifiers and validation
+
+A handful of identifier types appear repeatedly across entities. They have specific validation rules and are represented as branded types in `@bi/core`. Always parse at the boundary; never accept raw strings downstream where a branded type exists.
+
+**`Oib`** - Croatian tax ID. 11 digits, MOD 11,10 checksum. Parser: `parseOib(input: string): Result<Oib, OibError>`. Used by LegalEntity and by Croatian Parties.
+
+**`VatId`** - structured `{ country: string, value: string }`. Country is ISO 3166-1 alpha-2; value is country-specific. Format validation per country (HR is 11 digits; SI is 8; etc.). For countries we don't have specific rules for, we accept the value as-is and reject only obvious garbage. Live validation via VIES is a separate adapter concern, not part of construction.
+
+**`Currency`** - string literal union of supported ISO 4217 codes. Current set: `EUR`, `USD`, `HRK`, `GBP`, `CHF`. Adding a currency requires a code change (the union) and a migration (DB CHECK constraint). HRK is retained for historical data only; new HRK transactions should be flagged at the application layer.
+
+**`Iban`** - to be added when BankAccount is implemented. Format validation per country (length and checksum) plus the universal MOD 97 check.
+
+The pattern for all of these:
+
+1. The branded type lives in `@bi/core`.
+2. A parser returns `Result<BrandedType, ValidationError>`.
+3. DB schema stores as `text` (with a format-level CHECK constraint where cheap, like `length(oib) = 11`).
+4. Domain entities carry the branded type, not raw strings.
+5. Adapters and request handlers parse at ingestion; everything downstream is type-safe.
+
+---
+
 ## Event contracts
 
 The financial module emits events that other modules subscribe to. Each event carries IDs and tags; subscribers query back for detail. Events are stored in the outbox table for reliable delivery.
 
 **Core events (v1).**
 
-- `financial.transaction.posted` — any Transaction reaching posted status. Payload: `{ transaction_id, legal_entity_id, source_kind, source_id, effective_date, legs_summary: [{ account_id, direction, amount_in_base_currency, tags }] }`. The high-volume event; most subscribers filter by source_kind or tag.
-- `financial.invoice.issued` — Invoice transitions to issued. Payload: invoice IDs, counterparty, total, tags.
-- `financial.invoice.paid` — Invoice fully paid.
-- `financial.invoice.cancelled` — Invoice cancelled (reversal posted).
-- `financial.payment.received` — incoming Payment registered (may be before allocation).
-- `financial.payment.allocated` — Payment allocations updated.
-- `financial.payment.sent` — outgoing Payment registered.
-- `financial.period.closed` — Period closed.
-- `financial.source_record.unmapped` — SourceRecord arrived but couldn't be auto-matched; review needed.
+- `financial.transaction.posted` - any Transaction reaching posted status. Payload: `{ transaction_id, legal_entity_id, source_kind, source_id, effective_date, legs_summary: [{ account_id, direction, amount_in_base_currency, tags }] }`. The high-volume event; most subscribers filter by source_kind or tag.
+- `financial.invoice.issued` - Invoice transitions to issued. Payload: invoice IDs, counterparty, total, tags.
+- `financial.invoice.paid` - Invoice fully paid.
+- `financial.invoice.cancelled` - Invoice cancelled (reversal posted).
+- `financial.payment.received` - incoming Payment registered (may be before allocation).
+- `financial.payment.allocated` - Payment allocations updated.
+- `financial.payment.sent` - outgoing Payment registered.
+- `financial.period.closed` - Period closed.
+- `financial.source_record.unmapped` - SourceRecord arrived but couldn't be auto-matched; review needed.
 
 All events carry `legal_entity_id` and are scoped to one tenant.
 
@@ -533,6 +570,8 @@ All events carry `legal_entity_id` and are scoped to one tenant.
 - **Credit notes as a distinct entity.** In Croatian practice, a credit note (odobrenje) is either a cancellation-reissuance pair or a negative-total Invoice. We model it as an Invoice with negative line amounts where necessary, rather than a separate entity.
 - **Approval workflows.** Cross-cutting concern. Handled by a workflow module when needed; the financial core just respects a `requires_approval` flag at posting time.
 - **Audit log.** Every entity has created_at/updated_at/created_by. A full event-sourced audit log is a future enhancement; for MVP, the combination of SourceRecord, Transaction immutability, and standard audit fields is sufficient.
+- **Hard deletes for GDPR erasure.** Article 17 ("right to be forgotten") requests are a real obligation but rare and require explicit handling outside normal CRUD. For MVP, the operation is "manual + audited"; we'll define the formal workflow when we have a customer who needs it.
+- **Multi-tenant access for users.** The `user_tenant_access` table supports it (one user can have rows for multiple tenants), but the UX of "switch tenant" is not part of MVP. For now, every authenticated request resolves to exactly one tenant.
 
 ---
 
