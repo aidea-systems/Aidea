@@ -14,3 +14,10 @@ export {
   getUserModeDb,
   getServiceModeDb,
 } from './infrastructure/db/client.js';
+export {
+  type TenantTx,
+  withTenantTx,
+  withExplicitTenant,
+} from './infrastructure/db/with-tenant-tx.js';
+export { userTenantAccess } from './infrastructure/db/tables/user-tenant-access.js';
+export { tenants } from './infrastructure/db/tables/tenants.js';
