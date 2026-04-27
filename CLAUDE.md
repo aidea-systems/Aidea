@@ -175,6 +175,7 @@ Always, in order:
 - **Never commit a migration without reading the generated SQL.** Drizzle sometimes emits destructive operations that weren't intended.
 - Once a migration is committed (merged to main), it's immutable. Corrections are forward-only via a new migration.
 - Hand-written migrations (like `0000_initial.sql`) are allowed when Drizzle's auto-generation can't express the operation (e.g., creating the schema itself, installing extensions).
+- **Workaround note (drizzle-kit auto-generation currently unusable):** drizzle-kit 0.28's loader fails to resolve NodeNext `.js` relative imports in our schema files, so `pnpm db:generate` does not work. Until this is resolved, migration SQL files **and** `meta/_journal.json` entries are hand-written. The journal format is minimal — see `node_modules/.pnpm/drizzle-orm@*/node_modules/drizzle-orm/migrator.js` (`readMigrationFiles`) for the runtime contract: each entry has `idx`, `version`, `when` (ms timestamp), `tag` (filename without `.sql`), and `breakpoints` fields; per-migration snapshots are not needed at runtime. When adding a migration, hand-write the SQL file and append a journal entry. This is a temporary workaround — when drizzle-kit is upgraded or the loader issue is fixed, switch back to `pnpm db:generate`.
 - Every new table needs:
   - `tenant_id uuid not null` (if tenant-scoped)
   - `created_at`, `updated_at` (if it has any lifecycle)
