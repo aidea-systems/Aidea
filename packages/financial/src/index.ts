@@ -31,3 +31,21 @@ export {
   type PartyType,
   type PartyRelationships,
 } from './infrastructure/db/tables/parties.js';
+
+// Domain types.
+export type { LegalEntity } from './domain/legal-entity.js';
+export type { Party } from './domain/party.js';
+
+// Repositories.
+export {
+  type LegalEntityInsertData,
+  insertLegalEntityWithGeneratedBasePartyId,
+  findLegalEntityById,
+  findLegalEntityByOib,
+  listActiveLegalEntities,
+} from './infrastructure/repositories/legal-entity-repository.js';
+export {
+  type PartyInsertData,
+  insertParty,
+  findPartyById,
+} from './infrastructure/repositories/party-repository.js';
