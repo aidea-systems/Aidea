@@ -237,6 +237,8 @@ Always, in order:
   - The auth plugin registers in an inner encapsulation scope, alongside all authenticated routes (`/whoami`, future business endpoints).
 - When adding a new route, the first question is "public or authenticated?" — and the answer determines which scope it goes in. Don't try to use plugin order alone.
 
+- **Body validation is two-stage with Zod + domain parsers.** Zod (a dependency of `@bi/api`) validates request body shape — presence, types, basic string/object constraints. After Zod's `safeParse` succeeds, the domain parsers (`parseOib`, `parseCurrency`, future `parseIban`) lift validated strings into branded values. Don't fold those parsers into Zod via `.refine()` — doing so loses the structured `Result` errors they produce. Map each stage's failure to a distinct 400 shape so clients can tell "malformed body" from "invalid OIB"; see `apps/api/src/http/validation/legal-entities.ts` for the canonical example.
+
 
 ---
 

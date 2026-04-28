@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
 import { healthRoutes } from './http/routes/health.js';
+import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { whoamiRoutes } from './http/routes/whoami.js';
 
 /**
@@ -15,6 +16,7 @@ import { whoamiRoutes } from './http/routes/whoami.js';
 
 export interface BuildAppOptions {
   serviceDb: Database;
+  userDb: Database;
   jwtVerifier: JwtVerifier;
   fastify?: FastifyServerOptions;
 }
@@ -34,6 +36,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       jwtVerifier: opts.jwtVerifier,
     });
     await protectedScope.register(whoamiRoutes);
+    await protectedScope.register(legalEntitiesRoutes, { userDb: opts.userDb });
   });
 
   return app;

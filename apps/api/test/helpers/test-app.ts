@@ -47,6 +47,6 @@ export async function buildTestApp(): Promise<{
     jwtSecret: TEST_JWT_SECRET,
   });
 
-  const app = await buildApp({ serviceDb, jwtVerifier });
+  const app = await buildApp({ serviceDb, userDb, jwtVerifier });
   return { app, serviceDb, userDb, superuserDb };
 }

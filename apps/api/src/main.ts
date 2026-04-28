@@ -47,6 +47,7 @@ async function main() {
 
   const app = await buildApp({
     serviceDb,
+    userDb,
     jwtVerifier,
     fastify: {
       logger: isDev
@@ -58,11 +59,6 @@ async function main() {
   app.log.info('user-mode DB connected');
   app.log.info('service-mode DB connected');
   app.log.info(jwtSecret ? 'JWT verifier configured (HS256)' : 'JWT verifier configured (JWKS)');
-
-  // userDb is wired here so request handlers can reach for it via the
-  // composition root once route modules accept it. Not consumed yet — domain
-  // entities and their query services land in subsequent sessions.
-  void userDb;
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen({ port, host: '0.0.0.0' });
