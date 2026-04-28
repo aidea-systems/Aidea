@@ -49,3 +49,10 @@ export {
   insertParty,
   findPartyById,
 } from './infrastructure/repositories/party-repository.js';
+
+// Services.
+export {
+  type CreateLegalEntityInput,
+  type CreateLegalEntityError,
+  createLegalEntity,
+} from './services/create-legal-entity.js';
