@@ -81,6 +81,12 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 ---
 
+### Update `docs/adr/README.md` to include ADRs 0009 through 0012
+
+The index has drifted; the canonical ADR list is the directory contents, but the README should reflect them.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)
