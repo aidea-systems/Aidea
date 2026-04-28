@@ -21,3 +21,13 @@ export {
 } from './infrastructure/db/with-tenant-tx.js';
 export { userTenantAccess } from './infrastructure/db/tables/user-tenant-access.js';
 export { tenants } from './infrastructure/db/tables/tenants.js';
+export {
+  legalEntities,
+  type LegalEntityVatId,
+  type LegalEntityFiscalYearStart,
+} from './infrastructure/db/tables/legal-entities.js';
+export {
+  parties,
+  type PartyType,
+  type PartyRelationships,
+} from './infrastructure/db/tables/parties.js';

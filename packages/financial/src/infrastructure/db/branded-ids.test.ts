@@ -1,0 +1,77 @@
+import type { LegalEntityId, PartyId } from '@bi/core';
+import type { InferSelectModel } from 'drizzle-orm';
+import { describe, expectTypeOf, it } from 'vitest';
+import type { legalEntities } from './tables/legal-entities.js';
+import type { parties } from './tables/parties.js';
+
+describe('legalEntities — branded ID column types', () => {
+  it('select model uses LegalEntityId for id', () => {
+    type Row = InferSelectModel<typeof legalEntities>;
+    expectTypeOf<Row['id']>().toEqualTypeOf<LegalEntityId>();
+  });
+
+  it('select model uses PartyId for basePartyId', () => {
+    type Row = InferSelectModel<typeof legalEntities>;
+    expectTypeOf<Row['basePartyId']>().toEqualTypeOf<PartyId>();
+  });
+
+  it('select model uses string for tenantId (TenantId brand deferred per backlog)', () => {
+    type Row = InferSelectModel<typeof legalEntities>;
+    expectTypeOf<Row['tenantId']>().toEqualTypeOf<string>();
+  });
+});
+
+describe('parties — branded ID column types', () => {
+  it('select model uses PartyId for id', () => {
+    type Row = InferSelectModel<typeof parties>;
+    expectTypeOf<Row['id']>().toEqualTypeOf<PartyId>();
+  });
+
+  it('select model uses LegalEntityId for legalEntityId', () => {
+    type Row = InferSelectModel<typeof parties>;
+    expectTypeOf<Row['legalEntityId']>().toEqualTypeOf<LegalEntityId>();
+  });
+
+  it('select model uses the closed PartyType union for type', () => {
+    type Row = InferSelectModel<typeof parties>;
+    expectTypeOf<Row['type']>().toEqualTypeOf<'company' | 'individual' | 'government' | 'self'>();
+  });
+
+  it('select model uses the structured relationships shape', () => {
+    type Row = InferSelectModel<typeof parties>;
+    expectTypeOf<Row['relationships']>().toEqualTypeOf<{
+      is_customer: boolean;
+      is_supplier: boolean;
+      is_employee: boolean;
+      is_tax_authority: boolean;
+      is_bank: boolean;
+      is_self: boolean;
+    }>();
+  });
+});
+
+describe('LegalEntityId and PartyId brand distinction', () => {
+  it('LegalEntityId is not assignable to PartyId', () => {
+    type LeRow = InferSelectModel<typeof legalEntities>;
+    function takesPartyId(_: PartyId): void {
+      // No-op; type-level assertion only.
+    }
+    function check(le: LeRow): void {
+      // @ts-expect-error - LegalEntityId is not assignable to PartyId
+      takesPartyId(le.id);
+    }
+    void check;
+  });
+
+  it('PartyId is not assignable to LegalEntityId', () => {
+    type PartyRow = InferSelectModel<typeof parties>;
+    function takesLegalEntityId(_: LegalEntityId): void {
+      // No-op.
+    }
+    function check(party: PartyRow): void {
+      // @ts-expect-error - PartyId is not assignable to LegalEntityId
+      takesLegalEntityId(party.id);
+    }
+    void check;
+  });
+});

@@ -21,3 +21,7 @@ export { appSchema } from './app-schema.js';
 // Control-plane tables (no tenant_id; cross-tenant by design — see ADR 0010).
 export { tenants } from './tables/tenants.js';
 export { userTenantAccess } from './tables/user-tenant-access.js';
+
+// Tenant-scoped business tables.
+export { legalEntities } from './tables/legal-entities.js';
+export { parties } from './tables/parties.js';
