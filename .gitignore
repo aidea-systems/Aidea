@@ -51,3 +51,6 @@ temp/
 
 # OS
 Thumbs.db
+
+# personal
+session-prompts/
