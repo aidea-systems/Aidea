@@ -19,3 +19,11 @@ export type { CurrencyMismatchError, Money } from './money.js';
 
 export { parseOib } from './oib.js';
 export type { Oib, OibError } from './oib.js';
+
+export { parseLegalEntityId, unsafeLegalEntityId } from './legal-entity-id.js';
+export type { LegalEntityId } from './legal-entity-id.js';
+
+export { parsePartyId, unsafePartyId } from './party-id.js';
+export type { PartyId } from './party-id.js';
+
+export type { InvalidIdError } from './uuid-id.js';
