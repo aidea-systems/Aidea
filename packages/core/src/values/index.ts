@@ -16,3 +16,6 @@ export {
   toDebugString,
 } from './money.js';
 export type { CurrencyMismatchError, Money } from './money.js';
+
+export { parseOib } from './oib.js';
+export type { Oib, OibError } from './oib.js';
