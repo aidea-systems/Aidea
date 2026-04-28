@@ -376,13 +376,11 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 
 ## Current state (update as the codebase evolves)
 
-**Foundational types in `@bi/core` (priority order):**
-- **`Money` value object:** not yet implemented. Integer minor units + currency, arithmetic with currency safety. Don't write monetary arithmetic until this lands.
-- **`Result<T, E>` type:** not yet implemented. Used for expected failures across the codebase.
-- **`Currency` constrained type:** not yet implemented. ISO 4217 codes from a defined supported set.
-- **`Oib` branded type:** not yet implemented. Croatian tax ID with MOD 11,10 checksum validation.
-
-These are the next thing to build. Nothing else can land cleanly without them.
+**Foundational types in `@bi/core/values`:** implemented. Exports:
+- `Result<T, E>` — discriminated union (`{ kind: 'ok'; value }` / `{ kind: 'err'; error }`). Free-function combinators only: `ok`, `err`, `isOk`, `isErr`, `map`, `mapErr`, `andThen`, `match`. No methods on Result objects, no static `Result.ok()`. Errors carried in `Err` are tagged plain objects per ADR 0011.
+- `Currency` — closed enum `'EUR' | 'USD' | 'GBP' | 'CHF' | 'HRK'`, all exponent 2. `CURRENCY_EXPONENTS` is the single source of truth (`Currency = keyof typeof CURRENCY_EXPONENTS`). `parseCurrency` is strict (no case folding, no whitespace stripping; raw input on the error). `getMinorUnitExponent` indexes the table directly.
+- `Money` — `{ readonly amount: bigint; readonly currency: Currency }`. Total operations: `money`, `negate`, `equals` (false across currencies, never errors), `isZero`, `isPositive`, `isNegative`, `toDebugString` (debug-only formatter — no locale, no symbol, no grouping; correct for any exponent including 0). Result-returning operations: `add`, `sub` (cross-currency → `CurrencyMismatchError`).
+- `Oib` — branded Croatian tax ID `string & { readonly __brand: 'Oib' }`. `parseOib` is lenient with documented normalization (trim → strip internal whitespace → strip hyphens → strip leading `HR`/`hr` → MOD 11,10 checksum). Errors: `OibInvalidLength` (carries post-normalization length), `OibNonDigit`, `OibInvalidChecksum`. Each error variant carries the original raw input, not the normalized form.
 
 **Auth and tenant infrastructure:**
 - **`app_user` and `app_service` Postgres roles:** created out-of-band by `scripts/bootstrap-roles.sql` (one-time per environment). `app_user` honors RLS; `app_service` has BYPASSRLS. See ADR 0010.
@@ -404,7 +402,7 @@ These are the next thing to build. Nothing else can land cleanly without them.
 - **JWT verifier (`apps/api/src/http/auth/verify-jwt.ts`):** implemented. `createJwtVerifier({ supabaseUrl, jwtSecret? })` returns a function that resolves a verified payload (with `sub`) or a generic `InvalidJwtError`; specific failure causes are debug-logged but never returned in the HTTP response.
 - **Integration tests (`apps/api/test/auth-and-tenant.integration.test.ts`):** implemented. Boots Fastify via `buildApp` (the same factory production uses); signs HS256 JWTs with a test-only secret decoupled from local Supabase config; covers the auth boundary, every branch of tenant resolution, cross-tenant RLS isolation against a runtime-DDL fixture table (`app._test_tenant_scoped`, created/dropped per suite), and `withExplicitTenant` + `SYSTEM_ACTOR_ID`.
 
-**Domain entities:** none implemented yet. Implementation order, after the foundational types and tenant infrastructure: LegalEntity (with self-Party in the same migration) → Party → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
+**Domain entities:** none implemented yet. Implementation order: LegalEntity (with self-Party in the same migration) → Party → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
 
 **Event bus:** not yet implemented. Outbox-backed implementation in `@bi/financial/infrastructure/events` when added.
 

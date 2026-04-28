@@ -59,7 +59,7 @@ Each entity is documented below with its purpose, fields (with justification), a
 
 **Fields.**
 
-- `oib` - Croatian tax ID (11 digits). Stored as `Oib` branded type at the application layer; `text` with format constraint at the DB layer. Validated via `parseOib` at construction (MOD 11,10 checksum). The universal business identifier in Croatia; required for virtually all integrations and reporting.
+- `oib` - Croatian tax ID (11 digits). Stored as `Oib` branded type at the application layer; `text` with format constraint at the DB layer. Validated via `parseOib` at construction. See `@bi/core` for the `Oib` branded type and `parseOib` parser, with documented MOD 11,10 validation and lenient input normalization. The universal business identifier in Croatia; required for virtually all integrations and reporting.
 - `vat_id` - structured `{ country: string, value: string }` stored as jsonb. `country` is ISO 3166-1 alpha-2 (`HR`, `SI`, `IT`, `DE`, ...); `value` is the country-specific identifier portion. For Croatian entities, `value` typically equals the OIB. Structured rather than a single concatenated string because cross-border invoices and EU VIES validation need them separated.
 - `fiscal_year_start` - `{ month: 1-12, day: 1-31 }` stored as jsonb. Defaults to `{ month: 1, day: 1 }`. Almost all Croatian companies use Jan 1, but the structure permits non-calendar fiscal years without a future migration.
 - `default_currency` - `Currency` (constrained to the supported set: `EUR`, `USD`, `HRK`, `GBP`, `CHF`). DB representation is `text` with a CHECK constraint. EUR for all post-2023 Croatian entities. HRK retained for historical data.

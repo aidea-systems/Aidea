@@ -75,6 +75,12 @@ If an item has been here for more than ~5 sessions without being picked up, that
 
 ---
 
+### Currencies with exponent ≠ 2 — revisit `Money.toDebugString`
+
+When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3), revisit `toDebugString` — either extract formatting into a tested helper or accept exponent-0 / exponent-3 test pollution.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)
