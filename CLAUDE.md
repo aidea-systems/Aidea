@@ -124,6 +124,12 @@ Pattern for branded types and parsers: parsers return `Result<BrandedType, Valid
 
 When you need a new identifier type that has its own validation rules (IBAN, EU VAT IDs, etc.), follow the same pattern: branded type, parser returning `Result`, no implicit string coercion.
 
+Parser strictness depends on input source. Parsers for closed enumerations we control end-to-end (e.g., `Currency`, future `LegalEntityType` enums) are strict — they reject anything non-canonical. Input comes from our schema definitions, DB CHECK constraints, and adapter outputs we own; lenient parsing would paper over upstream bugs that should fail loudly at the boundary.
+
+Parsers for human-mediated identifiers (e.g., `Oib`, future `Iban`, future `VatId`) are lenient with documented normalization — they strip whitespace, common separators, and country prefixes where convention treats them as optional. Input crosses many system boundaries and passes through human hands in upstream ERP and POS systems; forcing every adapter to reimplement strip-and-normalize logic is unnecessary friction.
+
+The normalization a lenient parser performs must be documented in its JSDoc and exhaustively tested. The strict-vs-lenient choice is documented per parser, not assumed.
+
 ### Monetary amounts
 
 - Once the `Money` value object exists in `@bi/core`, use it exclusively. Never raw `number`.
@@ -135,8 +141,10 @@ When you need a new identifier type that has its own validation rules (IBAN, EU 
 
 - `Result<T, E>` pattern for expected failures (validation errors, business rule violations, not-found).
 - Throw for genuinely unexpected bugs (programmer errors, invariant violations).
-- Errors are values: typed `type DomainError = UnbalancedTransactionError | ClosedPeriodError | ...` discriminated unions.
-- Never `throw new Error('something')` when a typed domain error would convey intent.
+- Errors carried in `Result` are tagged plain objects: `{ kind: 'InvalidCurrency'; input: string }`. Multi-variant errors are discriminated unions of single-variant objects, not one type with optional fields. See ADR 0011.
+- Errors do not extend a shared base class. There is no `BiError`. Class identity is brittle across serialization, worker boundaries, and module duplication; the `kind` discriminator is sufficient.
+- `Error` subclasses are still used for thrown programmer-error types (e.g., `MissingTenantContextError` from `@bi/core/runtime`), where the stack trace is the point.
+- Never `throw new Error('something')` when a typed domain error in a `Result` would convey intent.
 
 ### Logging
 
@@ -319,6 +327,7 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0008 | SourceRecord preservation |
 | 0009 | No deletes for tenant-scoped entities; use is_active |
 | 0010 | Multi-tenant access control - roles, RLS, and tenant context |
+| 0011 | Errors as tagged plain objects, not class hierarchies |
 
 ---
 
