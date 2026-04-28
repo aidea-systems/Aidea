@@ -29,6 +29,13 @@
       "when": 1777287743342,
       "tag": "0003_relax_user_tenant_access_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1777370834063,
+      "tag": "0004_legal_entities_and_parties",
+      "breakpoints": true
     }
   ]
 }

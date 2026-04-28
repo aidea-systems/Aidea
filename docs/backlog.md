@@ -87,6 +87,30 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Session 1.2 (Party): non-self Party OIB uniqueness
+
+**Why it's here.** Surfaced during Session 1.1 planning. The current jsonb-array model on `parties.tax_ids` can't enforce per-tax-id uniqueness cleanly — a partial unique index on `(legal_entity_id, (tax_ids->0->>'value'))` only catches duplicates in the first tax_id slot, and the domain-model invariant ("OIBs across non-self Parties are unique within a LegalEntity") wants something stronger.
+
+**What it'd take.** Likely outcome: extract `party_tax_ids` as a normalized child table with a unique constraint on `(legal_entity_id, kind, value) WHERE kind = 'oib'`. Design alongside the full Party domain logic in 1.2; do not bolt onto Session 1.1's migration.
+
+**Cost of not fixing.** Until 1.2 ships, the only Party type in the system is `self` (created via `createLegalEntity`), so duplicate-OIB-on-non-self-Party is unreachable in practice. The risk is letting 1.2 land without the normalized child table because the constraint slips out of memory.
+
+**Trigger.** Pick up at the start of Session 1.2 alongside the rest of Party CRUD.
+
+---
+
+### Future: `TenantId` brand
+
+**Why it's here.** Surfaced during Session 1.1 planning. `TenantContext.tenantId` is `string`, and the new domain types (`LegalEntity.tenantId`, `Party.tenantId`) match that shape. Branding `TenantId` would let the type system catch confusion between tenant IDs and other UUIDs (user IDs, entity IDs) — and in particular could prevent argument swaps in functions like `withExplicitTenant(tenantId, actorId, ...)`.
+
+**What it'd take.** Brand `TenantId` in `@bi/core/values` with a parser. Migrate `TenantContext.tenantId`, `withExplicitTenant`, the auth-middleware lookup, `app.user_tenant_access` reads in tests, and every domain type currently carrying `tenantId: string`. Probably a single dedicated session because the blast radius covers most of the substrate.
+
+**Cost of not fixing.** Today, anywhere a function takes both `tenantId: string` and `userId: string` it's misuse-friendly — the type system can't catch a swap. The hazard is dormant; it will bite once someone wires a control-plane operation that handles multiple tenant IDs in one frame.
+
+**Trigger.** When a second motivator appears (cross-tenant admin operations, per-tenant audit logs, anything that handles multiple tenant IDs in a single function), or when a misuse incident demonstrates the gap.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)
