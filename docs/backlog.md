@@ -123,6 +123,18 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Document hosted-Supabase extension provisioning
+
+**Why it's here.** Surfaced in Session 1.2b. `scripts/bootstrap-extensions.sql` (introduced alongside migration 0006) installs `pg_trgm` for Party search. Local Supabase runs the script via `psql` as the local superuser; hosted Supabase has the extension on its supported list but the exact provisioning procedure (SQL editor as `postgres`, the Database → Extensions UI, or some other path) hasn't been validated end-to-end because we don't have a hosted environment yet.
+
+**What it'd take.** When the first hosted Supabase environment is provisioned: walk through enabling `pg_trgm` via whatever path the hosted control plane offers, capture the exact steps in `docs/runbooks/`, link from the README's "bootstrap database extensions" section to the runbook, and re-test that migration 0006 succeeds afterward. Future extensions added via the same bootstrap script inherit the runbook.
+
+**Cost of not fixing.** Friction at the moment of first hosted deployment — someone will figure out the procedure under time pressure. Not a correctness issue; the migration's fail-fast guard prevents silently broken state.
+
+**Trigger.** Whenever the first hosted Supabase environment is set up. Couple it with the equivalent procedure for `bootstrap-roles.sql` if that hasn't been validated end-to-end either.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)

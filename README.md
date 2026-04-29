@@ -30,13 +30,17 @@ cp .env.example .env
 #    See "One-time: bootstrap database roles" below.
 psql "$DATABASE_URL" -f scripts/bootstrap-roles.sql
 
-# 5. Run migrations
+# 5. Bootstrap required Postgres extensions (one-time per environment).
+#    See "One-time: bootstrap database extensions" below.
+psql "$DATABASE_URL" -f scripts/bootstrap-extensions.sql
+
+# 6. Run migrations
 pnpm db:migrate
 
-# 6. Seed development data
+# 7. Seed development data
 pnpm db:seed
 
-# 7. Start the API
+# 8. Start the API
 pnpm dev
 ```
 
@@ -73,6 +77,31 @@ passwords must match the application's `SUPABASE_USER_MODE_DB_URL` and
 
 The script is idempotent: re-running it leaves existing roles untouched. To
 rotate a password, run `ALTER ROLE app_user PASSWORD '...'` explicitly.
+
+### One-time: bootstrap database extensions
+
+Before running migrations the first time on any environment, a Postgres
+superuser must run [scripts/bootstrap-extensions.sql](scripts/bootstrap-extensions.sql)
+to install required extensions. Per ADR 0014, extension creation is
+intentionally separate from schema migrations — extensions are a
+cluster-level concern owned by the superuser, and migrations only assume
+their presence.
+
+**Local:**
+
+```bash
+psql "$DATABASE_URL" -f scripts/bootstrap-extensions.sql
+```
+
+**Hosted Supabase:** paste the script into the project's SQL editor as the
+`postgres` superuser, or enable `pg_trgm` via the Database → Extensions
+UI. Required extensions:
+
+- `pg_trgm` — backs the trigram GIN index used by Party search.
+
+The script is idempotent (`CREATE EXTENSION IF NOT EXISTS`). Migrations
+that depend on an extension fail loudly with a named error if it isn't
+present, so the bootstrap step is impossible to forget silently.
 
 The API runs on http://localhost:3000.
 Supabase Studio (DB browser) runs on http://localhost:54323.

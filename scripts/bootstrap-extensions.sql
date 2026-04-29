@@ -1,0 +1,26 @@
+-- Bootstrap script for required Postgres extensions. See ADR 0014.
+--
+-- Extensions are environment-level concerns (created by the cluster
+-- superuser), separate from schema migrations (which run as app_service).
+-- Mirrors scripts/bootstrap-roles.sql: one-time per environment, before
+-- the first migration that depends on the extension.
+--
+-- Required extensions:
+--   * pg_trgm — backs the trigram GIN index on app.parties (and future
+--               indexes elsewhere) used for ILIKE-based substring search.
+--               First needed by migration 0006_party_search_index.sql.
+--
+-- Local-dev: the local Supabase Postgres ships with pg_trgm available.
+-- Hosted Supabase: pg_trgm is on the supported-extensions list and can be
+-- enabled via the project's SQL editor as the postgres superuser, or via
+-- the Database → Extensions UI.
+--
+-- IMPORTANT: This script must run before any migration that references the
+-- extension. Migration 0006 will fail loudly with a clear error message if
+-- the extension is missing — by design, so the bootstrap step is impossible
+-- to forget silently.
+--
+-- Idempotent: safe to re-run. CREATE EXTENSION IF NOT EXISTS is a no-op
+-- when the extension is already installed.
+
+create extension if not exists pg_trgm;

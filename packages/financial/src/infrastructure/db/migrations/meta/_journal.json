@@ -43,6 +43,13 @@
       "when": 1777716000000,
       "tag": "0005_party_tax_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1777716100000,
+      "tag": "0006_party_search_index",
+      "breakpoints": true
     }
   ]
 }
