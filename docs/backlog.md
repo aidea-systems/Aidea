@@ -99,6 +99,18 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Investigate eliminating `dist/`-based inter-package consumption
+
+**Why it's here.** Surfaced repeatedly during Session 1.2a. Currently `@bi/api` reads `@bi/financial`'s compiled `dist/`, so any export change in `@bi/financial` (or `@bi/core` consumed by `@bi/financial`) requires `pnpm --filter <pkg> build` before downstream tests pick it up. Caught two false-test-failures during the session that resolved as soon as the upstream package was rebuilt.
+
+**What it'd take.** Options: (a) TypeScript project references with composite builds and live-source resolution; (b) workspace path resolution pointing consumers at `src/` rather than `dist/`; (c) pre-test build hooks that always rebuild upstream packages before running consumer tests. Each has different trade-offs around cold-start time, type-check granularity, and IDE behavior.
+
+**Cost of not fixing.** Mid-session friction every time a session adds exports — the rebuild step is easy to forget, and the resulting test failure surfaces as a confusing schema-mismatch error rather than "you forgot to rebuild." Compounds as more packages are added.
+
+**Trigger.** Pick when the friction outweighs the migration cost. Likely candidates: when a third package consumer is added (next module), or when a session loses meaningful time to the rebuild dance.
+
+---
+
 ### Migrate `metadata.lifecycle_history` to the audit-log entity when it lands
 
 **Why it's here.** ADR 0013 specifies that `deactivate*` / `reactivate*` operations append `{ event, reason, occurredAt }` records to `Party.metadata.lifecycle_history` (and equivalents on future entities). This is a stopgap until the dedicated audit-log entity (`docs/domain-model.md` "Things explicitly not included yet") lands.
