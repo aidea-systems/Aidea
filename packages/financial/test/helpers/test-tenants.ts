@@ -22,18 +22,24 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
 }
 
 /**
- * Removes all `parties` and `legal_entities` rows belonging to the financial
- * test tenants. Uses the superuser connection because `app_service` does not
- * have DELETE on these tables (ADR 0009 — no hard deletes via the
- * application path; tests are out-of-band).
+ * Removes all `party_tax_ids`, `parties`, and `legal_entities` rows belonging
+ * to the financial test tenants. Uses the superuser connection because
+ * `app_service` does not have DELETE on these tables (ADR 0009 — no hard
+ * deletes via the application path; tests are out-of-band).
  *
  * Wrapped in a single transaction so the bidirectional `DEFERRABLE INITIALLY
- * DEFERRED` FKs validate at COMMIT — when both tables are empty for these
- * tenants — rather than statement-by-statement. Outside a transaction, the
- * first DELETE would fire the opposing FK against still-present rows.
+ * DEFERRED` FKs between parties and legal_entities validate at COMMIT —
+ * rather than statement-by-statement. The `party_tax_ids → parties` FK is
+ * not deferrable, so the deletion ordering is tax_ids first, then parties +
+ * legal_entities (the latter pair clears within the deferred-FK window).
  */
 export async function cleanupFinancialTestData(superuserDb: Database): Promise<void> {
   await superuserDb.transaction(async (tx) => {
+    await tx.execute(
+      sql.raw(
+        `delete from app.party_tax_ids where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
+      ),
+    );
     await tx.execute(
       sql.raw(
         `delete from app.parties where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,

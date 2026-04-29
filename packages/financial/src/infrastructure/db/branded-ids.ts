@@ -6,16 +6,27 @@ import { customType } from 'drizzle-orm/pg-core';
  *
  * Reads from the database type as `LegalEntityId` directly — no helper
  * call at the call site. The `as LegalEntityId` cast inside `fromDriver`
- * is one of the sanctioned `as` casts in the codebase. The full
- * sanctioned inventory is: one `parseOib` tail-attach plus one
- * `customType.fromDriver` per branded ID (`legalEntityIdColumn`,
- * `partyIdColumn`, `partyTaxIdIdColumn`). Each `as` is safe because the
- * column is `uuid` at the DB layer, Drizzle has already narrowed driver
- * output to `string`, and the values originate from `gen_random_uuid()`
- * defaults.
+ * is one of the sanctioned `as` casts in the codebase.
+ *
+ * Sanctioned `as`-cast inventory:
+ *   1. `parseOib` tail-attach (`@bi/core/values/oib.ts`).
+ *   2. `parseCurrency` tail-attach (`@bi/core/values/currency.ts`).
+ *   3. One `customType.fromDriver` per branded ID column type
+ *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`).
+ *   4. Structural-parser tail-attaches inside
+ *      `repositories/party-mappers.ts` — one per `parse*` over a closed
+ *      union (`parseAddressKind`, `parsePartyType`,
+ *      `parsePartyTaxIdKind`, `parsePartyTaxIdPartyType`). Per ADR 0014,
+ *      jsonb hydration parses-not-casts, and the brand-attach happens at
+ *      the validated-membership boundary inside each parser.
+ *
+ * Each `as` is safe because validation precedes it: the column is
+ * `uuid` (Drizzle narrows driver output to `string`; values originate
+ * from `gen_random_uuid()`); the parser tail-attaches sit immediately
+ * after `includes(...)` membership checks against the closed enum.
  *
  * No further `as` casts may be added elsewhere in the codebase. The
- * escape hatch for branding strings outside the DB read path is
+ * escape hatch for branding strings outside these patterns is
  * `unsafe<Entity>Id` from `@bi/core`.
  */
 export const legalEntityIdColumn = customType<{ data: LegalEntityId; driverData: string }>({
