@@ -111,6 +111,18 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Migrate `metadata.lifecycle_history` to the audit-log entity when it lands
+
+**Why it's here.** ADR 0013 specifies that `deactivate*` / `reactivate*` operations append `{ event, reason, occurredAt }` records to `Party.metadata.lifecycle_history` (and equivalents on future entities). This is a stopgap until the dedicated audit-log entity (`docs/domain-model.md` "Things explicitly not included yet") lands.
+
+**What it'd take.** When the audit-log entity is built: a one-shot migration that drains `metadata.lifecycle_history` arrays into audit-log rows for every entity that uses the convention (Party first, eventually LegalEntity / Account / etc.), then removes the field from metadata.
+
+**Cost of not fixing.** Lifecycle history living inside `metadata` is queryable but not first-class. As more entities adopt the convention, the migration grows in scope; left long enough, it becomes per-entity drift (some carry it, some don't, format drifts). Bounded risk while only Party uses it.
+
+**Trigger.** When the audit-log entity is scoped — pick this up in the same session that designs it, so the migration drains in the same change set that introduces the new representation.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)

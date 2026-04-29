@@ -138,6 +138,8 @@ DB CHECK constraints that mirror TypeScript constants (currency codes, status en
 
 Closed-enum string columns (`default_currency`, status enums, type discriminators) use Drizzle's standard `text()` type, not a custom column type. The DB CHECK constraint enforces the closed set at the DB layer; the row → domain mapper calls the corresponding `parse*` function and treats parse failure as an infrastructure invariant violation (throw, not Result). Branded-ID columns get `customType` because every primary key needs the brand and the cost amortizes across hundreds of FK columns; closed-enum strings don't have the same volume or semantic distinction.
 
+Update operations follow ADR 0013. Each entity exposes an `Updatable<Entity>Fields` type listing exactly the mutable fields; service signatures take `Partial<Updatable<Entity>Fields>` and the type system enforces immutability of everything else. Lifecycle transitions (deactivate, reactivate) are separate operations from field updates, with idempotent semantics. jsonb fields replace, not merge — callers wanting partial change to a jsonb field read-modify-write the full new value.
+
 ### Monetary amounts
 
 - Once the `Money` value object exists in `@bi/core`, use it exclusively. Never raw `number`.
@@ -339,6 +341,7 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0010 | Multi-tenant access control - roles, RLS, and tenant context |
 | 0011 | Errors as tagged plain objects, not class hierarchies |
 | 0012 | Schema-level patterns for entity creation and identity |
+| 0013 | Update operation conventions |
 
 ---
 
