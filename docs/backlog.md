@@ -135,6 +135,18 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Verify trigram index is naturally chosen at scale
+
+**Why it's here.** Surfaced in Session 1.2b's verification. Migration 0006's `parties_name_search_trgm` index is structurally correct — `EXPLAIN ANALYZE` with `enable_seqscan=off` shows the planner using `Bitmap Index Scan on parties_name_search_trgm` for the OR'd ILIKE pattern from `listParties`. But at the local DB's current size (3 rows), the planner naturally prefers SeqScan, which is correct behavior at small scale. The forced-off plan confirms the index works; we haven't observed the planner choose it on its own under realistic data volume.
+
+**What it'd take.** Seed N=1000+ Parties with varied legal_name and display_name (probably via a dedicated load-test fixture or expanded `db:seed` opt-in) and re-run the same `EXPLAIN ANALYZE` without `enable_seqscan=off`. Confirm the planner chooses the trigram index for `?search=` queries above the cost threshold. If it doesn't — investigate whether `pg_trgm`'s default `similarity_threshold` (0.3) needs tuning for our query shape, whether the index needs to switch to `gin_trgm_ops` per-column rather than multi-column, or whether the OR pattern needs a different index strategy.
+
+**Cost of not fixing.** Theoretically the search query degrades to a sequential scan once the table is too big to fit in memory but small enough that the planner doesn't yet think the index is worth it. Bounded risk while we have no real customer data; will matter when load testing or onboarding a customer with a populated Party set.
+
+**Trigger.** When the first load-testing pass happens, or when a real customer's seed data is imported and search queries become observably slow.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)
