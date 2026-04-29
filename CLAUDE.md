@@ -241,6 +241,8 @@ Always, in order:
 
 - **Body validation is two-stage with Zod + domain parsers.** Zod (a dependency of `@bi/api`) validates request body shape — presence, types, basic string/object constraints. After Zod's `safeParse` succeeds, the domain parsers (`parseOib`, `parseCurrency`, future `parseIban`) lift validated strings into branded values. Don't fold those parsers into Zod via `.refine()` — doing so loses the structured `Result` errors they produce. Map each stage's failure to a distinct 400 shape so clients can tell "malformed body" from "invalid OIB"; see `apps/api/src/http/validation/legal-entities.ts` for the canonical example.
 
+- **Read endpoints follow ADR 0014 conventions.** Cursor-based pagination with composite `(primary_sort_value, id)` tiebreaker (opaque base64url-encoded JSON cursors; default limit 50, max 200; forward-only in v1); ILIKE + `pg_trgm` search with min query length 2 (absent param applies no filter; present-but-too-short rejects with 400); AND'd tri-state boolean filters (`?flag=true|false|<absent>`); listings exclude inactive rows by default (`?includeInactive=true` opts in) and system-construct rows by default (`?includeSelf=true` for parties; entity-equivalent flags elsewhere). Repository read operations return `Promise<T | null>` for find-or-not-found and `Promise<T>` for total operations; infrastructure errors throw rather than being wrapped in `Result`. jsonb fields are parsed structurally on the read path; parse failures are programmer errors and throw.
+
 
 ---
 
@@ -342,6 +344,7 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0011 | Errors as tagged plain objects, not class hierarchies |
 | 0012 | Schema-level patterns for entity creation and identity |
 | 0013 | Update operation conventions |
+| 0014 | Read-side conventions (pagination, search, filtering) |
 
 ---
 
