@@ -40,6 +40,10 @@ export {
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
 export type { Party } from './domain/party.js';
+export type { Address, AddressKind } from './domain/address.js';
+export type { Contact } from './domain/contact.js';
+export type { BankAccountInfo } from './domain/bank-account-info.js';
+export type { PartyTaxId } from './domain/party-tax-id.js';
 
 // Repositories.
 export {

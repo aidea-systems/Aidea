@@ -56,6 +56,12 @@ export async function findPartyById(tx: TenantTx, id: PartyId): Promise<Party | 
 }
 
 function rowToParty(row: typeof parties.$inferSelect): Party {
+  // Session 1.2a wires the full Party domain type but does not yet hydrate
+  // the jsonb arrays into their typed shapes (Address, Contact, etc.) or
+  // join the normalized party_tax_ids rows. Returning explicit empty
+  // defaults keeps the callers compiling against the new shape; 1.2b
+  // replaces these defaults with real hydration logic (jsonb column reads
+  // for arrays + a sub-select for taxIds).
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -63,7 +69,12 @@ function rowToParty(row: typeof parties.$inferSelect): Party {
     type: row.type,
     legalName: row.legalName,
     displayName: row.displayName,
+    taxIds: [],
+    addresses: [],
+    contacts: [],
+    bankAccounts: [],
     relationships: row.relationships,
+    metadata: {},
     isActive: row.isActive,
     deactivatedAt: row.deactivatedAt,
     createdAt: row.createdAt,
