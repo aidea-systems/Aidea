@@ -55,8 +55,16 @@ export {
 } from './infrastructure/repositories/legal-entity-repository.js';
 export {
   type PartyInsertData,
+  type PartyListFilters,
+  type PartyCursor,
+  type PartyPage,
+  DEFAULT_LIST_LIMIT,
+  MAX_LIST_LIMIT,
+  SEARCH_MIN_LENGTH,
   insertParty,
   findPartyById,
+  findPartyByOib,
+  listParties,
 } from './infrastructure/repositories/party-repository.js';
 
 // Services.

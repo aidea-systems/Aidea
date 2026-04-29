@@ -1,5 +1,5 @@
-import type { LegalEntityId, PartyId } from '@bi/core';
-import { eq, inArray } from 'drizzle-orm';
+import type { LegalEntityId, Oib, PartyId } from '@bi/core';
+import { type SQL, and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import type { PartyTaxId } from '../../domain/party-tax-id.js';
 import type { Party } from '../../domain/party.js';
 import { type PartyRelationships, type PartyType, parties } from '../db/tables/parties.js';
@@ -130,5 +130,195 @@ export function rowToPartyExceptTaxIds(row: PartyRow, taxIds: readonly PartyTaxI
     deactivatedAt: row.deactivatedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+/**
+ * Find a non-self Party by OIB within a LegalEntity. Joins
+ * `party_tax_ids` to `parties` on `(party_id, kind='oib', value=oib)` and
+ * filters by `legal_entity_id`. Matches the partial unique index
+ * `party_tax_ids_legal_entity_oib_unique`, so at most one row is
+ * returned.
+ *
+ * Self-Parties cannot have tax_id rows (DB CHECK on
+ * `party_tax_ids.party_type`); the `ne(parties.type, 'self')` predicate
+ * mirrors the index's WHERE clause for clarity.
+ */
+export async function findPartyByOib(
+  tx: TenantTx,
+  legalEntityId: LegalEntityId,
+  oib: Oib,
+): Promise<Party | null> {
+  const rows = await tx
+    .select()
+    .from(parties)
+    .innerJoin(
+      partyTaxIds,
+      and(
+        eq(partyTaxIds.partyId, parties.id),
+        eq(partyTaxIds.kind, 'oib'),
+        eq(partyTaxIds.value, oib),
+      ),
+    )
+    .where(and(eq(parties.legalEntityId, legalEntityId), ne(parties.type, 'self')))
+    .limit(1);
+
+  const joined = rows[0];
+  if (!joined) return null;
+  const partyRow = joined.parties;
+  const taxIds = await fetchTaxIdsForParty(tx, partyRow.id);
+  return rowToPartyExceptTaxIds(partyRow, taxIds);
+}
+
+/**
+ * Filter set for `listParties`. Each field is independent and AND'd into
+ * the WHERE clause. Tri-state booleans (`isCustomer`, etc.): present-true
+ * filters in matches, present-false filters in non-matches, absent
+ * applies no constraint. `includeSelf` and `includeInactive` default to
+ * `false` (system-construct exclusion + active-only listings) per ADR 0014.
+ *
+ * `search` is the substring query against `legal_name` and `display_name`
+ * via ILIKE + the trigram GIN index from migration 0006. The string is
+ * assumed to be at least `SEARCH_MIN_LENGTH` characters; a runtime
+ * assertion at the entry point catches bypass.
+ */
+export type PartyListFilters = {
+  legalEntityId?: LegalEntityId;
+  isCustomer?: boolean;
+  isSupplier?: boolean;
+  isEmployee?: boolean;
+  isTaxAuthority?: boolean;
+  isBank?: boolean;
+  search?: string;
+  includeSelf?: boolean;
+  includeInactive?: boolean;
+};
+
+export type PartyCursor = {
+  legalName: string;
+  id: PartyId;
+};
+
+export type PartyPage = {
+  parties: readonly Party[];
+  nextCursor: PartyCursor | null;
+};
+
+export const SEARCH_MIN_LENGTH = 2;
+export const DEFAULT_LIST_LIMIT = 50;
+export const MAX_LIST_LIMIT = 200;
+
+/**
+ * Escape `\`, `_`, and `%` for use inside an ILIKE pattern. A literal `%`
+ * in user input would otherwise become a wildcard, turning a search for
+ * "100% pure" into a much broader match. Drizzle parameterizes the
+ * resulting pattern, so the escaping is purely about LIKE semantics.
+ */
+function escapeIlikePattern(input: string): string {
+  return input.replace(/\\/g, '\\\\').replace(/[_%]/g, '\\$&');
+}
+
+type RelationshipField =
+  | 'is_customer'
+  | 'is_supplier'
+  | 'is_employee'
+  | 'is_tax_authority'
+  | 'is_bank';
+
+function relationshipFilter(field: RelationshipField, value: boolean): SQL {
+  // jsonb relationships shape is enforced by the DB CHECK plus the schema
+  // default; the named keys are always present, so `->>` yields the string
+  // 'true' or 'false'. Both `field` and `value` are bound as parameters.
+  return sql`${parties.relationships}->>${field} = ${value ? 'true' : 'false'}`;
+}
+
+/**
+ * Forward-paginated, filterable, searchable Party listing per ADR 0014.
+ *
+ * Fetch `limit + 1` rows; if the (limit+1)th came back, the `limit`-th
+ * row's `(legalName, id)` becomes `nextCursor` and the (limit+1)th is
+ * dropped from the response. The `(legalName, id) > (cursor.legalName,
+ * cursor.id)` row-value comparison gives composite-tiebreaker pagination
+ * stable under name collisions.
+ *
+ * Bulk hydration of tax_ids via `hydratePartiesWithTaxIds` keeps the
+ * page cost at exactly two queries (parties + their tax_ids) regardless
+ * of page size.
+ */
+export async function listParties(
+  tx: TenantTx,
+  filters: PartyListFilters,
+  cursor: PartyCursor | null,
+  limit: number,
+): Promise<PartyPage> {
+  if (filters.search !== undefined && filters.search.length < SEARCH_MIN_LENGTH) {
+    throw new Error(
+      `listParties: search must be at least ${SEARCH_MIN_LENGTH} characters; got ${filters.search.length}`,
+    );
+  }
+  if (limit < 1 || limit > MAX_LIST_LIMIT) {
+    throw new Error(`listParties: limit must be in [1, ${MAX_LIST_LIMIT}]; got ${limit}`);
+  }
+
+  const conditions: SQL[] = [];
+
+  if (filters.legalEntityId !== undefined) {
+    conditions.push(eq(parties.legalEntityId, filters.legalEntityId));
+  }
+  if (filters.isCustomer !== undefined) {
+    conditions.push(relationshipFilter('is_customer', filters.isCustomer));
+  }
+  if (filters.isSupplier !== undefined) {
+    conditions.push(relationshipFilter('is_supplier', filters.isSupplier));
+  }
+  if (filters.isEmployee !== undefined) {
+    conditions.push(relationshipFilter('is_employee', filters.isEmployee));
+  }
+  if (filters.isTaxAuthority !== undefined) {
+    conditions.push(relationshipFilter('is_tax_authority', filters.isTaxAuthority));
+  }
+  if (filters.isBank !== undefined) {
+    conditions.push(relationshipFilter('is_bank', filters.isBank));
+  }
+  if (!filters.includeSelf) {
+    conditions.push(ne(parties.type, 'self'));
+  }
+  if (!filters.includeInactive) {
+    conditions.push(eq(parties.isActive, true));
+  }
+  if (filters.search !== undefined) {
+    const pattern = `%${escapeIlikePattern(filters.search)}%`;
+    const searchClause = or(ilike(parties.legalName, pattern), ilike(parties.displayName, pattern));
+    if (searchClause !== undefined) conditions.push(searchClause);
+  }
+  if (cursor !== null) {
+    conditions.push(
+      sql`(${parties.legalName}, ${parties.id}) > (${cursor.legalName}, ${cursor.id})`,
+    );
+  }
+
+  const rows = await tx
+    .select()
+    .from(parties)
+    .where(and(...conditions))
+    .orderBy(parties.legalName, parties.id)
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const hydrated = await hydratePartiesWithTaxIds(tx, pageRows);
+
+  if (!hasMore) {
+    return { parties: hydrated, nextCursor: null };
+  }
+  const lastRow = pageRows[pageRows.length - 1];
+  if (!lastRow) {
+    // Unreachable: hasMore implies pageRows.length === limit ≥ 1. The
+    // narrowing keeps the type checker honest under noUncheckedIndexedAccess.
+    return { parties: hydrated, nextCursor: null };
+  }
+  return {
+    parties: hydrated,
+    nextCursor: { legalName: lastRow.legalName, id: lastRow.id },
   };
 }
