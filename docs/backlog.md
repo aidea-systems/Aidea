@@ -87,18 +87,6 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
-### Session 1.2 (Party): non-self Party OIB uniqueness
-
-**Why it's here.** Surfaced during Session 1.1 planning. The current jsonb-array model on `parties.tax_ids` can't enforce per-tax-id uniqueness cleanly — a partial unique index on `(legal_entity_id, (tax_ids->0->>'value'))` only catches duplicates in the first tax_id slot, and the domain-model invariant ("OIBs across non-self Parties are unique within a LegalEntity") wants something stronger.
-
-**What it'd take.** Likely outcome: extract `party_tax_ids` as a normalized child table with a unique constraint on `(legal_entity_id, kind, value) WHERE kind = 'oib'`. Design alongside the full Party domain logic in 1.2; do not bolt onto Session 1.1's migration.
-
-**Cost of not fixing.** Until 1.2 ships, the only Party type in the system is `self` (created via `createLegalEntity`), so duplicate-OIB-on-non-self-Party is unreachable in practice. The risk is letting 1.2 land without the normalized child table because the constraint slips out of memory.
-
-**Trigger.** Pick up at the start of Session 1.2 alongside the rest of Party CRUD.
-
----
-
 ### Future: `TenantId` brand
 
 **Why it's here.** Surfaced during Session 1.1 planning. `TenantContext.tenantId` is `string`, and the new domain types (`LegalEntity.tenantId`, `Party.tenantId`) match that shape. Branding `TenantId` would let the type system catch confusion between tenant IDs and other UUIDs (user IDs, entity IDs) — and in particular could prevent argument swaps in functions like `withExplicitTenant(tenantId, actorId, ...)`.

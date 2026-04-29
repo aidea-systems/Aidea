@@ -22,9 +22,11 @@ export type PartyRelationships = {
 };
 
 /**
- * Session 1.1 leaves `tax_ids`, `addresses`, `bank_accounts`, `contacts`,
- * and `metadata` as opaque jsonb arrays / objects. Concrete shapes for
- * each are introduced in Session 1.2 alongside full Party CRUD.
+ * `tax_ids` was extracted from this table into a normalized `party_tax_ids`
+ * child table in migration 0005 — see ADR 0013 for the migration safety
+ * pattern. `addresses`, `bank_accounts`, `contacts`, and `metadata` remain
+ * as opaque jsonb here for now; concrete domain shapes are introduced in
+ * Session 1.2a's domain layer (no schema change).
  *
  * The bidirectional FK between `parties.legal_entity_id` and
  * `legal_entities.id` is intentionally NOT declared via Drizzle's
@@ -39,7 +41,6 @@ export const parties = appSchema.table('parties', {
   type: text('type').$type<PartyType>().notNull(),
   legalName: text('legal_name').notNull(),
   displayName: text('display_name').notNull(),
-  taxIds: jsonb('tax_ids').notNull().default(sql`'[]'::jsonb`),
   addresses: jsonb('addresses').notNull().default(sql`'[]'::jsonb`),
   bankAccounts: jsonb('bank_accounts').notNull().default(sql`'[]'::jsonb`),
   contacts: jsonb('contacts').notNull().default(sql`'[]'::jsonb`),

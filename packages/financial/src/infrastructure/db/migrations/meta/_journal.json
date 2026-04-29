@@ -36,6 +36,13 @@
       "when": 1777370834063,
       "tag": "0004_legal_entities_and_parties",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1777716000000,
+      "tag": "0005_party_tax_ids",
+      "breakpoints": true
     }
   ]
 }
