@@ -1,8 +1,9 @@
-import type { LegalEntityId, PartyId } from '@bi/core';
+import type { LegalEntityId, PartyId, PartyTaxIdId } from '@bi/core';
 import type { InferSelectModel } from 'drizzle-orm';
 import { describe, expectTypeOf, it } from 'vitest';
 import type { legalEntities } from './tables/legal-entities.js';
 import type { parties } from './tables/parties.js';
+import type { partyTaxIds } from './tables/party-tax-ids.js';
 
 describe('legalEntities — branded ID column types', () => {
   it('select model uses LegalEntityId for id', () => {
@@ -47,6 +48,33 @@ describe('parties — branded ID column types', () => {
       is_bank: boolean;
       is_self: boolean;
     }>();
+  });
+});
+
+describe('partyTaxIds — branded ID column types', () => {
+  it('select model uses PartyTaxIdId for id', () => {
+    type Row = InferSelectModel<typeof partyTaxIds>;
+    expectTypeOf<Row['id']>().toEqualTypeOf<PartyTaxIdId>();
+  });
+
+  it('select model uses LegalEntityId for legalEntityId', () => {
+    type Row = InferSelectModel<typeof partyTaxIds>;
+    expectTypeOf<Row['legalEntityId']>().toEqualTypeOf<LegalEntityId>();
+  });
+
+  it('select model uses PartyId for partyId', () => {
+    type Row = InferSelectModel<typeof partyTaxIds>;
+    expectTypeOf<Row['partyId']>().toEqualTypeOf<PartyId>();
+  });
+
+  it('select model uses the closed PartyTaxIdKind union for kind', () => {
+    type Row = InferSelectModel<typeof partyTaxIds>;
+    expectTypeOf<Row['kind']>().toEqualTypeOf<'oib' | 'vat' | 'other'>();
+  });
+
+  it("select model excludes 'self' from partyType (companion CHECK in 0005)", () => {
+    type Row = InferSelectModel<typeof partyTaxIds>;
+    expectTypeOf<Row['partyType']>().toEqualTypeOf<'company' | 'individual' | 'government'>();
   });
 });
 

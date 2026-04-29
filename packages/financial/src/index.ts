@@ -31,6 +31,11 @@ export {
   type PartyType,
   type PartyRelationships,
 } from './infrastructure/db/tables/parties.js';
+export {
+  partyTaxIds,
+  type PartyTaxIdKind,
+  type PartyTaxIdPartyType,
+} from './infrastructure/db/tables/party-tax-ids.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';

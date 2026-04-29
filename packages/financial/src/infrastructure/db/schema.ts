@@ -25,3 +25,4 @@ export { userTenantAccess } from './tables/user-tenant-access.js';
 // Tenant-scoped business tables.
 export { legalEntities } from './tables/legal-entities.js';
 export { parties } from './tables/parties.js';
+export { partyTaxIds } from './tables/party-tax-ids.js';
