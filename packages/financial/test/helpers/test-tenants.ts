@@ -22,19 +22,31 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
 }
 
 /**
- * Removes all `party_tax_ids`, `parties`, and `legal_entities` rows belonging
- * to the financial test tenants. Uses the superuser connection because
- * `app_service` does not have DELETE on these tables (ADR 0009 — no hard
- * deletes via the application path; tests are out-of-band).
+ * Removes all `accounts`, `party_tax_ids`, `parties`, and `legal_entities`
+ * rows belonging to the financial test tenants. Uses the superuser
+ * connection because `app_service` does not have DELETE on these tables
+ * (ADR 0009 — no hard deletes via the application path; tests are
+ * out-of-band).
  *
  * Wrapped in a single transaction so the bidirectional `DEFERRABLE INITIALLY
  * DEFERRED` FKs between parties and legal_entities validate at COMMIT —
- * rather than statement-by-statement. The `party_tax_ids → parties` FK is
- * not deferrable, so the deletion ordering is tax_ids first, then parties +
- * legal_entities (the latter pair clears within the deferred-FK window).
+ * rather than statement-by-statement. Other child→parent FKs
+ * (`party_tax_ids → parties`, `accounts → legal_entities`,
+ * `accounts.parent_id → accounts`) are immediate-mode, so the deletion
+ * ordering is: child tables first, then parent (parties + legal_entities
+ * within the deferred-FK window).
+ *
+ * The accounts self-FK on parent_id is NO ACTION (default), checked at
+ * end-of-statement, so a single `DELETE FROM app.accounts WHERE tenant_id IN
+ * (...)` removes parents and children in one go without ordering hazard.
  */
 export async function cleanupFinancialTestData(superuserDb: Database): Promise<void> {
   await superuserDb.transaction(async (tx) => {
+    await tx.execute(
+      sql.raw(
+        `delete from app.accounts where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
+      ),
+    );
     await tx.execute(
       sql.raw(
         `delete from app.party_tax_ids where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,

@@ -22,6 +22,7 @@ import {
   parseRelationships,
   rowToPartyTaxId,
 } from './party-mappers.js';
+import { escapeIlikePattern } from './search-helpers.js';
 
 export type PartyInsertData = {
   /**
@@ -464,16 +465,6 @@ export type PartyPage = {
 export const SEARCH_MIN_LENGTH = 2;
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;
-
-/**
- * Escape `\`, `_`, and `%` for use inside an ILIKE pattern. A literal `%`
- * in user input would otherwise become a wildcard, turning a search for
- * "100% pure" into a much broader match. Drizzle parameterizes the
- * resulting pattern, so the escaping is purely about LIKE semantics.
- */
-function escapeIlikePattern(input: string): string {
-  return input.replace(/\\/g, '\\\\').replace(/[_%]/g, '\\$&');
-}
 
 type RelationshipField =
   | 'is_customer'

@@ -87,12 +87,29 @@ export {
   listParties,
 } from './infrastructure/repositories/party-repository.js';
 
+export {
+  type AccountInsertData,
+  type AccountListFilters,
+  type AccountCursor,
+  type AccountPage,
+  insertAccount,
+  findAccountById,
+  findAccountByCode,
+  listAccounts,
+  isAccountCodeUniqueViolation,
+} from './infrastructure/repositories/account-repository.js';
+
 // Services.
 export {
   type CreateLegalEntityInput,
   type CreateLegalEntityError,
   createLegalEntity,
 } from './services/create-legal-entity.js';
+export {
+  type CreateAccountInput,
+  type CreateAccountError,
+  createAccount,
+} from './services/create-account.js';
 export {
   type CreatePartyInput,
   type CreatePartyError,

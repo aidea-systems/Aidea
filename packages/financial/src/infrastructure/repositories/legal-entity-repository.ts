@@ -1,12 +1,6 @@
-import {
-  type Currency,
-  type LegalEntityId,
-  type Oib,
-  isErr,
-  parseCurrency,
-  parseOib,
-} from '@bi/core';
+import { type Currency, type LegalEntityId, type Oib, isErr, parseOib } from '@bi/core';
 import { eq, sql } from 'drizzle-orm';
+import { parseCurrencyFromDb } from '../../domain/currency.js';
 import type { LegalEntity } from '../../domain/legal-entity.js';
 import {
   type LegalEntityFiscalYearStart,
@@ -100,12 +94,6 @@ function rowToLegalEntity(row: typeof legalEntities.$inferSelect): LegalEntity {
       `legal_entities row ${row.id}: oib violates CHECK (kind=${oibResult.error.kind})`,
     );
   }
-  const currencyResult = parseCurrency(row.defaultCurrency);
-  if (isErr(currencyResult)) {
-    throw new Error(
-      `legal_entities row ${row.id}: default_currency violates CHECK (input=${row.defaultCurrency})`,
-    );
-  }
   return {
     id: row.id,
     tenantId: row.tenantId,
@@ -113,7 +101,11 @@ function rowToLegalEntity(row: typeof legalEntities.$inferSelect): LegalEntity {
     oib: oibResult.value,
     vatId: row.vatId,
     fiscalYearStart: row.fiscalYearStart,
-    defaultCurrency: currencyResult.value,
+    defaultCurrency: parseCurrencyFromDb(
+      row.defaultCurrency,
+      'legal_entities.default_currency',
+      row.id,
+    ),
     basePartyId: row.basePartyId,
     isActive: row.isActive,
     deactivatedAt: row.deactivatedAt,

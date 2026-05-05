@@ -1,7 +1,7 @@
-import { isErr, parseCurrency } from '@bi/core';
 import type { Address, AddressKind } from '../../domain/address.js';
 import type { BankAccountInfo } from '../../domain/bank-account-info.js';
 import type { Contact } from '../../domain/contact.js';
+import { parseCurrencyFromDb } from '../../domain/currency.js';
 import type { PartyTaxId } from '../../domain/party-tax-id.js';
 import type { PartyRelationships, PartyType } from '../db/tables/parties.js';
 import type {
@@ -153,17 +153,11 @@ export function parseBankAccountInfo(raw: unknown): BankAccountInfo {
       `BankAccountInfo.currency: expected string, got ${JSON.stringify(currencyRaw)}`,
     );
   }
-  const currencyResult = parseCurrency(currencyRaw);
-  if (isErr(currencyResult)) {
-    throw new Error(
-      `BankAccountInfo.currency: parseCurrency failed (kind=${currencyResult.error.kind}, input=${JSON.stringify(currencyRaw)})`,
-    );
-  }
   return {
     iban: requireString(raw, 'iban', 'BankAccountInfo'),
     swift: nullableString(raw, 'swift', 'BankAccountInfo'),
     bankName: requireString(raw, 'bankName', 'BankAccountInfo'),
-    currency: currencyResult.value,
+    currency: parseCurrencyFromDb(currencyRaw, 'BankAccountInfo.currency', '<jsonb>'),
     isPrimary: requireBoolean(raw, 'isPrimary', 'BankAccountInfo'),
   };
 }
