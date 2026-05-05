@@ -1,4 +1,4 @@
-import type { LegalEntityId, PartyId, PartyTaxIdId } from '@bi/core';
+import type { AccountId, LegalEntityId, PartyId, PartyTaxIdId } from '@bi/core';
 import { customType } from 'drizzle-orm/pg-core';
 
 /**
@@ -12,8 +12,14 @@ import { customType } from 'drizzle-orm/pg-core';
  *   1. `parseOib` tail-attach (`@bi/core/values/oib.ts`).
  *   2. `parseCurrency` tail-attach (`@bi/core/values/currency.ts`).
  *   3. One `customType.fromDriver` per branded ID column type
- *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`).
- *   4. Structural-parser tail-attaches inside
+ *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`,
+ *      `accountIdColumn`).
+ *   4. One `parse<Entity>Id` tail-attach per branded ID type
+ *      (`parseLegalEntityId`, `parsePartyId`, `parsePartyTaxIdId`,
+ *      `parseAccountId`).
+ *   5. One `unsafe<Entity>Id` per branded ID type — the documented
+ *      escape hatch.
+ *   6. Structural-parser tail-attaches inside
  *      `repositories/party-mappers.ts` — one per `parse*` over a closed
  *      union (`parseAddressKind`, `parsePartyType`,
  *      `parsePartyTaxIdKind`, `parsePartyTaxIdPartyType`). Per ADR 0014,
@@ -70,5 +76,24 @@ export const partyTaxIdIdColumn = customType<{ data: PartyTaxIdId; driverData: s
   },
   fromDriver(value) {
     return value as PartyTaxIdId;
+  },
+});
+
+/**
+ * Drizzle column type bridge for `AccountId`. See `legalEntityIdColumn`
+ * for the rationale; the contract is identical. Used for both the
+ * primary `accounts.id` column and the self-referencing `accounts.parent_id`
+ * column (the latter is nullable; Drizzle's column nullability is what
+ * surfaces `AccountId | null` at the call site).
+ */
+export const accountIdColumn = customType<{ data: AccountId; driverData: string }>({
+  dataType() {
+    return 'uuid';
+  },
+  toDriver(value) {
+    return value;
+  },
+  fromDriver(value) {
+    return value as AccountId;
   },
 });

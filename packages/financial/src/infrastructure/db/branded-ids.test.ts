@@ -1,6 +1,7 @@
-import type { LegalEntityId, PartyId, PartyTaxIdId } from '@bi/core';
+import type { AccountId, LegalEntityId, PartyId, PartyTaxIdId } from '@bi/core';
 import type { InferSelectModel } from 'drizzle-orm';
 import { describe, expectTypeOf, it } from 'vitest';
+import type { accounts } from './tables/accounts.js';
 import type { legalEntities } from './tables/legal-entities.js';
 import type { parties } from './tables/parties.js';
 import type { partyTaxIds } from './tables/party-tax-ids.js';
@@ -75,6 +76,59 @@ describe('partyTaxIds — branded ID column types', () => {
   it("select model excludes 'self' from partyType (companion CHECK in 0005)", () => {
     type Row = InferSelectModel<typeof partyTaxIds>;
     expectTypeOf<Row['partyType']>().toEqualTypeOf<'company' | 'individual' | 'government'>();
+  });
+});
+
+describe('accounts — branded ID column types', () => {
+  it('select model uses AccountId for id', () => {
+    type Row = InferSelectModel<typeof accounts>;
+    expectTypeOf<Row['id']>().toEqualTypeOf<AccountId>();
+  });
+
+  it('select model uses AccountId | null for parentId', () => {
+    type Row = InferSelectModel<typeof accounts>;
+    expectTypeOf<Row['parentId']>().toEqualTypeOf<AccountId | null>();
+  });
+
+  it('select model uses LegalEntityId for legalEntityId', () => {
+    type Row = InferSelectModel<typeof accounts>;
+    expectTypeOf<Row['legalEntityId']>().toEqualTypeOf<LegalEntityId>();
+  });
+
+  it('select model uses the closed AccountType union for accountType', () => {
+    type Row = InferSelectModel<typeof accounts>;
+    expectTypeOf<Row['accountType']>().toEqualTypeOf<
+      'asset' | 'liability' | 'equity' | 'revenue' | 'expense'
+    >();
+  });
+
+  it('select model uses the closed NormalBalance union for normalBalance', () => {
+    type Row = InferSelectModel<typeof accounts>;
+    expectTypeOf<Row['normalBalance']>().toEqualTypeOf<'debit' | 'credit'>();
+  });
+
+  it('select model uses string | null for currency (parsed downstream)', () => {
+    type Row = InferSelectModel<typeof accounts>;
+    expectTypeOf<Row['currency']>().toEqualTypeOf<string | null>();
+  });
+});
+
+describe('AccountId brand distinction', () => {
+  it('AccountId is not assignable to LegalEntityId or PartyId', () => {
+    type AccountRow = InferSelectModel<typeof accounts>;
+    function takesLegalEntityId(_: LegalEntityId): void {
+      // No-op.
+    }
+    function takesPartyId(_: PartyId): void {
+      // No-op.
+    }
+    function check(account: AccountRow): void {
+      // @ts-expect-error - AccountId is not assignable to LegalEntityId
+      takesLegalEntityId(account.id);
+      // @ts-expect-error - AccountId is not assignable to PartyId
+      takesPartyId(account.id);
+    }
+    void check;
   });
 });
 

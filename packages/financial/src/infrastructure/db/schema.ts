@@ -26,3 +26,4 @@ export { userTenantAccess } from './tables/user-tenant-access.js';
 export { legalEntities } from './tables/legal-entities.js';
 export { parties } from './tables/parties.js';
 export { partyTaxIds } from './tables/party-tax-ids.js';
+export { accounts } from './tables/accounts.js';
