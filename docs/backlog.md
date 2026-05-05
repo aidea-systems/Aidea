@@ -171,6 +171,30 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### DB triggers for `updated_at` maintenance
+
+**Why it's here.** Surfaced in Session 1.3a. The codebase advances `updated_at` application-side via `sql\`now()\`` in repository UPDATE statements (e.g., `updatePartyFields`, `deactivatePartyRow`, `replacePartyMetadata`, the new account repository). This is bulletproof for code that goes through the repository, vulnerable to bypass paths (raw SQL via `tx.execute`, manual fixes via `psql`, future jobs that modify rows directly). No DB triggers exist for `updated_at` on any table.
+
+**What it'd take.** Decide whether to introduce `updated_at` triggers as a project-wide convention. If yes: a shared trigger function in a migration (e.g., `app.set_updated_at()` returning trigger), then per-table `BEFORE UPDATE` triggers on every business table. Migration would also need to drop the application-side `updatedAt: sql\`now()\`` to avoid double-touching. Decision and migration land in a dedicated session.
+
+**Cost of not fixing.** Every bypass path that updates a row without going through `repositoryFn(...)` leaves `updated_at` stale. Today the only bypass is test cleanup (which doesn't care) and the rare hand-fix scenario. Will matter more when adapters land and start writing through paths other than the typed repositories.
+
+**Trigger.** When an audit-relevant operation depends on `updated_at` accuracy across all rows (not just rows touched by the typed repository), or when the first non-repository write path lands (the SourceRecord adapter ingestion is the likely first culprit).
+
+---
+
+### `pg_trgm` GIN index for `app.accounts` if listing search becomes slow
+
+**Why it's here.** Surfaced in Session 1.3a. `listAccounts` uses `code ILIKE 'q%' OR name ILIKE '%q%'` without a backing GIN index. Chart-of-accounts is small (typically a few hundred accounts per LegalEntity even for large companies), so ILIKE without the trigram index is fast enough at typical sizes. Mirrors the approach `parties_name_search_trgm` (migration 0006) takes for parties, but deferred for accounts because the volume profile is different.
+
+**What it'd take.** New migration creating `accounts_name_search_trgm` as a multi-column GIN over `(code gin_trgm_ops, name gin_trgm_ops)` with the same fail-fast `pg_trgm` extension guard from migration 0006. The query expression in `listAccounts` already matches the index shape (OR'd ILIKE on the two columns).
+
+**Cost of not fixing.** None at chart-of-accounts sizes. Becomes a real concern only if a customer's chart grows beyond ~5,000 accounts (unusual; more likely a sign of a different organizational pattern needing its own thinking) or if the listing endpoint is hammered by a UI doing live filtering as the user types.
+
+**Trigger.** First customer with >1,000 accounts, OR observed slow `?search=` queries on the listing endpoint, OR when the first load-test fixture for accounts is built.
+
+---
+
 ## Recently closed
 
 (empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)
