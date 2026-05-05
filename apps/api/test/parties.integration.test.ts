@@ -493,3 +493,479 @@ describe('GET /v1/parties/:id', () => {
     expect(res.statusCode).toBe(404);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Write-side endpoints. The service-layer tests in @bi/financial cover the
+// full matrix of domain behaviors (atomicity, lifecycle history, etc.); these
+// tests verify the HTTP wiring: request shape, status codes, error mapping,
+// and end-to-end auth-context plumbing.
+// ---------------------------------------------------------------------------
+
+const OIB_PARTY_1 = '12345678903';
+const OIB_PARTY_2 = '98765432106';
+
+async function postJson<T>(
+  token: string,
+  url: string,
+  payload: Record<string, unknown> | unknown[],
+): Promise<{ status: number; body: T }> {
+  const res = await app.inject({
+    method: 'POST',
+    url,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    payload,
+  });
+  return { status: res.statusCode, body: res.json() as T };
+}
+
+async function patchJson<T>(
+  token: string,
+  url: string,
+  payload: Record<string, unknown> | unknown[],
+): Promise<{ status: number; body: T }> {
+  const res = await app.inject({
+    method: 'PATCH',
+    url,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    payload,
+  });
+  return { status: res.statusCode, body: res.json() as T };
+}
+
+describe('POST /v1/parties — happy path', () => {
+  it('creates a non-self Party with minimal body and returns 201', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+
+    const { status, body } = await postJson<{
+      id: string;
+      type: string;
+      legalName: string;
+      taxIds: unknown[];
+    }>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'company',
+      legalName: 'HTTP Co',
+      displayName: 'HTTP',
+    });
+    expect(status).toBe(201);
+    expect(body.type).toBe('company');
+    expect(body.legalName).toBe('HTTP Co');
+    expect(body.taxIds).toEqual([]);
+  });
+
+  it('creates a Party with initial taxIds in one call', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+
+    const { status, body } = await postJson<{
+      taxIds: { kind: string; value: string }[];
+    }>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'company',
+      legalName: 'With Tax',
+      displayName: 'With Tax',
+      taxIds: [{ kind: 'oib', value: OIB_PARTY_1, country: 'HR' }],
+    });
+    expect(status).toBe(201);
+    expect(body.taxIds).toHaveLength(1);
+    expect(body.taxIds[0]?.value).toBe(OIB_PARTY_1);
+  });
+});
+
+describe('POST /v1/parties — validation', () => {
+  it('rejects type=self with 400', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'self',
+      legalName: 'Forbidden',
+      displayName: 'Forbidden',
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('invalid_body');
+  });
+
+  it('returns 400 when legalName is missing', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status } = await postJson<{ error: string }>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'company',
+      displayName: 'NoLegal',
+    });
+    expect(status).toBe(400);
+  });
+
+  it('returns 404 when LegalEntity does not exist', async () => {
+    const token = await signTestJwt(USER_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/parties', {
+      legalEntityId: '00000000-0000-0000-0000-deadbeef0001',
+      type: 'company',
+      legalName: 'Orphan',
+      displayName: 'Orphan',
+    });
+    expect(status).toBe(404);
+    expect(body.error).toBe('legal_entity_not_found');
+  });
+
+  it('returns 409 when an OIB tax_id duplicates an existing one in the LegalEntity', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+
+    const first = await postJson<unknown>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'company',
+      legalName: 'First',
+      displayName: 'First',
+      taxIds: [{ kind: 'oib', value: OIB_PARTY_1, country: 'HR' }],
+    });
+    expect(first.status).toBe(201);
+
+    const second = await postJson<{ error: string }>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'company',
+      legalName: 'Second',
+      displayName: 'Second',
+      taxIds: [{ kind: 'oib', value: OIB_PARTY_1, country: 'HR' }],
+    });
+    expect(second.status).toBe(409);
+    expect(second.body.error).toBe('PartyTaxIdAlreadyExists');
+  });
+
+  it('returns 400 for malformed OIB in taxIds', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/parties', {
+      legalEntityId: le.id,
+      type: 'company',
+      legalName: 'BadOib',
+      displayName: 'BadOib',
+      taxIds: [{ kind: 'oib', value: 'NOT-AN-OIB', country: 'HR' }],
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('PartyTaxIdInvalidOib');
+  });
+
+  it('returns 404 for a LegalEntity in a different tenant (RLS)', async () => {
+    const tokenB = await signTestJwt(USER_B);
+    const leA = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status } = await postJson<{ error: string }>(tokenB, '/v1/parties', {
+      legalEntityId: leA.id,
+      type: 'company',
+      legalName: 'CrossTenant',
+      displayName: 'CrossTenant',
+    });
+    expect(status).toBe(404);
+  });
+});
+
+describe('PATCH /v1/parties/:id', () => {
+  it('updates fields and returns 200', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Patch Me',
+    });
+    const { status, body } = await patchJson<{ displayName: string }>(
+      token,
+      `/v1/parties/${partyId}`,
+      { displayName: 'Patched' },
+    );
+    expect(status).toBe(200);
+    expect(body.displayName).toBe('Patched');
+  });
+
+  it('empty body is a no-op returning current state with 200', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Unchanged',
+    });
+    const { status, body } = await patchJson<{ displayName: string }>(
+      token,
+      `/v1/parties/${partyId}`,
+      {},
+    );
+    expect(status).toBe(200);
+    expect(body.displayName).toBe('Unchanged');
+  });
+
+  it('replace-not-merge: PATCH with addresses=[a1] then [a2] keeps only [a2]', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Replace Me',
+    });
+    const a1 = {
+      kind: 'billing',
+      street: 'A1',
+      city: 'C1',
+      postalCode: '00001',
+      country: 'HR',
+    };
+    const a2 = {
+      kind: 'shipping',
+      street: 'A2',
+      city: 'C2',
+      postalCode: '00002',
+      country: 'HR',
+    };
+    await patchJson(token, `/v1/parties/${partyId}`, { addresses: [a1] });
+    const { body } = await patchJson<{ addresses: Array<{ street: string }> }>(
+      token,
+      `/v1/parties/${partyId}`,
+      { addresses: [a2] },
+    );
+    expect(body.addresses).toHaveLength(1);
+    expect(body.addresses[0]?.street).toBe('A2');
+  });
+
+  it('returns 404 for a non-existent id', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v1/parties/00000000-0000-0000-0000-deadbeef0001',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      payload: { displayName: 'X' },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('returns 409 when patching a self-Party', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await patchJson<{ error: string }>(
+      token,
+      `/v1/parties/${le.basePartyId}`,
+      { displayName: 'Should fail' },
+    );
+    expect(status).toBe(409);
+    expect(body.error).toBe('CannotUpdateSelfParty');
+  });
+
+  it('returns 409 when patching an inactive Party', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Inactive',
+      isActive: false,
+    });
+    const { status, body } = await patchJson<{ error: string }>(token, `/v1/parties/${partyId}`, {
+      displayName: 'X',
+    });
+    expect(status).toBe(409);
+    expect(body.error).toBe('CannotUpdateInactiveParty');
+  });
+});
+
+describe('POST /v1/parties/:id/deactivate', () => {
+  it('deactivates an active Party and records reason', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Deactivate Me',
+    });
+    const { status, body } = await postJson<{
+      isActive: boolean;
+      deactivatedAt: string | null;
+      metadata: Record<string, unknown>;
+    }>(token, `/v1/parties/${partyId}/deactivate`, { reason: 'no longer active' });
+    expect(status).toBe(200);
+    expect(body.isActive).toBe(false);
+    expect(body.deactivatedAt).not.toBeNull();
+    const history = body.metadata.lifecycle_history as Array<{ event: string; reason: string }>;
+    expect(history).toHaveLength(1);
+    expect(history[0]?.event).toBe('deactivate');
+    expect(history[0]?.reason).toBe('no longer active');
+  });
+
+  it('idempotent: deactivate twice; second call still 200', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Idempotent',
+    });
+    const r1 = await postJson<unknown>(token, `/v1/parties/${partyId}/deactivate`, {
+      reason: 'first',
+    });
+    expect(r1.status).toBe(200);
+    const r2 = await postJson<{ metadata: Record<string, unknown> }>(
+      token,
+      `/v1/parties/${partyId}/deactivate`,
+      { reason: 'second' },
+    );
+    expect(r2.status).toBe(200);
+    const history = r2.body.metadata.lifecycle_history as unknown[];
+    expect(history).toHaveLength(2);
+  });
+
+  it('returns 409 for self-Party', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(
+      token,
+      `/v1/parties/${le.basePartyId}/deactivate`,
+      {},
+    );
+    expect(status).toBe(409);
+    expect(body.error).toBe('CannotDeactivateSelfParty');
+  });
+});
+
+describe('POST /v1/parties/:id/reactivate', () => {
+  it('reactivates an inactive Party and clears deactivated_at', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'Toggle',
+    });
+    await postJson(token, `/v1/parties/${partyId}/deactivate`, { reason: 'shutting down' });
+    const { status, body } = await postJson<{
+      isActive: boolean;
+      deactivatedAt: string | null;
+    }>(token, `/v1/parties/${partyId}/reactivate`, { reason: 'returning' });
+    expect(status).toBe(200);
+    expect(body.isActive).toBe(true);
+    expect(body.deactivatedAt).toBeNull();
+  });
+});
+
+describe('POST /v1/parties/:id/tax-ids', () => {
+  it('adds an OIB tax_id and returns 201', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'AddTax',
+    });
+    const { status, body } = await postJson<{ kind: string; value: string }>(
+      token,
+      `/v1/parties/${partyId}/tax-ids`,
+      { kind: 'oib', value: OIB_PARTY_1, country: 'HR' },
+    );
+    expect(status).toBe(201);
+    expect(body.kind).toBe('oib');
+    expect(body.value).toBe(OIB_PARTY_1);
+  });
+
+  it('returns 409 on duplicate OIB', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyA = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'A',
+    });
+    const partyB = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'B',
+    });
+    const r1 = await postJson<unknown>(token, `/v1/parties/${partyA}/tax-ids`, {
+      kind: 'oib',
+      value: OIB_PARTY_2,
+      country: 'HR',
+    });
+    expect(r1.status).toBe(201);
+    const r2 = await postJson<{ error: string }>(token, `/v1/parties/${partyB}/tax-ids`, {
+      kind: 'oib',
+      value: OIB_PARTY_2,
+      country: 'HR',
+    });
+    expect(r2.status).toBe(409);
+    expect(r2.body.error).toBe('PartyTaxIdAlreadyExists');
+  });
+
+  it('returns 400 for malformed OIB', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'BadOib',
+    });
+    const { status, body } = await postJson<{ error: string }>(
+      token,
+      `/v1/parties/${partyId}/tax-ids`,
+      { kind: 'oib', value: 'NOT-AN-OIB', country: 'HR' },
+    );
+    expect(status).toBe(400);
+    expect(body.error).toBe('PartyTaxIdInvalidOib');
+  });
+});
+
+describe('DELETE /v1/parties/:id/tax-ids/:taxIdId', () => {
+  it('removes a tax_id and returns 204', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyId = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'WillTrim',
+    });
+    const created = await postJson<{ id: string }>(token, `/v1/parties/${partyId}/tax-ids`, {
+      kind: 'oib',
+      value: OIB_PARTY_1,
+      country: 'HR',
+    });
+    expect(created.status).toBe(201);
+    const taxIdId = created.body.id;
+
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/v1/parties/${partyId}/tax-ids/${taxIdId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(204);
+
+    // Subsequent GET shows the Party with no tax_ids.
+    const after = await getJson<{ taxIds: unknown[] }>(token, `/v1/parties/${partyId}`);
+    expect(after.body.taxIds).toEqual([]);
+  });
+
+  it('returns 404 when the tax_id belongs to a different Party (URL-mismatch defense)', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const partyA = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'A',
+    });
+    const partyB = await seedParty({
+      tenantId: TENANT_A,
+      legalEntityId: le.id,
+      legalName: 'B',
+    });
+    const created = await postJson<{ id: string }>(token, `/v1/parties/${partyA}/tax-ids`, {
+      kind: 'oib',
+      value: OIB_PARTY_1,
+      country: 'HR',
+    });
+    const taxIdId = created.body.id;
+
+    // Use partyB's id in the URL but partyA's tax_id.
+    const res = await app.inject({
+      method: 'DELETE',
+      url: `/v1/parties/${partyB}/tax-ids/${taxIdId}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});

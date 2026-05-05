@@ -2,13 +2,16 @@ import {
   type InvalidIdError,
   type LegalEntityId,
   type PartyId,
+  type PartyTaxIdId,
   type Result,
   err,
   isOk,
   ok,
   parseLegalEntityId,
   parsePartyId,
+  parsePartyTaxIdId,
 } from '@bi/core';
+import type { AddPartyTaxIdInput, CreatePartyInput, UpdatablePartyRowFields } from '@bi/financial';
 import {
   DEFAULT_LIST_LIMIT,
   MAX_LIST_LIMIT,
@@ -162,4 +165,240 @@ export function parsePartyIdPathParam(raw: unknown): ParsedPartyIdParam {
   const idResult = parsePartyId(shape.data.id);
   if (!isOk(idResult)) return { kind: 'invalid_party_id', details: idResult.error };
   return { kind: 'ok', id: idResult.value };
+}
+
+/**
+ * Path parameter parsers shared by all write endpoints under
+ * `/v1/parties/:id` and `/v1/parties/:id/tax-ids/:taxIdId`. Each returns
+ * a discriminated-union result; the route handlers map each variant
+ * to a distinct 400 shape.
+ */
+export type ParsedPartyTaxIdsPathParams =
+  | { kind: 'ok'; partyId: PartyId; taxIdId: PartyTaxIdId }
+  | { kind: 'invalid_path_param' }
+  | { kind: 'invalid_party_id'; details: InvalidIdError }
+  | { kind: 'invalid_tax_id_id'; details: InvalidIdError };
+
+export function parsePartyTaxIdsPathParams(raw: unknown): ParsedPartyTaxIdsPathParams {
+  const shape = z.object({ id: z.string(), taxIdId: z.string() }).safeParse(raw);
+  if (!shape.success) return { kind: 'invalid_path_param' };
+  const partyResult = parsePartyId(shape.data.id);
+  if (!isOk(partyResult)) return { kind: 'invalid_party_id', details: partyResult.error };
+  const taxResult = parsePartyTaxIdId(shape.data.taxIdId);
+  if (!isOk(taxResult)) return { kind: 'invalid_tax_id_id', details: taxResult.error };
+  return { kind: 'ok', partyId: partyResult.value, taxIdId: taxResult.value };
+}
+
+/**
+ * Two-stage Zod-then-domain-parser body schemas for the Party write
+ * endpoints. The Zod stage validates shape; the domain stage lifts
+ * branded IDs and OIBs into typed values.
+ *
+ * jsonb-shaped fields (addresses, contacts, bankAccounts, relationships,
+ * metadata) are parsed structurally — the same shape conventions as the
+ * row→domain mapper on the read path, applied in reverse here. Strict
+ * structure: extra keys would silently flow into jsonb columns and
+ * surface much later as parser failures on read.
+ */
+
+const addressKindEnum = z.enum(['billing', 'shipping', 'registered']);
+const addressShape = z.object({
+  kind: addressKindEnum,
+  street: z.string(),
+  city: z.string(),
+  postalCode: z.string(),
+  country: z.string(),
+});
+
+const contactShape = z.object({
+  name: z.string(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  role: z.string().nullable(),
+});
+
+const currencyEnum = z.enum(['EUR', 'USD', 'GBP', 'CHF', 'HRK']);
+const bankAccountShape = z.object({
+  iban: z.string(),
+  swift: z.string().nullable(),
+  bankName: z.string(),
+  currency: currencyEnum,
+  isPrimary: z.boolean(),
+});
+
+const relationshipsShape = z.object({
+  is_customer: z.boolean(),
+  is_supplier: z.boolean(),
+  is_employee: z.boolean(),
+  is_tax_authority: z.boolean(),
+  is_bank: z.boolean(),
+  is_self: z.boolean(),
+});
+
+const metadataShape = z.record(z.string(), z.unknown());
+
+const partyTaxIdKindEnum = z.enum(['oib', 'vat', 'other']);
+
+const partyTaxIdInputShape = z.object({
+  kind: partyTaxIdKindEnum,
+  value: z.string().min(1),
+  country: z.string().nullable().optional(),
+});
+
+/**
+ * `type` enum excludes 'self' at the API boundary. The service-layer
+ * `CreatePartyInput.type` already excludes it at compile time; this is
+ * the runtime mirror so a client can't sneak it through.
+ */
+export const createPartyBodySchema = z.object({
+  legalEntityId: z.string(),
+  type: z.enum(['company', 'individual', 'government']),
+  legalName: z.string().min(1),
+  displayName: z.string().min(1),
+  taxIds: z.array(partyTaxIdInputShape).optional(),
+  addresses: z.array(addressShape).optional(),
+  contacts: z.array(contactShape).optional(),
+  bankAccounts: z.array(bankAccountShape).optional(),
+  relationships: relationshipsShape.partial().optional(),
+  metadata: metadataShape.optional(),
+});
+
+export type CreatePartyValidationError =
+  | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+  | { kind: 'InvalidLegalEntityId'; details: InvalidIdError };
+
+export function parseCreatePartyBody(
+  raw: unknown,
+): Result<CreatePartyInput, CreatePartyValidationError> {
+  const shape = createPartyBodySchema.safeParse(raw);
+  if (!shape.success) {
+    return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  }
+  const body = shape.data;
+
+  const legalEntityIdResult = parseLegalEntityId(body.legalEntityId);
+  if (!isOk(legalEntityIdResult)) {
+    return err({ kind: 'InvalidLegalEntityId', details: legalEntityIdResult.error });
+  }
+
+  // Build the input only from fields actually present so
+  // exactOptionalPropertyTypes is satisfied. The taxIds country defaults
+  // to null when omitted (Zod's `.nullable().optional()` allows both).
+  const input: CreatePartyInput = {
+    legalEntityId: legalEntityIdResult.value,
+    type: body.type,
+    legalName: body.legalName,
+    displayName: body.displayName,
+  };
+  if (body.taxIds !== undefined) {
+    input.taxIds = body.taxIds.map((t) => ({
+      kind: t.kind,
+      value: t.value,
+      country: t.country ?? null,
+    }));
+  }
+  if (body.addresses !== undefined) input.addresses = body.addresses;
+  if (body.contacts !== undefined) input.contacts = body.contacts;
+  if (body.bankAccounts !== undefined) input.bankAccounts = body.bankAccounts;
+  if (body.relationships !== undefined) {
+    // Zod's `.partial()` produces fields typed as `boolean | undefined`;
+    // under `exactOptionalPropertyTypes`, each `Partial<PartyRelationships>`
+    // key must be present-with-boolean or omitted entirely. Drop the
+    // explicitly-undefined keys so the assignment is sound.
+    type RelKey = keyof CreatePartyInput['relationships'] & string;
+    const dest: Record<string, boolean> = {};
+    const entries = Object.entries(body.relationships) as Array<[RelKey, boolean | undefined]>;
+    for (const [k, v] of entries) {
+      if (v !== undefined) dest[k] = v;
+    }
+    input.relationships = dest;
+  }
+  if (body.metadata !== undefined) input.metadata = body.metadata;
+  return ok(input);
+}
+
+/**
+ * PATCH body for `updateParty`. All fields optional; an empty body is a
+ * no-op return-current-state outcome (idempotency is the priority over
+ * "must contain at least one field"). The Zod schema accepts an empty
+ * object.
+ */
+export const updatePartyBodySchema = z.object({
+  displayName: z.string().min(1).optional(),
+  addresses: z.array(addressShape).optional(),
+  contacts: z.array(contactShape).optional(),
+  bankAccounts: z.array(bankAccountShape).optional(),
+  relationships: relationshipsShape.optional(),
+  metadata: metadataShape.optional(),
+});
+
+export type UpdatePartyValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+
+export function parseUpdatePartyBody(
+  raw: unknown,
+): Result<UpdatablePartyRowFields, UpdatePartyValidationError> {
+  const shape = updatePartyBodySchema.safeParse(raw);
+  if (!shape.success) {
+    return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  }
+  const body = shape.data;
+  const fields: UpdatablePartyRowFields = {};
+  if (body.displayName !== undefined) fields.displayName = body.displayName;
+  if (body.addresses !== undefined) fields.addresses = body.addresses;
+  if (body.contacts !== undefined) fields.contacts = body.contacts;
+  if (body.bankAccounts !== undefined) fields.bankAccounts = body.bankAccounts;
+  if (body.relationships !== undefined) fields.relationships = body.relationships;
+  if (body.metadata !== undefined) fields.metadata = body.metadata;
+  return ok(fields);
+}
+
+/**
+ * POST /deactivate and POST /reactivate share a body shape: an optional
+ * `reason` string. Empty body, missing body, and `{}` all map to "no
+ * reason." Extra keys are rejected.
+ */
+const lifecycleBodySchema = z.object({ reason: z.string().min(1).optional() }).strict();
+
+export type LifecycleValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+
+export function parseLifecycleBody(
+  raw: unknown,
+): Result<{ reason: string | undefined }, LifecycleValidationError> {
+  const candidate = raw === null || raw === undefined ? {} : raw;
+  const parsed = lifecycleBodySchema.safeParse(candidate);
+  if (!parsed.success) {
+    return err({ kind: 'InvalidBody', issues: parsed.error.issues });
+  }
+  return ok({ reason: parsed.data.reason });
+}
+
+/**
+ * POST /v1/parties/:id/tax-ids body. The kind enum mirrors the closed
+ * set on `party_tax_ids.kind`; the value's OIB-format check happens
+ * inside the service via `parseOib` (so the same validation runs for
+ * programmatic callers too).
+ */
+export const addTaxIdBodySchema = z.object({
+  kind: partyTaxIdKindEnum,
+  value: z.string().min(1),
+  country: z.string().nullable().optional(),
+});
+
+export type AddTaxIdValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+
+export function parseAddTaxIdBody(
+  raw: unknown,
+  partyId: PartyId,
+): Result<AddPartyTaxIdInput, AddTaxIdValidationError> {
+  const shape = addTaxIdBodySchema.safeParse(raw);
+  if (!shape.success) {
+    return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  }
+  const body = shape.data;
+  return ok({
+    partyId,
+    kind: body.kind,
+    value: body.value,
+    country: body.country ?? null,
+  });
 }
