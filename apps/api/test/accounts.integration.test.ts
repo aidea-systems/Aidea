@@ -1,0 +1,636 @@
+import {
+  type Database,
+  legalEntities,
+  tenants,
+  userTenantAccess,
+  withExplicitTenant,
+} from '@bi/financial';
+import { sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { signTestJwt } from './helpers/sign-jwt.js';
+import { buildTestApp } from './helpers/test-app.js';
+
+const TENANT_A = '00000000-0000-0000-0000-00000000c001';
+const TENANT_B = '00000000-0000-0000-0000-00000000c002';
+const USER_A = '00000000-0000-0000-0000-0000000000c1';
+const USER_B = '00000000-0000-0000-0000-0000000000c2';
+
+const OIB_RAW_A = '18683136487';
+const OIB_RAW_B = '11111111119';
+
+let app: FastifyInstance;
+let serviceDb: Database;
+let userDb: Database;
+let superuserDb: Database;
+
+async function cleanupTestData(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.execute(
+      sql.raw(`delete from app.accounts where tenant_id in ('${TENANT_A}', '${TENANT_B}')`),
+    );
+    await tx.execute(
+      sql.raw(`delete from app.party_tax_ids where tenant_id in ('${TENANT_A}', '${TENANT_B}')`),
+    );
+    await tx.execute(
+      sql.raw(`delete from app.parties where tenant_id in ('${TENANT_A}', '${TENANT_B}')`),
+    );
+    await tx.execute(
+      sql.raw(`delete from app.legal_entities where tenant_id in ('${TENANT_A}', '${TENANT_B}')`),
+    );
+  });
+}
+
+async function seedLegalEntity(tenantId: string, oib: string, name = 'Test LE') {
+  return serviceDb.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(legalEntities)
+      .values({
+        tenantId,
+        name,
+        oib,
+        vatId: null,
+        fiscalYearStart: { month: 1, day: 1 },
+        defaultCurrency: 'EUR',
+        basePartyId: sql`gen_random_uuid()`,
+      })
+      .returning({ id: legalEntities.id, basePartyId: legalEntities.basePartyId });
+    const row = inserted[0];
+    if (!row) throw new Error('seedLegalEntity: returning() yielded no row');
+    // Insert the matching self-Party so the deferred FK validates.
+    await tx.execute(
+      sql.raw(
+        `insert into app.parties (id, tenant_id, legal_entity_id, type, legal_name, display_name, relationships) values ('${row.basePartyId}', '${tenantId}', '${row.id}', 'self', '${name}', '${name}', '{"is_customer":false,"is_supplier":false,"is_employee":false,"is_tax_authority":false,"is_bank":false,"is_self":true}')`,
+      ),
+    );
+    return row;
+  });
+}
+
+beforeAll(async () => {
+  ({ app, serviceDb, userDb, superuserDb } = await buildTestApp());
+
+  await serviceDb
+    .insert(tenants)
+    .values([
+      { id: TENANT_A, name: 'Accounts Test Tenant A' },
+      { id: TENANT_B, name: 'Accounts Test Tenant B' },
+    ])
+    .onConflictDoNothing();
+
+  for (const row of [
+    { userId: USER_A, tenantId: TENANT_A, roles: ['owner'], isActive: true },
+    { userId: USER_B, tenantId: TENANT_B, roles: ['owner'], isActive: true },
+  ]) {
+    await serviceDb
+      .insert(userTenantAccess)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [userTenantAccess.userId, userTenantAccess.tenantId],
+        set: { roles: row.roles, isActive: row.isActive },
+      });
+  }
+
+  await cleanupTestData(superuserDb);
+  await app.ready();
+});
+
+afterAll(async () => {
+  await cleanupTestData(superuserDb);
+  await app.close();
+});
+
+beforeEach(async () => {
+  await cleanupTestData(superuserDb);
+});
+
+async function getJson<T>(token: string, url: string): Promise<{ status: number; body: T }> {
+  const res = await app.inject({
+    method: 'GET',
+    url,
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return { status: res.statusCode, body: res.json() as T };
+}
+
+async function postJson<T>(
+  token: string,
+  url: string,
+  payload: Record<string, unknown>,
+): Promise<{ status: number; body: T }> {
+  const res = await app.inject({
+    method: 'POST',
+    url,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    payload,
+  });
+  return { status: res.statusCode, body: res.json() as T };
+}
+
+async function createAccountViaApi(
+  token: string,
+  body: Record<string, unknown>,
+): Promise<{ id: string; code: string }> {
+  const res = await postJson<{ id: string; code: string; error?: string }>(
+    token,
+    '/v1/accounts',
+    body,
+  );
+  if (res.status !== 201) {
+    throw new Error(`createAccountViaApi: status=${res.status} body=${JSON.stringify(res.body)}`);
+  }
+  return { id: res.body.id, code: res.body.code };
+}
+
+describe('GET /v1/accounts — auth boundary', () => {
+  it('returns 401 with no Authorization header', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/accounts' });
+    expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('GET /v1/accounts — listing', () => {
+  it('returns an empty list for a fresh tenant', async () => {
+    const token = await signTestJwt(USER_A);
+    const { status, body } = await getJson<{ accounts: unknown[]; nextCursor: string | null }>(
+      token,
+      '/v1/accounts',
+    );
+    expect(status).toBe(200);
+    expect(body.accounts).toEqual([]);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it('returns accounts in code order', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '4100',
+      name: 'Sales',
+      accountType: 'revenue',
+    });
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1',
+      name: 'Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+
+    const { status, body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}`,
+    );
+    expect(status).toBe(200);
+    expect(body.accounts.map((a) => a.code)).toEqual(['1', '1000', '4100']);
+  });
+
+  it('filters by accountType', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '4100',
+      name: 'Sales',
+      accountType: 'revenue',
+    });
+
+    const res = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&accountType=asset`,
+    );
+    expect(res.body.accounts.map((a) => a.code)).toEqual(['1000']);
+  });
+
+  it("filters by parentId='null' for top-level only", async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const parent = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1',
+      name: 'Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+      parentId: parent.id,
+    });
+
+    const topLevel = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&parentId=null`,
+    );
+    expect(topLevel.body.accounts.map((a) => a.code)).toEqual(['1']);
+
+    const children = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&parentId=${parent.id}`,
+    );
+    expect(children.body.accounts.map((a) => a.code)).toEqual(['1000']);
+  });
+
+  it('filters by isPostable=false (structural rollups)', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1',
+      name: 'Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+
+    const res = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&isPostable=false`,
+    );
+    expect(res.body.accounts.map((a) => a.code)).toEqual(['1']);
+  });
+
+  it('search by code prefix', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1020',
+      name: 'Bank',
+      accountType: 'asset',
+    });
+
+    const res = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&search=102`,
+    );
+    expect(res.body.accounts.map((a) => a.code)).toEqual(['1020']);
+  });
+
+  it('search by name substring (case-insensitive)', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1020',
+      name: 'Bank current account',
+      accountType: 'asset',
+    });
+
+    const res = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&search=BANK`,
+    );
+    expect(res.body.accounts.map((a) => a.code)).toEqual(['1020']);
+  });
+
+  it('rejects search shorter than the minimum length with 400', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/accounts?search=a',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = res.json() as { error: string };
+    expect(body.error).toBe('invalid_query');
+  });
+
+  it('paginates with cursor across multiple pages', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    for (const code of ['1010', '1020', '1030', '1040', '1050']) {
+      await createAccountViaApi(token, {
+        legalEntityId: le.id,
+        code,
+        name: `Acct ${code}`,
+        accountType: 'asset',
+      });
+    }
+    const page1 = await getJson<{ accounts: { code: string }[]; nextCursor: string | null }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&limit=2`,
+    );
+    expect(page1.body.accounts.map((a) => a.code)).toEqual(['1010', '1020']);
+    const cursor1 = page1.body.nextCursor;
+    if (cursor1 === null) throw new Error('expected non-null cursor');
+
+    const page2 = await getJson<{ accounts: { code: string }[]; nextCursor: string | null }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&limit=2&cursor=${encodeURIComponent(cursor1)}`,
+    );
+    expect(page2.body.accounts.map((a) => a.code)).toEqual(['1030', '1040']);
+
+    const cursor2 = page2.body.nextCursor;
+    if (cursor2 === null) throw new Error('expected non-null cursor');
+    const page3 = await getJson<{ accounts: { code: string }[]; nextCursor: string | null }>(
+      token,
+      `/v1/accounts?legalEntityId=${le.id}&limit=2&cursor=${encodeURIComponent(cursor2)}`,
+    );
+    expect(page3.body.accounts.map((a) => a.code)).toEqual(['1050']);
+    expect(page3.body.nextCursor).toBeNull();
+  });
+
+  it('isolates listings across tenants (RLS)', async () => {
+    const tokenA = await signTestJwt(USER_A);
+    const tokenB = await signTestJwt(USER_B);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(tokenA, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'A-only',
+      accountType: 'asset',
+    });
+
+    const fromA = await getJson<{ accounts: unknown[] }>(tokenA, '/v1/accounts');
+    expect(fromA.body.accounts).toHaveLength(1);
+    const fromB = await getJson<{ accounts: unknown[] }>(tokenB, '/v1/accounts');
+    expect(fromB.body.accounts).toHaveLength(0);
+
+    // Sanity: row truly exists in tenant A's view.
+    const verify = await withExplicitTenant(userDb, TENANT_A, USER_A, async (tx) => {
+      const { accounts } = await import(
+        '../../../packages/financial/src/infrastructure/db/tables/accounts.js'
+      );
+      return tx.select().from(accounts);
+    });
+    expect(verify).toHaveLength(1);
+  });
+});
+
+describe('GET /v1/accounts/:id', () => {
+  it('returns 200 with the hydrated account', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+      currency: 'EUR',
+    });
+
+    const { status, body } = await getJson<{
+      id: string;
+      code: string;
+      name: string;
+      accountType: string;
+      normalBalance: string;
+      currency: string | null;
+      isActive: boolean;
+    }>(token, `/v1/accounts/${acct.id}`);
+    expect(status).toBe(200);
+    expect(body.id).toBe(acct.id);
+    expect(body.code).toBe('1000');
+    expect(body.name).toBe('Cash');
+    expect(body.accountType).toBe('asset');
+    expect(body.normalBalance).toBe('debit');
+    expect(body.currency).toBe('EUR');
+    expect(body.isActive).toBe(true);
+  });
+
+  it('returns 404 for a non-existent UUID', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/accounts/00000000-0000-0000-0000-000000000888',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(404);
+    const body = res.json() as { error: string };
+    expect(body.error).toBe('account_not_found');
+  });
+
+  it('returns 400 for a non-UUID path parameter', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/accounts/not-a-uuid',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('POST /v1/accounts — happy path and derivation', () => {
+  it('creates a top-level account and returns 201', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{
+      id: string;
+      code: string;
+      parentId: string | null;
+      accountType: string;
+      normalBalance: string;
+    }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1',
+      name: 'Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    expect(status).toBe(201);
+    expect(body.code).toBe('1');
+    expect(body.parentId).toBeNull();
+    expect(body.accountType).toBe('asset');
+    expect(body.normalBalance).toBe('debit');
+  });
+
+  it('creates a child account with parentId set', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const parent = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1',
+      name: 'Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    const { status, body } = await postJson<{ parentId: string | null }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+      parentId: parent.id,
+    });
+    expect(status).toBe(201);
+    expect(body.parentId).toBe(parent.id);
+  });
+
+  it.each([
+    ['asset', 'debit'],
+    ['liability', 'credit'],
+    ['equity', 'credit'],
+    ['revenue', 'credit'],
+    ['expense', 'debit'],
+  ])('accountType=%s yields normalBalance=%s', async (accountType, expectedBalance) => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A, `LE for ${accountType}`);
+    const { status, body } = await postJson<{ accountType: string; normalBalance: string }>(
+      token,
+      '/v1/accounts',
+      {
+        legalEntityId: le.id,
+        code: `code-${accountType}`,
+        name: `Test ${accountType}`,
+        accountType,
+      },
+    );
+    expect(status).toBe(201);
+    expect(body.accountType).toBe(accountType);
+    expect(body.normalBalance).toBe(expectedBalance);
+  });
+});
+
+describe('POST /v1/accounts — validation', () => {
+  it('rejects normalBalance in the body (strict schema)', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+      normalBalance: 'credit',
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('invalid_body');
+  });
+
+  it('rejects missing accountType with 400', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+    });
+    expect(status).toBe(400);
+  });
+
+  it('rejects unknown accountType with 400', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'unicorn',
+    });
+    expect(status).toBe(400);
+  });
+});
+
+describe('POST /v1/accounts — error mapping', () => {
+  it('returns 409 for a duplicate code in the same LegalEntity', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash V2',
+      accountType: 'asset',
+    });
+    expect(status).toBe(409);
+    expect(body.error).toBe('AccountCodeAlreadyExists');
+  });
+
+  it('returns 201 for the same code in a different LegalEntity', async () => {
+    const token = await signTestJwt(USER_A);
+    const leA = await seedLegalEntity(TENANT_A, OIB_RAW_A, 'LE A');
+    const leB = await seedLegalEntity(TENANT_A, OIB_RAW_B, 'LE B');
+    await createAccountViaApi(token, {
+      legalEntityId: leA.id,
+      code: '1000',
+      name: 'Cash A',
+      accountType: 'asset',
+    });
+    const { status } = await postJson<{ id: string }>(token, '/v1/accounts', {
+      legalEntityId: leB.id,
+      code: '1000',
+      name: 'Cash B',
+      accountType: 'asset',
+    });
+    expect(status).toBe(201);
+  });
+
+  it('returns 404 for a non-existent legalEntityId', async () => {
+    const token = await signTestJwt(USER_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: '00000000-0000-0000-0000-0000000000ff',
+      code: '1000',
+      name: 'X',
+      accountType: 'asset',
+    });
+    expect(status).toBe(404);
+    expect(body.error).toBe('legal_entity_not_found');
+  });
+
+  it('returns 404 when parent is in a different LegalEntity', async () => {
+    const token = await signTestJwt(USER_A);
+    const leA = await seedLegalEntity(TENANT_A, OIB_RAW_A, 'LE A');
+    const leB = await seedLegalEntity(TENANT_A, OIB_RAW_B, 'LE B');
+    const parentInB = await createAccountViaApi(token, {
+      legalEntityId: leB.id,
+      code: '1',
+      name: 'B Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: leA.id,
+      code: '1000',
+      name: 'Cross-LE child',
+      accountType: 'asset',
+      parentId: parentInB.id,
+    });
+    expect(status).toBe(404);
+    expect(body.error).toBe('ParentAccountInDifferentLegalEntity');
+  });
+
+  it('returns 404 when parentId does not exist', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts', {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Orphan',
+      accountType: 'asset',
+      parentId: '00000000-0000-0000-0000-0000000000ee',
+    });
+    expect(status).toBe(404);
+    expect(body.error).toBe('ParentAccountNotFound');
+  });
+});
