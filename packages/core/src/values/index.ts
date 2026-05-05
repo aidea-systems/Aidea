@@ -29,4 +29,7 @@ export type { PartyId } from './party-id.js';
 export { parsePartyTaxIdId, unsafePartyTaxIdId } from './party-tax-id-id.js';
 export type { PartyTaxIdId } from './party-tax-id-id.js';
 
+export { parseAccountId, unsafeAccountId } from './account-id.js';
+export type { AccountId } from './account-id.js';
+
 export type { InvalidIdError } from './uuid-id.js';
