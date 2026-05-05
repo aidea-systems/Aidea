@@ -50,6 +50,13 @@
       "when": 1777716100000,
       "tag": "0006_party_search_index",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1778198400000,
+      "tag": "0007_accounts",
+      "breakpoints": true
     }
   ]
 }
