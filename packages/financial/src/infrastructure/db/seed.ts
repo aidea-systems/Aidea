@@ -1,10 +1,16 @@
-import { SYSTEM_ACTOR_ID, isOk, parseOib, runWithTenantContext } from '@bi/core';
-import { and, eq } from 'drizzle-orm';
+import {
+  type LegalEntityId,
+  SYSTEM_ACTOR_ID,
+  isErr,
+  isOk,
+  parseOib,
+  runWithTenantContext,
+} from '@bi/core';
+import { eq } from 'drizzle-orm';
 import { createLegalEntity } from '../../services/create-legal-entity.js';
-import { getServiceModeDb } from './client.js';
+import { createParty } from '../../services/create-party.js';
+import { type Database, getServiceModeDb } from './client.js';
 import { legalEntities } from './tables/legal-entities.js';
-import { parties } from './tables/parties.js';
-import { partyTaxIds } from './tables/party-tax-ids.js';
 import { tenants } from './tables/tenants.js';
 
 /**
@@ -14,9 +20,12 @@ import { tenants } from './tables/tenants.js';
  * dev commands (the API's BI_DEV_AUTH_BYPASS path, integration scripts)
  * can reference the seeded data without further configuration.
  *
- * Goes through `createLegalEntity` (the same path production HTTP requests
- * take) rather than raw INSERTs so the seed exercises the same atomicity
- * guarantee as runtime traffic.
+ * Goes through `createLegalEntity` and `createParty` (the same paths
+ * production HTTP requests take) rather than raw INSERTs so the seed
+ * exercises the same atomicity, validation, and tenant-context guarantees
+ * as runtime traffic. Per-record idempotency: each Party is checked by
+ * its OIB; `createParty` returning `PartyTaxIdAlreadyExists` is treated
+ * as a successful no-op outcome by the seed.
  */
 
 async function main() {
@@ -40,16 +49,15 @@ async function main() {
   await db.insert(tenants).values({ id: tenantId, name: 'Dev Tenant' }).onConflictDoNothing();
 
   // Idempotency: re-use the existing LegalEntity if there is one. The sample
-  // counterparty Parties below idempotency-check by (legal_entity_id,
-  // legal_name) so re-running the seed is safe even when only those rows
-  // are missing.
+  // counterparty Parties below idempotency-check by their OIB so re-running
+  // the seed is safe even when only those rows are missing.
   const existing = await db
     .select({ id: legalEntities.id })
     .from(legalEntities)
     .where(eq(legalEntities.tenantId, tenantId))
     .limit(1);
 
-  let legalEntityId: string;
+  let legalEntityId: LegalEntityId;
   if (existing[0]) {
     legalEntityId = existing[0].id;
     console.info(
@@ -71,12 +79,6 @@ async function main() {
     );
   }
 
-  // Sample counterparty Parties so subsequent sessions have realistic test
-  // data. These go through service-mode raw inserts because no `createParty`
-  // service exists yet (lands in Session 1.2c). When that service lands,
-  // migrate this code to use it so the seed exercises the same atomicity
-  // guarantees as runtime traffic — see the LegalEntity precedent above.
-  // TODO(1.2c): replace direct inserts with `createParty` calls.
   await seedSampleParty(db, {
     tenantId,
     legalEntityId,
@@ -96,10 +98,10 @@ async function main() {
 }
 
 async function seedSampleParty(
-  db: ReturnType<typeof getServiceModeDb>,
+  db: Database,
   opts: {
     tenantId: string;
-    legalEntityId: string;
+    legalEntityId: LegalEntityId;
     legalName: string;
     displayName: string;
     isCustomer?: boolean;
@@ -111,58 +113,34 @@ async function seedSampleParty(
   if (!isOk(oibResult)) {
     throw new Error(`Seed: invalid OIB fixture ${opts.oibRaw}`);
   }
-  // Idempotency: skip if this Party already exists in this LegalEntity.
-  const existing = await db
-    .select({ id: parties.id })
-    .from(parties)
-    .where(
-      and(
-        eq(parties.tenantId, opts.tenantId),
-        // legalEntityId is a string for seed convenience; the schema's
-        // branded column type narrows at the DB layer.
-        eq(parties.legalEntityId, opts.legalEntityId as never),
-        eq(parties.legalName, opts.legalName),
-      ),
-    )
-    .limit(1);
-  if (existing[0]) {
-    console.info(
-      `Seed: party "${opts.legalName}" already exists (id=${existing[0].id}); skipping.`,
-    );
+  const result = await runWithTenantContext(
+    { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+    () =>
+      createParty(db, {
+        legalEntityId: opts.legalEntityId,
+        type: 'company',
+        legalName: opts.legalName,
+        displayName: opts.displayName,
+        taxIds: [{ kind: 'oib', value: oibResult.value, country: 'HR' }],
+        relationships: {
+          is_customer: opts.isCustomer ?? false,
+          is_supplier: opts.isSupplier ?? false,
+        },
+      }),
+  );
+  if (isOk(result)) {
+    console.info(`Seed: created party "${opts.legalName}" (id=${result.value.id}).`);
     return;
   }
-  const inserted = await db
-    .insert(parties)
-    .values({
-      tenantId: opts.tenantId,
-      legalEntityId: opts.legalEntityId as never,
-      type: 'company',
-      legalName: opts.legalName,
-      displayName: opts.displayName,
-      relationships: {
-        is_customer: opts.isCustomer ?? false,
-        is_supplier: opts.isSupplier ?? false,
-        is_employee: false,
-        is_tax_authority: false,
-        is_bank: false,
-        is_self: false,
-      },
-    })
-    .returning({ id: parties.id });
-  const partyRow = inserted[0];
-  if (!partyRow) {
-    throw new Error('Seed: party insert returning() yielded no row');
+  // Per-record idempotency: a duplicate OIB is a successful no-op outcome
+  // for the seed. Other errors propagate.
+  if (isErr(result) && result.error.kind === 'PartyTaxIdAlreadyExists') {
+    console.info(`Seed: party "${opts.legalName}" already present (OIB ${opts.oibRaw}); skipping.`);
+    return;
   }
-  await db.insert(partyTaxIds).values({
-    tenantId: opts.tenantId,
-    legalEntityId: opts.legalEntityId as never,
-    partyId: partyRow.id,
-    partyType: 'company',
-    kind: 'oib',
-    value: oibResult.value,
-    country: 'HR',
-  });
-  console.info(`Seed: created party "${opts.legalName}" (id=${partyRow.id}).`);
+  throw new Error(
+    `Seed: createParty for "${opts.legalName}" failed: ${JSON.stringify(result.error)}`,
+  );
 }
 
 main()
