@@ -408,7 +408,7 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 - `Oib` — branded Croatian tax ID `string & { readonly __brand: 'Oib' }`. `parseOib` is lenient with documented normalization (trim → strip internal whitespace → strip hyphens → strip leading `HR`/`hr` → MOD 11,10 checksum). Errors: `OibInvalidLength` (carries post-normalization length), `OibNonDigit`, `OibInvalidChecksum`. Each error variant carries the original raw input, not the normalized form.
 
 **Auth and tenant infrastructure:**
-- **`app_user` and `app_service` Postgres roles:** created out-of-band by `scripts/bootstrap-roles.sql` (one-time per environment). `app_user` honors RLS; `app_service` has BYPASSRLS. See ADR 0010.
+- **`app_user` and `app_service` Postgres roles:** created out-of-band by `scripts/bootstrap-roles.sql`. Run after every `pnpm supabase db reset` (which wipes them) and on first install. The companion `scripts/bootstrap-extensions.sql` (installs `pg_trgm`) follows the same lifecycle. Both are idempotent. Backlog covers folding them into the reset chain so this is automatic. `app_user` honors RLS; `app_service` has BYPASSRLS. See ADR 0010.
 - **`app.tenants` table:** implemented. Control-plane (no `tenant_id`); RLS enabled with no policy (deny-by-default — only `app_service` reads).
 - **`app.user_tenant_access` table:** implemented. Control-plane; RLS enabled with the forward-looking policy `user_id = current_setting('app.current_user_id', true)::uuid`. Carries `is_active` per ADR 0009.
 - **Tenant-context runtime in `@bi/core/runtime`:** implemented. Exports:

@@ -13,10 +13,17 @@ export const MAX_LIST_LIMIT = 200;
 type AccountRow = typeof accounts.$inferSelect;
 
 /**
- * Single insert payload for `insertAccount`. The application derives
- * `normalBalance` from `accountType` via `normalBalanceFor` before calling;
- * the DB CHECK `accounts_type_balance_coupling_check` enforces the same
- * coupling at the schema layer.
+ * Single insert payload for `insertAccount`.
+ *
+ * Callers (notably `createAccount`) derive `normalBalance` from
+ * `accountType` via `normalBalanceFor`. The repository accepts both
+ * fields as explicit input — rather than deriving inside `insertAccount`
+ * — so repository-level tests can exercise the DB-layer cross-field
+ * CHECK (`accounts_type_balance_coupling_check`) directly with
+ * deliberately mismatched pairs. The asymmetry is intentional: the
+ * service layer is the enforcement point for the coupling, and the
+ * DB CHECK is the schema-layer backstop; the repository is the
+ * lowest-level write path and stays mechanical.
  */
 export type AccountInsertData = {
   tenantId: string;

@@ -195,6 +195,30 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Bootstrap scripts in `pnpm db:reset`
+
+**Why it's here.** Surfaced during Session 1.3a runtime verification. After `pnpm supabase db reset`, the bootstrapped roles (`app_user`, `app_service`) and extensions (`pg_trgm`) are wiped along with everything else; `pnpm db:migrate` then fails with `role "app_service" does not exist` until `scripts/bootstrap-roles.sql` and `scripts/bootstrap-extensions.sql` are re-run manually. The CLAUDE.md description "out-of-band one-time per environment" is misleading — they're one-time per **fresh install**, not per environment.
+
+**What it'd take.** Investigate folding both scripts into the `pnpm supabase:reset` (or `pnpm db:reset`) chain so they re-run automatically. Both are idempotent (`CREATE ROLE IF NOT EXISTS`-shaped via DO blocks; `CREATE EXTENSION IF NOT EXISTS`), so chaining is safe. The Supabase CLI also supports `supabase/seed.sql` and per-migration init files; one of those mechanisms might be the right home for them. Decision: keep them as separate `psql -f` chained commands in a `scripts/db-reset.sh` invoked by `pnpm db:reset`, OR fold them into the migration chain itself (idx 0000), OR move them into Supabase's own seeding hook.
+
+**Cost of not fixing.** Friction every time the dev DB is reset (which is many times per session during integration-test debugging). New contributors will hit this immediately on first reset and won't know to re-run the bootstrap scripts.
+
+**Trigger.** Next time the migration entrypoint or db:reset is touched for any reason. Easy fold-in.
+
+---
+
+### Automated DB-level invariant tests for schema constraints
+
+**Why it's here.** Surfaced during Session 1.3a verification. Manual `psql` confirmed three DB-layer invariants for `app.accounts`: the cross-field CHECK rejects `(asset, credit)` and `(liability, debit)`, and the composite FK rejects cross-LE parent insertion (`accounts_parent_fk`). These checks are the schema-layer backstop for the application-layer enforcement; they need exercising independently of the service path because the service derives `normalBalance` (so it can't produce a mismatch on its own) and pre-checks parent LE membership (so the FK's rejection branch is never reached via service code).
+
+**What it'd take.** A new test file (likely `packages/financial/test/schema-invariants.integration.test.ts`) that uses the service-mode DB to issue raw SQL inserts violating each invariant and asserts the constraint name in the error. Seeds: cross-field CHECK both directions, cross-LE parent FK, the future analogous patterns (e.g., `currency` CHECK once non-null currencies start being used; the eventual TransactionLeg balanced-debits-credits invariant once Transactions land).
+
+**Cost of not fixing.** Today, the cross-field CHECK and composite FK are only verified by the manual psql session at the time of session verification; subsequent migrations could accidentally drop or weaken them and CI wouldn't notice (the service path can't produce the violation, and we don't have a test that goes around the service). Bounded risk while the schema is small; grows with each new entity that adds DB-layer invariants.
+
+**Trigger.** Likely fold into Session 1.3b alongside the tree-aware operations (which will introduce additional DB-layer invariants worth testing).
+
+---
+
 ## Recently closed
 
-(empty — items move from "Open" to here when picked up, with a one-line note about which commit/session resolved them, then get deleted from this file once it gets long enough to bother.)
+- `removePartyTaxId: permission denied for table party_tax_ids` — fixed by migration 0008 in Session 1.3a's verification follow-up. Migration 0005 had granted `select, insert, update` but not `delete` to `app_user` / `app_service`; the latent bug went undetected because Session 1.2c's runtime gate was never cleared. ADR 0009's "no hard deletes" rule has a documented carve-out for operational sub-rows like `party_tax_ids` (per `removePartyTaxId` JSDoc), so the grant is consistent with the rule's intent.

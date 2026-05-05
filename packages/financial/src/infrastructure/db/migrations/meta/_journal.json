@@ -57,6 +57,13 @@
       "when": 1778198400000,
       "tag": "0007_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1778285000000,
+      "tag": "0008_grant_delete_party_tax_ids",
+      "breakpoints": true
     }
   ]
 }

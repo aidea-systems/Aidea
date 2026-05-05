@@ -1,0 +1,25 @@
+-- Grant DELETE on app.party_tax_ids to app_user and app_service.
+--
+-- Discovered during Session 1.3a's runtime verification: the
+-- removePartyTaxId service (added in Session 1.2c, commit 345431a)
+-- performs a real DELETE through user-mode tx, but migration 0005 only
+-- granted `select, insert, update`. Two tests in
+-- packages/financial/test/party-tax-ids.integration.test.ts ("removes
+-- an existing tax_id" and "allows removal even when the parent Party
+-- is inactive") failed with `permission denied for table
+-- party_tax_ids`. The bug went undetected because Session 1.2c's
+-- runtime gate was never cleared.
+--
+-- DELETE on party_tax_ids is the one carve-out from ADR 0009's
+-- "no hard deletes" rule, justified at the service-layer JSDoc on
+-- removePartyTaxId: tax_ids are operational sub-rows attached to a
+-- Party, not entities in their own right. Removing one corrects a past
+-- mistake (e.g., a duplicate-typed OIB); the parent Party's deactivation
+-- contract is unaffected. The no-deletes rule applies to entities
+-- (Parties, LegalEntities, Accounts), not to their operational
+-- sub-rows.
+--
+-- This migration is forward-only and additive — it loosens permissions
+-- without changing any existing rows or constraints.
+
+grant delete on app.party_tax_ids to app_user, app_service;
