@@ -4,7 +4,7 @@ import type { Address } from '../../domain/address.js';
 import type { BankAccountInfo } from '../../domain/bank-account-info.js';
 import type { Contact } from '../../domain/contact.js';
 import type { PartyTaxId } from '../../domain/party-tax-id.js';
-import type { Party } from '../../domain/party.js';
+import type { LifecycleHistoryEntry, Party } from '../../domain/party.js';
 import { type PartyRelationships, type PartyType, parties } from '../db/tables/parties.js';
 import {
   type PartyTaxIdKind,
@@ -303,6 +303,27 @@ export async function reactivatePartyRow(
       updatedAt: sql`now()`,
     })
     .where(eq(parties.id, id));
+}
+
+/**
+ * Pure helper that returns a new `metadata` object with the given
+ * lifecycle entry appended to `metadata.lifecycle_history`. The existing
+ * array (if any) is preserved by reference and a fresh array with the
+ * appended entry is materialized; absent or non-array values get
+ * initialized as a single-entry array.
+ *
+ * Read-modify-write in JS keeps the lifecycle services free of
+ * jsonb-concat SQL fragments and consistent with ADR 0013's
+ * replace-not-merge rule for jsonb writes. The pattern is a stopgap
+ * until the dedicated audit-log entity lands (backlog).
+ */
+export function buildMetadataWithLifecycleEntry(
+  metadata: Record<string, unknown>,
+  entry: LifecycleHistoryEntry,
+): Record<string, unknown> {
+  const existing = metadata.lifecycle_history;
+  const history = Array.isArray(existing) ? existing : [];
+  return { ...metadata, lifecycle_history: [...history, entry] };
 }
 
 export async function findPartyById(tx: TenantTx, id: PartyId): Promise<Party | null> {

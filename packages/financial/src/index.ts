@@ -75,6 +75,7 @@ export {
   replacePartyMetadata,
   deactivatePartyRow,
   reactivatePartyRow,
+  buildMetadataWithLifecycleEntry,
   isPartyTaxIdOibUniqueViolation,
   listParties,
 } from './infrastructure/repositories/party-repository.js';
@@ -91,3 +92,11 @@ export {
   createParty,
 } from './services/create-party.js';
 export { type UpdatePartyError, updateParty } from './services/update-party.js';
+export {
+  type DeactivatePartyError,
+  deactivateParty,
+} from './services/deactivate-party.js';
+export {
+  type ReactivatePartyError,
+  reactivateParty,
+} from './services/reactivate-party.js';
