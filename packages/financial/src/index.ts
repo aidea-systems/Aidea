@@ -36,6 +36,11 @@ export {
   type PartyTaxIdKind,
   type PartyTaxIdPartyType,
 } from './infrastructure/db/tables/party-tax-ids.js';
+export {
+  accounts,
+  type AccountType,
+  type NormalBalance,
+} from './infrastructure/db/tables/accounts.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -44,6 +49,8 @@ export type { Address, AddressKind } from './domain/address.js';
 export type { Contact } from './domain/contact.js';
 export type { BankAccountInfo } from './domain/bank-account-info.js';
 export type { PartyTaxId } from './domain/party-tax-id.js';
+export type { Account } from './domain/account.js';
+export { parseAccountType, parseNormalBalance, normalBalanceFor } from './domain/account.js';
 
 // Repositories.
 export {
