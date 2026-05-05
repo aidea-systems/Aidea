@@ -44,13 +44,15 @@ export {
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
-export type { Party, UpdatablePartyFields, LifecycleHistoryEntry } from './domain/party.js';
+export type { Party, UpdatablePartyFields } from './domain/party.js';
 export type { Address, AddressKind } from './domain/address.js';
 export type { Contact } from './domain/contact.js';
 export type { BankAccountInfo } from './domain/bank-account-info.js';
 export type { PartyTaxId } from './domain/party-tax-id.js';
-export type { Account } from './domain/account.js';
+export type { Account, UpdatableAccountFields } from './domain/account.js';
 export { parseAccountType, parseNormalBalance, normalBalanceFor } from './domain/account.js';
+export type { LifecycleHistoryEntry } from './domain/lifecycle-history.js';
+export { buildMetadataWithLifecycleEntry } from './domain/lifecycle-history.js';
 
 // Repositories.
 export {
@@ -82,7 +84,6 @@ export {
   replacePartyMetadata,
   deactivatePartyRow,
   reactivatePartyRow,
-  buildMetadataWithLifecycleEntry,
   isPartyTaxIdOibUniqueViolation,
   listParties,
 } from './infrastructure/repositories/party-repository.js';
@@ -92,6 +93,7 @@ export {
   type AccountListFilters,
   type AccountCursor,
   type AccountPage,
+  type UpdatableAccountRowFields,
   insertAccount,
   findAccountById,
   findAccountByCode,
@@ -101,6 +103,10 @@ export {
   getAccountAncestors,
   getAccountRootPath,
   getAccountSubtree,
+  updateAccountFields,
+  replaceAccountMetadata,
+  deactivateAccountRow,
+  reactivateAccountRow,
 } from './infrastructure/repositories/account-repository.js';
 
 // Services.
@@ -114,6 +120,15 @@ export {
   type CreateAccountError,
   createAccount,
 } from './services/create-account.js';
+export { type UpdateAccountError, updateAccount } from './services/update-account.js';
+export {
+  type DeactivateAccountError,
+  deactivateAccount,
+} from './services/deactivate-account.js';
+export {
+  type ReactivateAccountError,
+  reactivateAccount,
+} from './services/reactivate-account.js';
 export {
   type CreatePartyInput,
   type CreatePartyError,

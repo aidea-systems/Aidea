@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { appSchema } from '../app-schema.js';
 import { accountIdColumn, legalEntityIdColumn } from '../branded-ids.js';
 import { tenants } from './tenants.js';
@@ -52,6 +52,7 @@ export const accounts = appSchema.table('accounts', {
   isPostable: boolean('is_postable').notNull().default(true),
   currency: text('currency'),
   description: text('description'),
+  metadata: jsonb('metadata').notNull().default(sql`'{}'::jsonb`),
   isActive: boolean('is_active').notNull().default(true),
   deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -64,6 +64,13 @@
       "when": 1778285000000,
       "tag": "0008_grant_delete_party_tax_ids",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1778803200000,
+      "tag": "0009_accounts_metadata",
+      "breakpoints": true
     }
   ]
 }

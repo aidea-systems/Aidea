@@ -32,10 +32,47 @@ export type Account = {
   readonly isPostable: boolean;
   readonly currency: Currency | null;
   readonly description: string | null;
+  readonly metadata: Record<string, unknown>;
   readonly isActive: boolean;
   readonly deactivatedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+};
+
+/**
+ * The exact set of fields `updateAccount` may mutate, per ADR 0013.
+ * Notably narrow — every absence is intentional:
+ *
+ * - `id`, `tenantId`, `legalEntityId`, `createdAt`, `updatedAt`, `isActive`,
+ *   `deactivatedAt` are structural / lifecycle / audit fields and never
+ *   user-mutable via this operation. Lifecycle is owned by
+ *   `deactivateAccount` / `reactivateAccount`.
+ * - `code` is the natural key on `(legal_entity_id, code)` and would
+ *   break references in postings if changed mid-life. A future
+ *   `renameAccount` operation handles code changes with their own audit
+ *   semantics. See backlog.
+ * - `parentId` is the tree structure; reparenting an account has
+ *   cascading implications for descendants and warrants a dedicated
+ *   `reparentAccount` operation. See backlog.
+ * - `accountType` and `normalBalance` are coupled at the schema layer
+ *   (`accounts_type_balance_coupling_check`); changing either would
+ *   invalidate historical postings and the cross-field invariant. A
+ *   future operation handles the rare reclassification case with
+ *   posting-aware logic. See backlog.
+ * - `isPostable` changing mid-life would conflict with historical
+ *   posting validity; the rules need careful design once postings
+ *   exist. See backlog.
+ * - `currency` (multi vs pinned) changing would break the eventual
+ *   TransactionLeg currency-pinning constraints. See backlog
+ *   (`changeAccountCurrency`).
+ *
+ * jsonb fields (`metadata`) replace wholesale on update, not merged —
+ * see ADR 0013.
+ */
+export type UpdatableAccountFields = {
+  name: string;
+  description: string | null;
+  metadata: Record<string, unknown>;
 };
 
 const ACCOUNT_TYPES: readonly AccountType[] = [

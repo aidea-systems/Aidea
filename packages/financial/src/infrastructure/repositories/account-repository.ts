@@ -78,6 +78,92 @@ export async function insertAccount(tx: TenantTx, data: AccountInsertData): Prom
 }
 
 /**
+ * Apply a partial update over the mutable subset of Account fields per
+ * ADR 0013. Only keys present in `fields` are written; absent keys are
+ * left untouched. jsonb fields replace wholesale (no merge).
+ *
+ * Empty `fields` is a true no-op: no UPDATE is issued and `updated_at`
+ * is preserved. Mirrors `updatePartyFields`.
+ */
+export type UpdatableAccountRowFields = {
+  name?: string;
+  description?: string | null;
+  metadata?: Record<string, unknown>;
+};
+
+export async function updateAccountFields(
+  tx: TenantTx,
+  id: AccountId,
+  fields: UpdatableAccountRowFields,
+): Promise<void> {
+  const set: Record<string, unknown> = {};
+  if (fields.name !== undefined) set.name = fields.name;
+  if (fields.description !== undefined) set.description = fields.description;
+  if (fields.metadata !== undefined) set.metadata = fields.metadata;
+
+  if (Object.keys(set).length === 0) return;
+  set.updatedAt = sql`now()`;
+
+  await tx.update(accounts).set(set).where(eq(accounts.id, id));
+}
+
+/**
+ * Replace `accounts.metadata` wholesale. Used by the lifecycle services
+ * which read-modify-write `metadata.lifecycle_history` for the
+ * already-in-target-state idempotent case (where `is_active` /
+ * `deactivated_at` shouldn't move).
+ */
+export async function replaceAccountMetadata(
+  tx: TenantTx,
+  id: AccountId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx.update(accounts).set({ metadata, updatedAt: sql`now()` }).where(eq(accounts.id, id));
+}
+
+/**
+ * Set `is_active = false`, `deactivated_at = now()`, and replace metadata
+ * with the provided object (caller has already appended the new
+ * lifecycle_history entry). Single UPDATE so the three columns advance
+ * together. Mirrors `deactivatePartyRow`.
+ */
+export async function deactivateAccountRow(
+  tx: TenantTx,
+  id: AccountId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(accounts)
+    .set({
+      isActive: false,
+      deactivatedAt: sql`now()`,
+      metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(accounts.id, id));
+}
+
+/**
+ * Symmetric counterpart. Sets `is_active = true`, clears `deactivated_at`,
+ * replaces metadata with the caller-supplied value.
+ */
+export async function reactivateAccountRow(
+  tx: TenantTx,
+  id: AccountId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(accounts)
+    .set({
+      isActive: true,
+      deactivatedAt: null,
+      metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(accounts.id, id));
+}
+
+/**
  * The constraint `accounts_legal_entity_code_unique` enforces "code unique
  * within a LegalEntity". Callers run unique-violation errors through this
  * helper to translate into a typed domain error.
@@ -257,11 +343,19 @@ function rowToAccount(row: AccountRow): Account {
     currency:
       row.currency === null ? null : parseCurrencyFromDb(row.currency, 'accounts.currency', row.id),
     description: row.description,
+    metadata: parseAccountMetadata(row.metadata),
     isActive: row.isActive,
     deactivatedAt: row.deactivatedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function parseAccountMetadata(raw: unknown): Record<string, unknown> {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`accounts.metadata: not a plain object, got ${JSON.stringify(raw)}`);
+  }
+  return raw as Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------
@@ -360,6 +454,7 @@ function rawRowToAccount(raw: Record<string, unknown>): Account {
     currency:
       currencyRaw === null ? null : parseCurrencyFromDb(currencyRaw, 'accounts.currency', id),
     description: optionalString('description'),
+    metadata: parseAccountMetadata(raw.metadata),
     isActive: requireBoolean('is_active'),
     deactivatedAt: optionalDate('deactivated_at'),
     createdAt: requireDate('created_at'),

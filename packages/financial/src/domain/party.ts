@@ -71,14 +71,8 @@ export type UpdatablePartyFields = {
   metadata: Record<string, unknown>;
 };
 
-/**
- * One entry in `Party.metadata.lifecycle_history`. The array is appended
- * to by `deactivateParty` / `reactivateParty`; `occurredAt` is the ISO
- * timestamp of the operation. Stopgap until the dedicated audit-log
- * entity lands — see backlog.
- */
-export type LifecycleHistoryEntry = {
-  readonly event: 'deactivate' | 'reactivate';
-  readonly reason: string | null;
-  readonly occurredAt: string;
-};
+// LifecycleHistoryEntry was extracted to ./lifecycle-history.ts in
+// Session 1.3b once Account became the second consumer. Re-exported here
+// to preserve the existing import path for callers that imported it
+// from `@bi/financial/domain/party.js`.
+export type { LifecycleHistoryEntry } from './lifecycle-history.js';
