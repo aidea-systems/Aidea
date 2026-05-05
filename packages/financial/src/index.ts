@@ -100,3 +100,12 @@ export {
   type ReactivatePartyError,
   reactivateParty,
 } from './services/reactivate-party.js';
+export {
+  type AddPartyTaxIdInput,
+  type AddPartyTaxIdError,
+  addPartyTaxId,
+} from './services/add-party-tax-id.js';
+export {
+  type RemovePartyTaxIdError,
+  removePartyTaxId,
+} from './services/remove-party-tax-id.js';
