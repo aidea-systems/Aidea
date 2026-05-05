@@ -135,6 +135,30 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Future: `renameParty` operation for legal_name updates
+
+**Why it's here.** Surfaced in Session 1.2c. `updateParty` intentionally omits `legalName` from `UpdatablePartyFields`. For self-Parties, `legal_name` mirrors the parent LegalEntity name and isn't user-editable; for non-self Parties, a `legal_name` change reflects a real re-registration, which is a more deliberate operation than editing a display name.
+
+**What it'd take.** A dedicated `renameParty(id, newLegalName, reason?)` service with appropriate audit semantics — likely a `metadata.lifecycle_history`-style entry capturing the old and new names. HTTP wiring as a dedicated POST endpoint, not folded into PATCH.
+
+**Cost of not fixing.** Today, the only path to change `legal_name` is direct DB write through service-mode (e.g., a future migration helper). For real consumers in customer-facing flows this gap will manifest as a user request that has no natural mapping to the API.
+
+**Trigger.** When the first real consumer needs to change a Party's legal name. Likely paired with the same need on LegalEntity (`renameLegalEntity`) — bundle the design.
+
+---
+
+### Future: role-based authorization for lifecycle operations on entities
+
+**Why it's here.** Surfaced in Session 1.2c. `deactivateParty` and `reactivateParty` are open to any authenticated user with active access to the tenant. In real deployments this is too permissive — deactivating a Party is a state change with downstream consequences (invoices addressed to it, payment matching, GL posting), and the same will apply to LegalEntity, Account, BankAccount, etc., when those land.
+
+**What it'd take.** Introduce a roles-based authorization layer on top of the existing TenantContext.roles field (the data is already on the context; nothing reads it for authorization yet). Decision: per-route role gating in route handlers vs. service-layer guards vs. a declarative middleware. Likely service-layer because the same constraints apply to programmatic callers (adapters, jobs).
+
+**Cost of not fixing.** Bounded while the platform has zero real customers. Becomes a real risk as soon as multiple users share a tenant — anyone can deactivate any party today.
+
+**Trigger.** When the first real customer is onboarded with multiple users in a single tenant, or when a feature requires distinguishing between admin-only and member-only operations on any entity.
+
+---
+
 ### Verify trigram index is naturally chosen at scale
 
 **Why it's here.** Surfaced in Session 1.2b's verification. Migration 0006's `parties_name_search_trgm` index is structurally correct — `EXPLAIN ANALYZE` with `enable_seqscan=off` shows the planner using `Bitmap Index Scan on parties_name_search_trgm` for the OR'd ILIKE pattern from `listParties`. But at the local DB's current size (3 rows), the planner naturally prefers SeqScan, which is correct behavior at small scale. The forced-off plan confirms the index works; we haven't observed the planner choose it on its own under realistic data volume.

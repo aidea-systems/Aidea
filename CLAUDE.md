@@ -211,6 +211,10 @@ Always, in order:
 
 - Foreign keys to Supabase-managed tables (like `auth.users`) are allowed for references but must survive the case where the FK target schema evolves. Prefer nullable FKs or application-level reference checks over strict FK constraints into Supabase schemas.
 
+- **Deferrable FKs are reserved for bootstrap atomicity.** `DEFERRABLE INITIALLY DEFERRED` is used only for genuine chicken-and-egg cases like `legal_entities.base_party_id ↔ parties.legal_entity_id`. Hierarchical parent-child FKs (e.g., `party_tax_ids.party_id → parties.id`) stay as normal immediate-mode FKs and rely on insert/delete ordering. The asymmetry is intentional: deferrable-everywhere would obscure which relationships are actually bootstrap-coupled. When a child table has a not-deferrable FK, cleanup helpers must delete children before parents (see `packages/financial/test/helpers/test-tenants.ts` for the canonical ordering: `party_tax_ids` → `parties` → `legal_entities`, with `parties ↔ legal_entities` cleaned inside one transaction so the deferred FKs validate at COMMIT).
+
+- **Seed idempotency: per-record by natural key, not per-session.** A seed that bails entirely if "anything exists" is brittle — partial-state recovery requires per-record checks. When a creation service has a per-entity duplicate-detection error (`PartyTaxIdAlreadyExists`, `LegalEntityOibAlreadyExists`), the seed treats it as a successful no-op outcome for that record and continues. The seed goes through the same services production HTTP traffic uses (`createLegalEntity`, `createParty`, etc.) under `runWithTenantContext({ ..., userId: SYSTEM_ACTOR_ID, ... })` so it exercises the same atomicity, validation, and tenant-context guarantees as runtime traffic.
+
 ---
 
 ## Supabase specifics
@@ -242,6 +246,10 @@ Always, in order:
 - **Body validation is two-stage with Zod + domain parsers.** Zod (a dependency of `@bi/api`) validates request body shape — presence, types, basic string/object constraints. After Zod's `safeParse` succeeds, the domain parsers (`parseOib`, `parseCurrency`, future `parseIban`) lift validated strings into branded values. Don't fold those parsers into Zod via `.refine()` — doing so loses the structured `Result` errors they produce. Map each stage's failure to a distinct 400 shape so clients can tell "malformed body" from "invalid OIB"; see `apps/api/src/http/validation/legal-entities.ts` for the canonical example.
 
 - **Read endpoints follow ADR 0014 conventions.** Cursor-based pagination with composite `(primary_sort_value, id)` tiebreaker (opaque base64url-encoded JSON cursors; default limit 50, max 200; forward-only in v1); ILIKE + `pg_trgm` search with min query length 2 (absent param applies no filter; present-but-too-short rejects with 400); AND'd tri-state boolean filters (`?flag=true|false|<absent>`); listings exclude inactive rows by default (`?includeInactive=true` opts in) and system-construct rows by default (`?includeSelf=true` for parties; entity-equivalent flags elsewhere). Repository read operations return `Promise<T | null>` for find-or-not-found and `Promise<T>` for total operations; infrastructure errors throw rather than being wrapped in `Result`. jsonb fields are parsed structurally on the read path; parse failures are programmer errors and throw.
+
+- **Branded-string IDs use `z.string()` at the Zod stage; format validation happens in the corresponding `parse*` function.** Zod's `.uuid()` is RFC-strict and rejects sentinel-shaped UUIDs the codebase legitimately uses for system actors and test fixtures. The two-stage pattern preserves the structured `InvalidIdError` from the domain parser and keeps the same convention across path params, query params, and request body fields.
+
+- **Write endpoints follow ADR 0013 conventions.** PATCH for partial updates over `Updatable<Entity>Fields` (compile-time enforcement of immutable fields); empty PATCH body is a no-op return-current-state for idempotency. POST `/<entity>/:id/deactivate` and `/reactivate` for lifecycle transitions, idempotent with optional `reason` appended to `metadata.lifecycle_history`. Domain errors map to: 400 validation, 404 not-found / cross-tenant RLS, 409 self-Party rejection / inactive-Party rejection / duplicate uniqueness. Sub-row write operations get dedicated services when they have unique semantics (validation, uniqueness, audit consequences) — e.g., `addPartyTaxId` / `removePartyTaxId` rather than folding tax_ids into `updateParty`.
 
 
 ---
@@ -421,9 +429,15 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 
 **Domain entities:**
 - **`LegalEntity` (with self-Party):** implemented. Migration 0004 ships both `app.legal_entities` and `app.parties` with bidirectional `DEFERRABLE INITIALLY DEFERRED` FKs. Domain types in `@bi/financial/domain/{legal-entity,party}.ts`. Branded IDs (`LegalEntityId`, `PartyId`) in `@bi/core/values`; Drizzle column type bridges in `@bi/financial/infrastructure/db/branded-ids.ts`. Repositories: `insertLegalEntityWithGeneratedBasePartyId`, `findLegalEntityById`, `findLegalEntityByOib`, `listActiveLegalEntities`, `insertParty`, `findPartyById`. Service: `createLegalEntity` is the sole sanctioned entry point — performs the LE + self-Party bootstrap atomically and translates unique-constraint violations to `Result` errors. Session 1.1 is create-only; update/deactivate land when there's a real consumer. Integration tests cover RLS isolation, per-tenant OIB uniqueness, and bootstrap atomicity.
-- **Party (full CRUD):** not yet implemented. Session 1.2 covers full Party domain (tax_ids, addresses, bank_accounts, contacts, metadata) plus the normalized child table for non-self Party OIB uniqueness (see backlog).
+- **Party (full CRUD):** implemented in sessions 1.2a (foundation), 1.2b (read side), 1.2c (write side).
+  - Domain types in `@bi/financial/domain/{party,party-tax-id,address,contact,bank-account-info}.ts`. `UpdatablePartyFields` and `LifecycleHistoryEntry` exposed as part of the public domain surface per ADR 0013.
+  - Repository methods: `insertParty` (bootstrap, caller-supplied id), `insertNonSelfParty` (runtime, DB-generated id), `insertPartyTaxId`, `findPartyById`, `findPartyByOib`, `findPartyTaxIdById`, `listParties`, `updatePartyFields`, `replacePartyMetadata`, `deactivatePartyRow`, `reactivatePartyRow`, `deletePartyTaxId`, `buildMetadataWithLifecycleEntry`, `isPartyTaxIdOibUniqueViolation`.
+  - Services (sole sanctioned entry points): `createParty`, `updateParty`, `deactivateParty`, `reactivateParty`, `addPartyTaxId`, `removePartyTaxId`. All Result-returning; tagged plain-object errors per ADR 0011.
+  - HTTP endpoints: `GET /v1/parties`, `GET /v1/parties/:id`, `POST /v1/parties`, `PATCH /v1/parties/:id`, `POST /v1/parties/:id/{deactivate,reactivate}`, `POST /v1/parties/:id/tax-ids`, `DELETE /v1/parties/:id/tax-ids/:taxIdId`. 200/201/204/400/404/409 mapping; two-stage Zod-then-domain-parser validation throughout.
+  - Asymmetric inactive-Party rule: `addPartyTaxId` rejects (CannotAddTaxIdToInactiveParty), `removePartyTaxId` allows (corrections to past mistakes are always permitted). Documented in `@bi/financial/services/remove-party-tax-id.ts` JSDoc.
+  - Update workaround for inactive Parties: reactivate → update → deactivate. Documented on `CannotUpdateInactiveParty` JSDoc in `update-party.ts`.
 
-Remaining implementation order: Party (full) → Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
+Remaining implementation order: Account → BankAccount → Transaction/TransactionLeg → Invoice → Payment → Period → SourceRecord.
 
 **Event bus:** not yet implemented. Outbox-backed implementation in `@bi/financial/infrastructure/events` when added.
 

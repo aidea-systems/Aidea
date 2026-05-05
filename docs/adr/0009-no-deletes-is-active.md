@@ -33,6 +33,8 @@ Entities this does **not** apply to:
 - The accompanying column is deactivated_at timestamptz null. When is_active flips to false, deactivated_at is set to now(); when it flips back to true, deactivated_at is reset to null. This preserves "when did this stop being active" without requiring a separate audit log.
 - List endpoints filter to is_active = true by default. Including inactive rows requires an explicit ?include_inactive=true query parameter.
 
+**Operational sub-rows are not entities and are not subject to this rule.** A row that exists purely to carry one operational fact about a parent entity — without independent identity, audit significance, or referential consequences from elsewhere in the domain — can be hard-deleted. The motivating example is `app.party_tax_ids`: a row exists to record one tax ID kind+value pair for a Party. Removing such a row when correcting a typo is the right operation; soft-deleting it would leave a permanently-invisible row referencing a stale value with no way to ever clean it up. Distinguishing criteria: the row carries no `is_active` column, has no inbound foreign keys, no Transactions reference it, and the parent entity already provides the audit trail for "when did this set of tax IDs change." Sub-rows that fail any of these tests are entities and follow the no-deletes rule. As of session 1.2c, `party_tax_ids` is the only sub-row in this category; future sub-rows must be classified explicitly when introduced.
+
 
 
 
