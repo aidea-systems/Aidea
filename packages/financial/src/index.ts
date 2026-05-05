@@ -130,6 +130,13 @@ export {
   reactivateAccount,
 } from './services/reactivate-account.js';
 export {
+  type KontniPlanEntry,
+  type ImportKontniPlanInput,
+  type ImportKontniPlanResult,
+  type ImportKontniPlanError,
+  importKontniPlan,
+} from './services/import-kontni-plan.js';
+export {
   type CreatePartyInput,
   type CreatePartyError,
   createParty,

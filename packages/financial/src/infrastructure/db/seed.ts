@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  type AccountId,
   type LegalEntityId,
   SYSTEM_ACTOR_ID,
   isErr,
@@ -8,15 +10,12 @@ import {
   runWithTenantContext,
 } from '@bi/core';
 import { eq } from 'drizzle-orm';
-import { createAccount } from '../../services/create-account.js';
 import { createLegalEntity } from '../../services/create-legal-entity.js';
 import { createParty } from '../../services/create-party.js';
-import { findAccountByCode } from '../repositories/account-repository.js';
+import { type KontniPlanEntry, importKontniPlan } from '../../services/import-kontni-plan.js';
 import { type Database, getServiceModeDb } from './client.js';
-import { KONTNI_PLAN_SKELETON } from './seed-data/kontni-plan-skeleton.js';
 import { legalEntities } from './tables/legal-entities.js';
 import { tenants } from './tables/tenants.js';
-import { withTenantTx } from './with-tenant-tx.js';
 
 /**
  * Development data seeder.
@@ -101,7 +100,7 @@ async function main() {
     oibRaw: '98765432106',
   });
 
-  await seedKontniPlanSkeleton(db, { tenantId, legalEntityId });
+  await seedKontniPlan(db, { tenantId, legalEntityId });
 }
 
 async function seedSampleParty(
@@ -151,92 +150,54 @@ async function seedSampleParty(
 }
 
 /**
- * Seeds a small representative subset of the Croatian Kontni plan
- * (chart of accounts) onto the dev LegalEntity. Two-pass:
- *   1. parents (entries with `parent === null`) — create top-level rollups.
- *   2. children — resolve each entry's `parent` (a code) to the AccountId
- *      via the in-memory map populated during pass 1, falling back to
- *      `findAccountByCode` for parents that already existed before the
- *      seed run.
+ * Seeds a curated subset of the Croatian Kontni plan via
+ * `importKontniPlan`. The JSON file at
+ * `packages/financial/src/seed-data/kontni-plan.json` is the canonical
+ * source going forward; the older 12-account skeleton (deleted in
+ * Session 1.3b) was superseded by this importer.
  *
- * Per-record idempotency: `AccountCodeAlreadyExists` is treated as a
- * successful no-op outcome — re-runs after partial failure self-heal.
- * Other errors propagate. The seed goes through `createAccount` (the
- * production service path) under `runWithTenantContext` so it exercises
- * the same atomicity, validation, and tenant-context guarantees as
- * runtime traffic.
+ * First-run: every account in the JSON is missing → all created in
+ * one transaction (all-or-nothing). Re-run: every account is present →
+ * all skipped (`created=0, skipped=total`).
  */
-async function seedKontniPlanSkeleton(
+async function seedKontniPlan(
   db: Database,
   opts: { tenantId: string; legalEntityId: LegalEntityId },
 ): Promise<void> {
-  const codeToId = new Map<string, AccountId>();
-
-  for (const entry of KONTNI_PLAN_SKELETON.filter((e) => e.parent === null)) {
-    const id = await seedKontniPlanEntry(db, opts, entry, null);
-    if (id !== null) codeToId.set(entry.code, id);
+  const accounts = loadKontniPlanFromJson();
+  const result = await runWithTenantContext(
+    { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+    () => importKontniPlan(db, { legalEntityId: opts.legalEntityId, accounts }),
+  );
+  if (isOk(result)) {
+    console.info(
+      `Seed: importKontniPlan complete — created=${result.value.created} skipped=${result.value.skipped} total=${result.value.total}`,
+    );
+    return;
   }
-
-  for (const entry of KONTNI_PLAN_SKELETON.filter((e) => e.parent !== null)) {
-    const parentCode = entry.parent;
-    if (parentCode === null) continue; // unreachable; type-narrowing for TS
-    let parentId = codeToId.get(parentCode);
-    if (parentId === undefined) {
-      const existingParent = await runWithTenantContext(
-        { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
-        () => withTenantTx(db, (tx) => findAccountByCode(tx, opts.legalEntityId, parentCode)),
-      );
-      if (existingParent === null) {
-        throw new Error(
-          `Seed: parent account ${parentCode} not found for child ${entry.code} (LegalEntity ${opts.legalEntityId})`,
-        );
-      }
-      parentId = existingParent.id;
-      codeToId.set(parentCode, parentId);
-    }
-    const id = await seedKontniPlanEntry(db, opts, entry, parentId);
-    if (id !== null) codeToId.set(entry.code, id);
+  if (isErr(result)) {
+    throw new Error(`Seed: importKontniPlan failed: ${JSON.stringify(result.error)}`);
   }
 }
 
-async function seedKontniPlanEntry(
-  db: Database,
-  opts: { tenantId: string; legalEntityId: LegalEntityId },
-  entry: (typeof KONTNI_PLAN_SKELETON)[number],
-  parentId: AccountId | null,
-): Promise<AccountId | null> {
-  const result = await runWithTenantContext(
-    { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
-    () =>
-      createAccount(db, {
-        legalEntityId: opts.legalEntityId,
-        code: entry.code,
-        name: entry.name,
-        accountType: entry.accountType,
-        isPostable: entry.isPostable,
-        ...(parentId !== null ? { parentId } : {}),
-      }),
-  );
-  if (isOk(result)) {
-    console.info(`Seed: created account ${entry.code} ${entry.name} (id=${result.value.id}).`);
-    return result.value.id;
+/**
+ * Loads `seed-data/kontni-plan.json` relative to this module's location.
+ * Uses `import.meta.url` + `fileURLToPath` for portability across
+ * tsx-watch (dev) and the compiled `dist/` output if the seed is ever
+ * run from a built artifact. Validates the top-level shape (must be an
+ * array); per-entry validation is the importer's job (pre-validation
+ * pass).
+ */
+function loadKontniPlanFromJson(): KontniPlanEntry[] {
+  // From src/infrastructure/db/seed.ts go up to src/, then into seed-data/.
+  const here = dirname(fileURLToPath(import.meta.url));
+  const jsonPath = join(here, '..', '..', 'seed-data', 'kontni-plan.json');
+  const raw = readFileSync(jsonPath, 'utf-8');
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) {
+    throw new Error(`Seed: kontni-plan.json must be a top-level array, got ${typeof parsed}`);
   }
-  if (isErr(result) && result.error.kind === 'AccountCodeAlreadyExists') {
-    // Look up the existing row's id so subsequent children can resolve
-    // their parent via the in-memory map without an extra round-trip.
-    const existing = await runWithTenantContext(
-      { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
-      () => withTenantTx(db, (tx) => findAccountByCode(tx, opts.legalEntityId, entry.code)),
-    );
-    if (existing === null) {
-      throw new Error(`Seed: account ${entry.code} reported as duplicate but not found on lookup`);
-    }
-    console.info(`Seed: account ${entry.code} ${entry.name} already present; skipping.`);
-    return existing.id;
-  }
-  throw new Error(
-    `Seed: createAccount for ${entry.code} ${entry.name} failed: ${JSON.stringify(result.error)}`,
-  );
+  return parsed as KontniPlanEntry[];
 }
 
 main()

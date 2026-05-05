@@ -1,0 +1,312 @@
+[
+  {
+    "code": "0",
+    "name": "DUGOTRAJNA IMOVINA",
+    "accountType": "asset",
+    "isPostable": false,
+    "parent": null,
+    "description": "Long-term assets — top-level rollup"
+  },
+  {
+    "code": "01",
+    "name": "Materijalna imovina",
+    "accountType": "asset",
+    "isPostable": false,
+    "parent": "0"
+  },
+  {
+    "code": "0100",
+    "name": "Zemljište",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "01"
+  },
+  {
+    "code": "0220",
+    "name": "Postrojenja i oprema",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "01"
+  },
+
+  {
+    "code": "1",
+    "name": "KRATKOTRAJNA IMOVINA",
+    "accountType": "asset",
+    "isPostable": false,
+    "parent": null,
+    "description": "Current assets — top-level rollup"
+  },
+  {
+    "code": "10",
+    "name": "Novac",
+    "accountType": "asset",
+    "isPostable": false,
+    "parent": "1"
+  },
+  {
+    "code": "1000",
+    "name": "Blagajna",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "10",
+    "description": "Cash on hand"
+  },
+  {
+    "code": "1020",
+    "name": "Žiro račun",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "10",
+    "description": "Bank current account"
+  },
+  {
+    "code": "12",
+    "name": "Potraživanja",
+    "accountType": "asset",
+    "isPostable": false,
+    "parent": "1"
+  },
+  {
+    "code": "1200",
+    "name": "Potraživanja od kupaca",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "12"
+  },
+  {
+    "code": "13",
+    "name": "Zalihe",
+    "accountType": "asset",
+    "isPostable": false,
+    "parent": "1"
+  },
+  {
+    "code": "1300",
+    "name": "Zalihe trgovačke robe",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "13"
+  },
+  {
+    "code": "1310",
+    "name": "Zalihe sirovina i materijala",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "13"
+  },
+
+  {
+    "code": "2",
+    "name": "OBVEZE",
+    "accountType": "liability",
+    "isPostable": false,
+    "parent": null,
+    "description": "Liabilities — top-level rollup"
+  },
+  {
+    "code": "22",
+    "name": "Obveze prema dobavljačima",
+    "accountType": "liability",
+    "isPostable": false,
+    "parent": "2"
+  },
+  {
+    "code": "2200",
+    "name": "Obveze prema dobavljačima u zemlji",
+    "accountType": "liability",
+    "isPostable": true,
+    "parent": "22"
+  },
+  {
+    "code": "24",
+    "name": "Obveze za plaće i porez",
+    "accountType": "liability",
+    "isPostable": false,
+    "parent": "2"
+  },
+  {
+    "code": "2400",
+    "name": "Obveze za neto plaće",
+    "accountType": "liability",
+    "isPostable": true,
+    "parent": "24"
+  },
+  {
+    "code": "2410",
+    "name": "Obveze za PDV",
+    "accountType": "liability",
+    "isPostable": true,
+    "parent": "24",
+    "description": "VAT payable"
+  },
+
+  {
+    "code": "3",
+    "name": "KAPITAL I REZERVE",
+    "accountType": "equity",
+    "isPostable": false,
+    "parent": null,
+    "description": "Equity and reserves — top-level rollup"
+  },
+  {
+    "code": "30",
+    "name": "Temeljni kapital",
+    "accountType": "equity",
+    "isPostable": false,
+    "parent": "3"
+  },
+  {
+    "code": "3000",
+    "name": "Upisani temeljni kapital",
+    "accountType": "equity",
+    "isPostable": true,
+    "parent": "30"
+  },
+  {
+    "code": "32",
+    "name": "Zadržana dobit",
+    "accountType": "equity",
+    "isPostable": false,
+    "parent": "3"
+  },
+  {
+    "code": "3200",
+    "name": "Zadržana dobit prethodnih godina",
+    "accountType": "equity",
+    "isPostable": true,
+    "parent": "32"
+  },
+
+  {
+    "code": "4",
+    "name": "PRIHODI",
+    "accountType": "revenue",
+    "isPostable": false,
+    "parent": null,
+    "description": "Revenue — top-level rollup"
+  },
+  {
+    "code": "41",
+    "name": "Prihodi od prodaje",
+    "accountType": "revenue",
+    "isPostable": false,
+    "parent": "4"
+  },
+  {
+    "code": "4100",
+    "name": "Prihodi od prodaje robe",
+    "accountType": "revenue",
+    "isPostable": true,
+    "parent": "41"
+  },
+  {
+    "code": "4110",
+    "name": "Prihodi od prodaje usluga",
+    "accountType": "revenue",
+    "isPostable": true,
+    "parent": "41"
+  },
+  {
+    "code": "47",
+    "name": "Ostali prihodi",
+    "accountType": "revenue",
+    "isPostable": false,
+    "parent": "4"
+  },
+  {
+    "code": "4700",
+    "name": "Prihodi od kamata",
+    "accountType": "revenue",
+    "isPostable": true,
+    "parent": "47"
+  },
+
+  {
+    "code": "6",
+    "name": "TROŠKOVI",
+    "accountType": "expense",
+    "isPostable": false,
+    "parent": null,
+    "description": "Expenses — top-level rollup"
+  },
+  {
+    "code": "61",
+    "name": "Materijalni troškovi",
+    "accountType": "expense",
+    "isPostable": false,
+    "parent": "6"
+  },
+  {
+    "code": "6100",
+    "name": "Troškovi sirovina i materijala",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "61"
+  },
+  {
+    "code": "6110",
+    "name": "Troškovi energije",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "61"
+  },
+  {
+    "code": "62",
+    "name": "Troškovi usluga",
+    "accountType": "expense",
+    "isPostable": false,
+    "parent": "6"
+  },
+  {
+    "code": "6200",
+    "name": "Troškovi vanjskih usluga",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "62"
+  },
+  {
+    "code": "6210",
+    "name": "Troškovi najma",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "62",
+    "description": "Rent expense"
+  },
+  {
+    "code": "65",
+    "name": "Troškovi osoblja",
+    "accountType": "expense",
+    "isPostable": false,
+    "parent": "6"
+  },
+  {
+    "code": "6500",
+    "name": "Bruto plaće",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "65"
+  },
+  {
+    "code": "6510",
+    "name": "Doprinosi na plaće",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "65"
+  },
+  {
+    "code": "67",
+    "name": "Ostali troškovi",
+    "accountType": "expense",
+    "isPostable": false,
+    "parent": "6"
+  },
+  {
+    "code": "6700",
+    "name": "Troškovi amortizacije",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "67",
+    "description": "Depreciation expense"
+  }
+]
