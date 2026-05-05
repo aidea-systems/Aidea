@@ -97,6 +97,10 @@ export {
   findAccountByCode,
   listAccounts,
   isAccountCodeUniqueViolation,
+  getAccountDescendants,
+  getAccountAncestors,
+  getAccountRootPath,
+  getAccountSubtree,
 } from './infrastructure/repositories/account-repository.js';
 
 // Services.

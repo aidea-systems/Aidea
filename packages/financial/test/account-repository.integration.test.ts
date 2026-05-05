@@ -1,10 +1,15 @@
-import { type AccountId, type LegalEntityId, isOk, parseOib } from '@bi/core';
+import { type AccountId, type LegalEntityId, isOk, parseOib, unsafeAccountId } from '@bi/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  type Account,
   type AccountInsertData,
   type Database,
   findAccountByCode,
   findAccountById,
+  getAccountAncestors,
+  getAccountDescendants,
+  getAccountRootPath,
+  getAccountSubtree,
   insertAccount,
   listAccounts,
   withExplicitTenant,
@@ -387,5 +392,254 @@ describe('account-repository: listAccounts filters', () => {
       listAccounts(tx, { legalEntityId: le.id }, null, 50),
     );
     expect(fromB.accounts).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tree query operations
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a three-level tree under a fresh LE and return ids by code:
+ *
+ *   1                   (asset, structural)
+ *   ├── 10              (asset, structural)
+ *   │   ├── 100         (asset, postable)
+ *   │   └── 101         (asset, postable)
+ *   └── 11              (asset, structural)
+ *       ├── 110         (asset, postable)
+ *       └── 111         (asset, postable)
+ *
+ * Total: 7 accounts, root + 2 mid + 4 leaves.
+ */
+async function buildTree(): Promise<{ le: { id: LegalEntityId }; byCode: Map<string, Account> }> {
+  const le = await setupLE();
+  const byCode = new Map<string, Account>();
+
+  async function ins(
+    code: string,
+    parentCode: string | null,
+    isPostable: boolean,
+  ): Promise<Account> {
+    const parent = parentCode === null ? null : (byCode.get(parentCode)?.id ?? null);
+    if (parentCode !== null && parent === null) {
+      throw new Error(`buildTree: parent ${parentCode} not yet inserted`);
+    }
+    const acct = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      insertAccount(
+        tx,
+        defaultInsert(FINANCIAL_TENANT_A, le.id, {
+          code,
+          name: `Acct ${code}`,
+          parentId: parent,
+          isPostable,
+        }),
+      ),
+    );
+    byCode.set(code, acct);
+    return acct;
+  }
+
+  await ins('1', null, false);
+  await ins('10', '1', false);
+  await ins('11', '1', false);
+  await ins('100', '10', true);
+  await ins('101', '10', true);
+  await ins('110', '11', true);
+  await ins('111', '11', true);
+
+  return { le, byCode };
+}
+
+describe('account-repository: getAccountDescendants', () => {
+  it('returns empty array for a non-existent root', async () => {
+    await setupLE();
+    const fake = unsafeAccountId('00000000-0000-0000-0000-deadbeef0001');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountDescendants(tx, fake),
+    );
+    expect(result).toEqual([]);
+  });
+
+  it('returns empty array for a leaf', async () => {
+    const { byCode } = await buildTree();
+    const leaf = byCode.get('100');
+    if (!leaf) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountDescendants(tx, leaf.id),
+    );
+    expect(result).toEqual([]);
+  });
+
+  it('returns direct children only when querying a mid-level node', async () => {
+    const { byCode } = await buildTree();
+    const mid = byCode.get('10');
+    if (!mid) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountDescendants(tx, mid.id),
+    );
+    expect(result.map((a) => a.code)).toEqual(['100', '101']);
+  });
+
+  it('returns all 6 descendants of root, ordered by depth then code', async () => {
+    const { byCode } = await buildTree();
+    const root = byCode.get('1');
+    if (!root) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountDescendants(tx, root.id),
+    );
+    // Depth 1: 10, 11. Depth 2: 100, 101, 110, 111.
+    expect(result.map((a) => a.code)).toEqual(['10', '11', '100', '101', '110', '111']);
+  });
+
+  it('returns only own-tenant descendants under cross-tenant tree (RLS)', async () => {
+    const { byCode } = await buildTree();
+    const root = byCode.get('1');
+    if (!root) throw new Error('fixture');
+
+    const fromB = await withExplicitTenant(userDb, FINANCIAL_TENANT_B, FINANCIAL_USER_B, (tx) =>
+      getAccountDescendants(tx, root.id),
+    );
+    expect(fromB).toEqual([]);
+  });
+});
+
+describe('account-repository: getAccountAncestors', () => {
+  it('returns empty for a top-level account', async () => {
+    const { byCode } = await buildTree();
+    const root = byCode.get('1');
+    if (!root) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountAncestors(tx, root.id),
+    );
+    expect(result).toEqual([]);
+  });
+
+  it('returns immediate-parent-up-to-root for a leaf', async () => {
+    const { byCode } = await buildTree();
+    const leaf = byCode.get('100');
+    if (!leaf) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountAncestors(tx, leaf.id),
+    );
+    expect(result.map((a) => a.code)).toEqual(['10', '1']);
+  });
+
+  it('returns empty for a non-existent id', async () => {
+    await setupLE();
+    const fake = unsafeAccountId('00000000-0000-0000-0000-deadbeef0002');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountAncestors(tx, fake),
+    );
+    expect(result).toEqual([]);
+  });
+});
+
+describe('account-repository: getAccountRootPath', () => {
+  it('returns single-element array for a top-level account', async () => {
+    const { byCode } = await buildTree();
+    const root = byCode.get('1');
+    if (!root) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountRootPath(tx, root.id),
+    );
+    expect(result.map((a) => a.code)).toEqual(['1']);
+  });
+
+  it('returns root-down path for a leaf', async () => {
+    const { byCode } = await buildTree();
+    const leaf = byCode.get('100');
+    if (!leaf) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountRootPath(tx, leaf.id),
+    );
+    expect(result.map((a) => a.code)).toEqual(['1', '10', '100']);
+  });
+
+  it('returns empty for a non-existent id', async () => {
+    await setupLE();
+    const fake = unsafeAccountId('00000000-0000-0000-0000-deadbeef0003');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountRootPath(tx, fake),
+    );
+    expect(result).toEqual([]);
+  });
+});
+
+describe('account-repository: getAccountSubtree', () => {
+  it('returns single-element array for a leaf', async () => {
+    const { byCode } = await buildTree();
+    const leaf = byCode.get('100');
+    if (!leaf) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountSubtree(tx, leaf.id),
+    );
+    expect(result.map((a) => a.code)).toEqual(['100']);
+  });
+
+  it('returns the entire 7-account subtree from root, ordered by depth then code', async () => {
+    const { byCode } = await buildTree();
+    const root = byCode.get('1');
+    if (!root) throw new Error('fixture');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountSubtree(tx, root.id),
+    );
+    expect(result.map((a) => a.code)).toEqual(['1', '10', '11', '100', '101', '110', '111']);
+    expect(result.map((a) => a.id)).toContain(root.id);
+  });
+
+  it('returns empty for a non-existent root', async () => {
+    await setupLE();
+    const fake = unsafeAccountId('00000000-0000-0000-0000-deadbeef0004');
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountSubtree(tx, fake),
+    );
+    expect(result).toEqual([]);
+  });
+
+  it('keeps cross-tenant subtree invisible (RLS)', async () => {
+    const { byCode } = await buildTree();
+    const root = byCode.get('1');
+    if (!root) throw new Error('fixture');
+    const fromB = await withExplicitTenant(userDb, FINANCIAL_TENANT_B, FINANCIAL_USER_B, (tx) =>
+      getAccountSubtree(tx, root.id),
+    );
+    expect(fromB).toEqual([]);
+  });
+
+  it('hydrates closed-enum and currency columns through the raw-row mapper', async () => {
+    // Insert a single account with a non-default currency, then read it
+    // back via the subtree query. Confirms that rawRowToAccount handles
+    // the snake_case → typed-domain mapping correctly for the closed enums
+    // and the nullable currency column.
+    const le = await setupLE();
+    const acct = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      insertAccount(
+        tx,
+        defaultInsert(FINANCIAL_TENANT_A, le.id, {
+          code: 'TYPED',
+          name: 'Typed test',
+          accountType: 'revenue',
+          normalBalance: 'credit',
+          currency: 'USD',
+          description: 'mapper smoke test',
+        }),
+      ),
+    );
+
+    const result = await withExplicitTenant(userDb, FINANCIAL_TENANT_A, FINANCIAL_USER_A, (tx) =>
+      getAccountSubtree(tx, acct.id),
+    );
+    expect(result).toHaveLength(1);
+    const row = result[0];
+    if (!row) throw new Error('expected one row');
+    expect(row.id).toBe(acct.id);
+    expect(row.accountType).toBe('revenue');
+    expect(row.normalBalance).toBe('credit');
+    expect(row.currency).toBe('USD');
+    expect(row.description).toBe('mapper smoke test');
+    expect(row.legalEntityId).toBe(le.id);
+    expect(row.parentId).toBeNull();
+    expect(row.createdAt).toBeInstanceOf(Date);
   });
 });

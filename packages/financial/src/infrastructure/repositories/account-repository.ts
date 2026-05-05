@@ -1,4 +1,10 @@
-import type { AccountId, Currency, LegalEntityId } from '@bi/core';
+import {
+  type AccountId,
+  type Currency,
+  type LegalEntityId,
+  unsafeAccountId,
+  unsafeLegalEntityId,
+} from '@bi/core';
 import { type SQL, and, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import { type Account, parseAccountType, parseNormalBalance } from '../../domain/account.js';
 import { parseCurrencyFromDb } from '../../domain/currency.js';
@@ -256,4 +262,236 @@ function rowToAccount(row: AccountRow): Account {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Tree query operations
+//
+// Drizzle 0.36 has no native `WITH RECURSIVE` builder, so the four tree
+// queries below issue raw SQL via `tx.execute(sql\`...\`)`. The result
+// rows come back from postgres-js with snake_case column names (the SQL
+// `SELECT *` projection); `rawRowToAccount` maps them to the typed domain
+// shape, applying the branded-ID `as`-cast equivalents (`unsafe<Entity>Id`)
+// that ADR 0012 sanctions for raw-SQL bypass paths.
+//
+// Each query bounds recursion at `depth < 1000` as defense-in-depth even
+// though the schema cannot represent cycles (the FK is one-parent-only,
+// so the parent_id graph is structurally a tree). Croatian charts of
+// accounts go 4-5 levels deep in practice; 1000 is generous.
+//
+// RLS is preserved by Postgres at every CTE iteration — the policy on
+// `app.accounts` filters cross-tenant rows out of both anchor and
+// recursive members. A test confirms this with cross-tenant fixtures.
+// ---------------------------------------------------------------------------
+
+const MAX_TREE_DEPTH = 1000;
+
+/**
+ * Map a raw `SELECT * FROM app.accounts` row (snake_case keys from the
+ * postgres-js driver) into a typed domain `Account`. Applies the
+ * `unsafe<Entity>Id` brand to FK columns — sanctioned by ADR 0012 for
+ * raw-SQL bypass paths where Drizzle's `customType.fromDriver` doesn't
+ * run. The closed-enum and currency columns go through the same parsers
+ * as the typed-row mapper.
+ */
+function rawRowToAccount(raw: Record<string, unknown>): Account {
+  // Narrow primitive shape with explicit checks. A miss here is an
+  // infrastructure bug (driver returned an unexpected shape), not a
+  // domain outcome — throw rather than wrap in Result.
+  const requireString = (key: string): string => {
+    const v = raw[key];
+    if (typeof v !== 'string') {
+      throw new Error(`accounts row: ${key} expected string, got ${JSON.stringify(v)}`);
+    }
+    return v;
+  };
+  const optionalString = (key: string): string | null => {
+    const v = raw[key];
+    if (v === null || v === undefined) return null;
+    if (typeof v !== 'string') {
+      throw new Error(`accounts row: ${key} expected string|null, got ${JSON.stringify(v)}`);
+    }
+    return v;
+  };
+  const requireBoolean = (key: string): boolean => {
+    const v = raw[key];
+    if (typeof v !== 'boolean') {
+      throw new Error(`accounts row: ${key} expected boolean, got ${JSON.stringify(v)}`);
+    }
+    return v;
+  };
+  // Raw `tx.execute` bypasses Drizzle's column-type bridge, so timestamptz
+  // columns arrive as the postgres-js wire format (a string like
+  // "2026-05-05 12:24:34.29596+00") rather than a `Date`. Typed selects
+  // get Date conversion via the schema's `timestamp({ withTimezone: true })`
+  // — that path is unavailable here. Accept either shape and coerce to
+  // Date; reject anything else.
+  const coerceDate = (v: unknown, key: string): Date => {
+    if (v instanceof Date) return v;
+    if (typeof v === 'string') {
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) {
+        throw new Error(`accounts row: ${key} unparseable date string ${JSON.stringify(v)}`);
+      }
+      return d;
+    }
+    throw new Error(`accounts row: ${key} expected Date|string, got ${JSON.stringify(v)}`);
+  };
+  const requireDate = (key: string): Date => coerceDate(raw[key], key);
+  const optionalDate = (key: string): Date | null => {
+    const v = raw[key];
+    if (v === null || v === undefined) return null;
+    return coerceDate(v, key);
+  };
+
+  const id = unsafeAccountId(requireString('id'));
+  const parentRaw = optionalString('parent_id');
+  const currencyRaw = optionalString('currency');
+  return {
+    id,
+    tenantId: requireString('tenant_id'),
+    legalEntityId: unsafeLegalEntityId(requireString('legal_entity_id')),
+    code: requireString('code'),
+    name: requireString('name'),
+    parentId: parentRaw === null ? null : unsafeAccountId(parentRaw),
+    accountType: parseAccountType(raw.account_type),
+    normalBalance: parseNormalBalance(raw.normal_balance),
+    isPostable: requireBoolean('is_postable'),
+    currency:
+      currencyRaw === null ? null : parseCurrencyFromDb(currencyRaw, 'accounts.currency', id),
+    description: optionalString('description'),
+    isActive: requireBoolean('is_active'),
+    deactivatedAt: optionalDate('deactivated_at'),
+    createdAt: requireDate('created_at'),
+    updatedAt: requireDate('updated_at'),
+  };
+}
+
+/**
+ * Returns all accounts under `rootId`, NOT including the root itself.
+ * Result is ordered by depth (root's children first, then grandchildren,
+ * etc.) with `code` as the secondary sort within each depth level.
+ *
+ * Returns an empty array if the root has no children or doesn't exist.
+ * Cross-tenant rows are invisible (RLS).
+ */
+export async function getAccountDescendants(
+  tx: TenantTx,
+  rootId: AccountId,
+): Promise<readonly Account[]> {
+  const result = await tx.execute(sql`
+    WITH RECURSIVE descendants AS (
+      SELECT a.*, 1 AS depth
+      FROM app.accounts a
+      WHERE a.parent_id = ${rootId}
+
+      UNION ALL
+
+      SELECT a.*, d.depth + 1 AS depth
+      FROM app.accounts a
+      INNER JOIN descendants d ON a.parent_id = d.id
+      WHERE d.depth < ${MAX_TREE_DEPTH}
+    )
+    SELECT * FROM descendants ORDER BY depth, code
+  `);
+  return rowsFromResult(result).map(rawRowToAccount);
+}
+
+/**
+ * Returns all ancestors of `accountId` up to the root, NOT including
+ * the account itself. Result is ordered from immediate parent up to
+ * root.
+ *
+ * Returns an empty array if the account has no parent (top-level) or
+ * doesn't exist. Cross-tenant rows are invisible (RLS).
+ */
+export async function getAccountAncestors(
+  tx: TenantTx,
+  accountId: AccountId,
+): Promise<readonly Account[]> {
+  const result = await tx.execute(sql`
+    WITH RECURSIVE ancestors AS (
+      SELECT a.*, 1 AS depth
+      FROM app.accounts a
+      WHERE a.id = (SELECT parent_id FROM app.accounts WHERE id = ${accountId})
+
+      UNION ALL
+
+      SELECT a.*, an.depth + 1 AS depth
+      FROM app.accounts a
+      INNER JOIN ancestors an ON an.parent_id = a.id
+      WHERE an.depth < ${MAX_TREE_DEPTH}
+    )
+    SELECT * FROM ancestors ORDER BY depth
+  `);
+  return rowsFromResult(result).map(rawRowToAccount);
+}
+
+/**
+ * Returns the path from the root of the tree down to (and including)
+ * `accountId`. Result is ordered root-first, account-last.
+ *
+ * For a top-level account, returns a single-element array with just
+ * that account. Returns empty if the account doesn't exist.
+ */
+export async function getAccountRootPath(
+  tx: TenantTx,
+  accountId: AccountId,
+): Promise<readonly Account[]> {
+  // Implemented as ancestors-then-self in JS rather than a separate
+  // recursive CTE; the queries are independent and the assembly cost
+  // is trivial (path length is at most tree depth, typically 4-5).
+  const self = await findAccountById(tx, accountId);
+  if (self === null) return [];
+  const ancestors = await getAccountAncestors(tx, accountId);
+  // ancestors is ordered immediate-parent-up-to-root; reverse for
+  // root-down then append self.
+  return [...[...ancestors].reverse(), self];
+}
+
+/**
+ * Returns `rootId` plus all its descendants — the entire subtree
+ * rooted at this account. Result is ordered root-first, then by depth
+ * and code (same as `getAccountDescendants` with the root prepended).
+ *
+ * Returns an empty array if the root doesn't exist. Cross-tenant rows
+ * are invisible (RLS).
+ */
+export async function getAccountSubtree(
+  tx: TenantTx,
+  rootId: AccountId,
+): Promise<readonly Account[]> {
+  const result = await tx.execute(sql`
+    WITH RECURSIVE subtree AS (
+      SELECT a.*, 0 AS depth
+      FROM app.accounts a
+      WHERE a.id = ${rootId}
+
+      UNION ALL
+
+      SELECT a.*, s.depth + 1 AS depth
+      FROM app.accounts a
+      INNER JOIN subtree s ON a.parent_id = s.id
+      WHERE s.depth < ${MAX_TREE_DEPTH}
+    )
+    SELECT * FROM subtree ORDER BY depth, code
+  `);
+  return rowsFromResult(result).map(rawRowToAccount);
+}
+
+/**
+ * postgres-js (via Drizzle) returns `tx.execute(sql)` results with
+ * the rows on the result object itself (it's array-like). Accept either
+ * shape — the result object with a `rows` property or a plain array —
+ * to insulate callers from driver-internal changes.
+ */
+function rowsFromResult(result: unknown): readonly Record<string, unknown>[] {
+  if (Array.isArray(result)) return result as Record<string, unknown>[];
+  if (result !== null && typeof result === 'object' && 'rows' in result) {
+    const rows = (result as { rows: unknown }).rows;
+    if (Array.isArray(rows)) return rows as Record<string, unknown>[];
+  }
+  throw new Error(
+    `tx.execute: unexpected result shape ${JSON.stringify(result, null, 2).slice(0, 200)}`,
+  );
 }
