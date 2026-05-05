@@ -634,3 +634,304 @@ describe('POST /v1/accounts — error mapping', () => {
     expect(body.error).toBe('ParentAccountNotFound');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Write endpoints: PATCH, POST /deactivate, POST /reactivate
+// ---------------------------------------------------------------------------
+
+async function patchJson<T>(
+  token: string,
+  url: string,
+  payload: Record<string, unknown>,
+): Promise<{ status: number; body: T }> {
+  const res = await app.inject({
+    method: 'PATCH',
+    url,
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    payload,
+  });
+  return { status: res.statusCode, body: res.json() as T };
+}
+
+describe('PATCH /v1/accounts/:id', () => {
+  it('updates name and returns 200 with the new state', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const { status, body } = await patchJson<{ name: string; description: string | null }>(
+      token,
+      `/v1/accounts/${acct.id}`,
+      { name: 'Renamed Cash' },
+    );
+    expect(status).toBe(200);
+    expect(body.name).toBe('Renamed Cash');
+  });
+
+  it('updates name, description, metadata together', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const { status, body } = await patchJson<{
+      name: string;
+      description: string | null;
+      metadata: Record<string, unknown>;
+    }>(token, `/v1/accounts/${acct.id}`, {
+      name: 'New',
+      description: 'desc',
+      metadata: { lob: 'coffee' },
+    });
+    expect(status).toBe(200);
+    expect(body.name).toBe('New');
+    expect(body.description).toBe('desc');
+    expect(body.metadata).toEqual({ lob: 'coffee' });
+  });
+
+  it('empty body is a 200 no-op', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const { status, body } = await patchJson<{ name: string }>(
+      token,
+      `/v1/accounts/${acct.id}`,
+      {},
+    );
+    expect(status).toBe(200);
+    expect(body.name).toBe('Cash');
+  });
+
+  it('rejects PATCH on inactive Account with 409', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const deact = await app.inject({
+      method: 'POST',
+      url: `/v1/accounts/${acct.id}/deactivate`,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      payload: {},
+    });
+    expect(deact.statusCode).toBe(200);
+
+    const { status, body } = await patchJson<{ error: string }>(token, `/v1/accounts/${acct.id}`, {
+      name: 'try edit',
+    });
+    expect(status).toBe(409);
+    expect(body.error).toBe('CannotUpdateInactiveAccount');
+  });
+
+  it('returns 404 for non-existent id', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v1/accounts/00000000-0000-0000-0000-000000000099',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      payload: { name: 'X' },
+    });
+    expect(res.statusCode).toBe(404);
+    const body = res.json() as { error: string };
+    expect(body.error).toBe('account_not_found');
+  });
+
+  it('returns 400 for invalid path id', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v1/accounts/not-a-uuid',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      payload: {},
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('description=null replaces an existing value (replace-not-merge)', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+      description: 'initial',
+    });
+    const set = await patchJson<{ description: string | null }>(token, `/v1/accounts/${acct.id}`, {
+      description: 'updated',
+    });
+    expect(set.body.description).toBe('updated');
+
+    const cleared = await patchJson<{ description: string | null }>(
+      token,
+      `/v1/accounts/${acct.id}`,
+      { description: null },
+    );
+    expect(cleared.body.description).toBeNull();
+  });
+
+  it('strict schema rejects unknown fields (e.g., code) with 400', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const { status, body } = await patchJson<{ error: string }>(token, `/v1/accounts/${acct.id}`, {
+      code: 'CHANGED',
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('invalid_body');
+  });
+});
+
+describe('POST /v1/accounts/:id/deactivate', () => {
+  it('happy path: 200, isActive=false, deactivatedAt set, lifecycle history populated', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const { status, body } = await postJson<{
+      isActive: boolean;
+      deactivatedAt: string | null;
+      metadata: { lifecycle_history: { event: string; reason: string | null }[] };
+    }>(token, `/v1/accounts/${acct.id}/deactivate`, { reason: 'closed FY' });
+    expect(status).toBe(200);
+    expect(body.isActive).toBe(false);
+    expect(body.deactivatedAt).not.toBeNull();
+    expect(body.metadata.lifecycle_history).toHaveLength(1);
+    expect(body.metadata.lifecycle_history[0]?.reason).toBe('closed FY');
+  });
+
+  it('idempotent on already-inactive', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const first = await postJson<{ isActive: boolean }>(
+      token,
+      `/v1/accounts/${acct.id}/deactivate`,
+      {},
+    );
+    expect(first.status).toBe(200);
+    const second = await postJson<{ isActive: boolean }>(
+      token,
+      `/v1/accounts/${acct.id}/deactivate`,
+      {},
+    );
+    expect(second.status).toBe(200);
+    expect(second.body.isActive).toBe(false);
+  });
+
+  it('returns 404 for non-existent id', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/accounts/00000000-0000-0000-0000-0000000000aa/deactivate',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      payload: {},
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('cascade-not-applied: deactivating a parent leaves children active', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const parent = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1',
+      name: 'Assets',
+      accountType: 'asset',
+      isPostable: false,
+    });
+    const child = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+      parentId: parent.id,
+    });
+
+    const deact = await postJson<{ isActive: boolean }>(
+      token,
+      `/v1/accounts/${parent.id}/deactivate`,
+      {},
+    );
+    expect(deact.body.isActive).toBe(false);
+
+    const childRes = await app.inject({
+      method: 'GET',
+      url: `/v1/accounts/${child.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(childRes.statusCode).toBe(200);
+    const childBody = childRes.json() as { isActive: boolean; deactivatedAt: string | null };
+    expect(childBody.isActive).toBe(true);
+    expect(childBody.deactivatedAt).toBeNull();
+  });
+});
+
+describe('POST /v1/accounts/:id/reactivate', () => {
+  it('happy path after deactivate', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    await postJson(token, `/v1/accounts/${acct.id}/deactivate`, {});
+
+    const { status, body } = await postJson<{
+      isActive: boolean;
+      deactivatedAt: string | null;
+    }>(token, `/v1/accounts/${acct.id}/reactivate`, { reason: 'reopened' });
+    expect(status).toBe(200);
+    expect(body.isActive).toBe(true);
+    expect(body.deactivatedAt).toBeNull();
+  });
+
+  it('idempotent on already-active', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const acct = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code: '1000',
+      name: 'Cash',
+      accountType: 'asset',
+    });
+    const r = await postJson<{ isActive: boolean }>(
+      token,
+      `/v1/accounts/${acct.id}/reactivate`,
+      {},
+    );
+    expect(r.status).toBe(200);
+    expect(r.body.isActive).toBe(true);
+  });
+});

@@ -3,8 +3,11 @@ import {
   type Account,
   type Database,
   createAccount,
+  deactivateAccount,
   findAccountById,
   listAccounts,
+  reactivateAccount,
+  updateAccount,
   withTenantTx,
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
@@ -13,7 +16,9 @@ import {
   type ListAccountsValidationError,
   parseAccountIdPathParam,
   parseCreateAccountBody,
+  parseLifecycleBody,
   parseListAccountsQuery,
+  parseUpdateAccountBody,
 } from '../validation/accounts.js';
 
 /**
@@ -26,8 +31,10 @@ import {
  * Write endpoint:
  *   POST /v1/accounts       — create one account, normal_balance derived
  *
- * Update / deactivate / reactivate land in Session 1.3b alongside
- * tree-aware operations and the JSON importer.
+ * Write endpoints (ADR 0013):
+ *   PATCH /v1/accounts/:id              — partial update over UpdatableAccountFields
+ *   POST  /v1/accounts/:id/deactivate   — lifecycle transition
+ *   POST  /v1/accounts/:id/reactivate   — lifecycle transition
  *
  * Conventions: two-stage Zod-then-domain-parser body validation. Path
  * UUIDs use `z.string()` then domain `parse*` (the `.uuid()` exception
@@ -106,6 +113,80 @@ export const accountsRoutes: FastifyPluginAsync<AccountsRoutesOptions> = async (
       },
     });
   });
+
+  app.patch('/v1/accounts/:id', async (request, reply) => {
+    const path = parseAccountIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_account_id') {
+      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
+    }
+    const body = parseUpdateAccountBody(request.body);
+    if (!isOk(body)) {
+      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+    const result = await updateAccount(opts.userDb, path.id, body.value);
+    return match(result, {
+      ok: (a) => reply.code(200).send(serializeAccount(a)),
+      err: (e) => {
+        switch (e.kind) {
+          case 'AccountNotFound':
+            return reply.code(404).send({ error: 'account_not_found', ...e });
+          case 'CannotUpdateInactiveAccount':
+            return reply.code(409).send({ error: e.kind, ...e });
+        }
+      },
+    });
+  });
+
+  app.post('/v1/accounts/:id/deactivate', async (request, reply) => {
+    const path = parseAccountIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_account_id') {
+      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
+    }
+    const body = parseLifecycleBody(request.body);
+    if (!isOk(body)) {
+      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+    const result = await deactivateAccount(opts.userDb, path.id, body.value.reason);
+    return match(result, {
+      ok: (a) => reply.code(200).send(serializeAccount(a)),
+      err: (e) => {
+        switch (e.kind) {
+          case 'AccountNotFound':
+            return reply.code(404).send({ error: 'account_not_found', ...e });
+        }
+      },
+    });
+  });
+
+  app.post('/v1/accounts/:id/reactivate', async (request, reply) => {
+    const path = parseAccountIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_account_id') {
+      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
+    }
+    const body = parseLifecycleBody(request.body);
+    if (!isOk(body)) {
+      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+    const result = await reactivateAccount(opts.userDb, path.id, body.value.reason);
+    return match(result, {
+      ok: (a) => reply.code(200).send(serializeAccount(a)),
+      err: (e) => {
+        switch (e.kind) {
+          case 'AccountNotFound':
+            return reply.code(404).send({ error: 'account_not_found', ...e });
+        }
+      },
+    });
+  });
 };
 
 function replyWithListValidationError(
@@ -137,6 +218,7 @@ function serializeAccount(a: Account) {
     isPostable: a.isPostable,
     currency: a.currency,
     description: a.description,
+    metadata: a.metadata,
     isActive: a.isActive,
     deactivatedAt: a.deactivatedAt === null ? null : a.deactivatedAt.toISOString(),
     createdAt: a.createdAt.toISOString(),

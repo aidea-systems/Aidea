@@ -16,6 +16,7 @@ import {
   DEFAULT_LIST_LIMIT,
   MAX_LIST_LIMIT,
   SEARCH_MIN_LENGTH,
+  type UpdatableAccountFields,
 } from '@bi/financial';
 import { z } from 'zod';
 import { type InvalidCursorError, decodeCursor } from '../cursors.js';
@@ -229,4 +230,60 @@ export function parseCreateAccountBody(
   if (body.currency !== undefined) input.currency = body.currency;
   if (body.description !== undefined) input.description = body.description;
   return ok(input);
+}
+
+/**
+ * PATCH /v1/accounts/:id body. Strict so an unknown field (notably
+ * `code`, `accountType`, `parentId`, `isPostable`, `currency`,
+ * `normalBalance`, `legalEntityId`) is rejected with 400 — the
+ * UpdatableAccountFields surface is intentionally narrow per ADR 0013.
+ *
+ * `description` accepts string or null (callers can clear by passing
+ * null; absent means "don't touch"). Empty string is rejected — we
+ * treat it as a malformed input rather than "clear" since the caller
+ * has the explicit null option.
+ */
+export const updateAccountBodySchema = z
+  .object({
+    name: z.string().min(1).optional(),
+    description: z.union([z.string().min(1), z.null()]).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export type UpdateAccountValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+
+export function parseUpdateAccountBody(
+  raw: unknown,
+): Result<Partial<UpdatableAccountFields>, UpdateAccountValidationError> {
+  const shape = updateAccountBodySchema.safeParse(raw);
+  if (!shape.success) {
+    return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  }
+  const body = shape.data;
+  const fields: Partial<UpdatableAccountFields> = {};
+  if (body.name !== undefined) fields.name = body.name;
+  if (body.description !== undefined) fields.description = body.description;
+  if (body.metadata !== undefined) fields.metadata = body.metadata;
+  return ok(fields);
+}
+
+/**
+ * POST /v1/accounts/:id/{deactivate,reactivate} body — same shape as
+ * parties: optional `reason` string. Empty body, missing body, and `{}`
+ * all map to "no reason." Extra keys rejected.
+ */
+const lifecycleBodySchema = z.object({ reason: z.string().min(1).optional() }).strict();
+
+export type LifecycleValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+
+export function parseLifecycleBody(
+  raw: unknown,
+): Result<{ reason: string | undefined }, LifecycleValidationError> {
+  const candidate = raw === null || raw === undefined ? {} : raw;
+  const parsed = lifecycleBodySchema.safeParse(candidate);
+  if (!parsed.success) {
+    return err({ kind: 'InvalidBody', issues: parsed.error.issues });
+  }
+  return ok({ reason: parsed.data.reason });
 }
