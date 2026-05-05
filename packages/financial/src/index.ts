@@ -39,7 +39,7 @@ export {
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
-export type { Party } from './domain/party.js';
+export type { Party, UpdatablePartyFields, LifecycleHistoryEntry } from './domain/party.js';
 export type { Address, AddressKind } from './domain/address.js';
 export type { Contact } from './domain/contact.js';
 export type { BankAccountInfo } from './domain/bank-account-info.js';
@@ -55,6 +55,8 @@ export {
 } from './infrastructure/repositories/legal-entity-repository.js';
 export {
   type PartyInsertData,
+  type NonSelfPartyInsertData,
+  type PartyTaxIdInsertData,
   type PartyListFilters,
   type PartyCursor,
   type PartyPage,
@@ -62,8 +64,13 @@ export {
   MAX_LIST_LIMIT,
   SEARCH_MIN_LENGTH,
   insertParty,
+  insertNonSelfParty,
+  insertPartyTaxId,
   findPartyById,
   findPartyByOib,
+  findPartyTaxIdById,
+  deletePartyTaxId,
+  isPartyTaxIdOibUniqueViolation,
   listParties,
 } from './infrastructure/repositories/party-repository.js';
 
@@ -73,3 +80,8 @@ export {
   type CreateLegalEntityError,
   createLegalEntity,
 } from './services/create-legal-entity.js';
+export {
+  type CreatePartyInput,
+  type CreatePartyError,
+  createParty,
+} from './services/create-party.js';

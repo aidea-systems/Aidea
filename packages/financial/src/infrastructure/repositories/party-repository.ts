@@ -1,9 +1,16 @@
-import type { LegalEntityId, Oib, PartyId } from '@bi/core';
+import type { LegalEntityId, Oib, PartyId, PartyTaxIdId } from '@bi/core';
 import { type SQL, and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
+import type { Address } from '../../domain/address.js';
+import type { BankAccountInfo } from '../../domain/bank-account-info.js';
+import type { Contact } from '../../domain/contact.js';
 import type { PartyTaxId } from '../../domain/party-tax-id.js';
 import type { Party } from '../../domain/party.js';
 import { type PartyRelationships, type PartyType, parties } from '../db/tables/parties.js';
-import { partyTaxIds } from '../db/tables/party-tax-ids.js';
+import {
+  type PartyTaxIdKind,
+  type PartyTaxIdPartyType,
+  partyTaxIds,
+} from '../db/tables/party-tax-ids.js';
 import type { TenantTx } from '../db/with-tenant-tx.js';
 import {
   groupBy,
@@ -67,6 +74,131 @@ export async function insertParty(tx: TenantTx, data: PartyInsertData): Promise<
     throw new Error('insertParty: returning() yielded no row');
   }
   return rowToPartyExceptTaxIds(row, []);
+}
+
+/**
+ * Insert a non-self Party row, letting the DB generate the `id` via the
+ * `gen_random_uuid()` default. Used by `createParty` for the runtime
+ * write path; the bootstrap-only `insertParty` (above) keeps its
+ * caller-supplied id contract for the LegalEntity↔self-Party atomic
+ * pairing.
+ *
+ * Returns the inserted PartyId only. Callers that need the full hydrated
+ * Party domain object follow up with `findPartyById(tx, id)` once the
+ * dependent tax_id rows are in place — that path runs the row→domain
+ * mapper exactly once and avoids a partial-hydration trap if the caller
+ * inserts taxIds after this call.
+ */
+export type NonSelfPartyInsertData = {
+  tenantId: string;
+  legalEntityId: LegalEntityId;
+  type: Exclude<PartyType, 'self'>;
+  legalName: string;
+  displayName: string;
+  addresses: readonly Address[];
+  contacts: readonly Contact[];
+  bankAccounts: readonly BankAccountInfo[];
+  relationships: PartyRelationships;
+  metadata: Record<string, unknown>;
+};
+
+export async function insertNonSelfParty(
+  tx: TenantTx,
+  data: NonSelfPartyInsertData,
+): Promise<PartyId> {
+  const inserted = await tx
+    .insert(parties)
+    .values({
+      tenantId: data.tenantId,
+      legalEntityId: data.legalEntityId,
+      type: data.type,
+      legalName: data.legalName,
+      displayName: data.displayName,
+      addresses: data.addresses,
+      contacts: data.contacts,
+      bankAccounts: data.bankAccounts,
+      relationships: data.relationships,
+      metadata: data.metadata,
+    })
+    .returning({ id: parties.id });
+  const row = inserted[0];
+  if (!row) {
+    throw new Error('insertNonSelfParty: returning() yielded no row');
+  }
+  return row.id;
+}
+
+/**
+ * Insert one `party_tax_ids` row. Used by `createParty` for initial
+ * tax_ids and by `addPartyTaxId` for individual additions. Throws on
+ * unique-constraint violation; callers translate that to a typed
+ * domain error via `translatePartyTaxIdUniqueViolation`.
+ */
+export type PartyTaxIdInsertData = {
+  tenantId: string;
+  legalEntityId: LegalEntityId;
+  partyId: PartyId;
+  partyType: PartyTaxIdPartyType;
+  kind: PartyTaxIdKind;
+  value: string;
+  country: string | null;
+};
+
+export async function insertPartyTaxId(
+  tx: TenantTx,
+  data: PartyTaxIdInsertData,
+): Promise<PartyTaxId> {
+  const inserted = await tx
+    .insert(partyTaxIds)
+    .values({
+      tenantId: data.tenantId,
+      legalEntityId: data.legalEntityId,
+      partyId: data.partyId,
+      partyType: data.partyType,
+      kind: data.kind,
+      value: data.value,
+      country: data.country,
+    })
+    .returning();
+  const row = inserted[0];
+  if (!row) {
+    throw new Error('insertPartyTaxId: returning() yielded no row');
+  }
+  return rowToPartyTaxId(row);
+}
+
+/**
+ * The unique index `party_tax_ids_legal_entity_oib_unique` enforces
+ * "OIB unique within a LegalEntity for non-self Parties." Callers wrap
+ * `insertPartyTaxId` with try/catch and run the error through this
+ * helper, which returns `true` iff the error is the OIB-unique violation.
+ *
+ * Defined here (next to the inserts) so the constraint name lives in
+ * exactly one place outside the migration SQL.
+ */
+export function isPartyTaxIdOibUniqueViolation(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false;
+  const record = e as Record<string, unknown>;
+  return (
+    record.code === '23505' && record.constraint_name === 'party_tax_ids_legal_entity_oib_unique'
+  );
+}
+
+export async function findPartyTaxIdById(
+  tx: TenantTx,
+  id: PartyTaxIdId,
+): Promise<PartyTaxId | null> {
+  const rows = await tx.select().from(partyTaxIds).where(eq(partyTaxIds.id, id)).limit(1);
+  const row = rows[0];
+  return row ? rowToPartyTaxId(row) : null;
+}
+
+export async function deletePartyTaxId(tx: TenantTx, id: PartyTaxIdId): Promise<boolean> {
+  const deleted = await tx
+    .delete(partyTaxIds)
+    .where(eq(partyTaxIds.id, id))
+    .returning({ id: partyTaxIds.id });
+  return deleted.length > 0;
 }
 
 export async function findPartyById(tx: TenantTx, id: PartyId): Promise<Party | null> {

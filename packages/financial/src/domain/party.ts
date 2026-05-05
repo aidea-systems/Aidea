@@ -38,3 +38,47 @@ export type Party = {
   readonly createdAt: Date;
   readonly updatedAt: Date;
 };
+
+/**
+ * The exact set of fields `updateParty` may mutate, per ADR 0013. Anything
+ * not listed here is immutable after creation:
+ *   - `id`, `tenantId`, `legalEntityId`, `type`, `createdAt`, `updatedAt`
+ *     are structural / audit fields and never user-mutable.
+ *   - `taxIds` has its own dedicated operations (`addPartyTaxId`,
+ *     `removePartyTaxId`) because of OIB validation and uniqueness
+ *     consequences (ADR 0013's "operations get dedicated services when
+ *     they have unique semantics" carve-out).
+ *   - `isActive` and `deactivatedAt` are owned by `deactivateParty` /
+ *     `reactivateParty` (lifecycle is a separate concern from field
+ *     updates per ADR 0013).
+ *   - `legalName` is intentionally absent — for self-Parties it mirrors
+ *     the parent LegalEntity name and isn't user-editable, and for
+ *     non-self Parties a legal-name change reflects a real
+ *     re-registration that warrants a dedicated `renameParty` service
+ *     with its own audit semantics. See backlog.
+ *
+ * jsonb fields (`addresses`, `contacts`, `bankAccounts`, `metadata`) are
+ * replaced wholesale on update, not merged. `relationships` is the full
+ * record (not `Partial`) for the same reason — callers wanting to flip
+ * one boolean read-modify-write client-side. See ADR 0013.
+ */
+export type UpdatablePartyFields = {
+  displayName: string;
+  addresses: readonly Address[];
+  contacts: readonly Contact[];
+  bankAccounts: readonly BankAccountInfo[];
+  relationships: PartyRelationships;
+  metadata: Record<string, unknown>;
+};
+
+/**
+ * One entry in `Party.metadata.lifecycle_history`. The array is appended
+ * to by `deactivateParty` / `reactivateParty`; `occurredAt` is the ISO
+ * timestamp of the operation. Stopgap until the dedicated audit-log
+ * entity lands — see backlog.
+ */
+export type LifecycleHistoryEntry = {
+  readonly event: 'deactivate' | 'reactivate';
+  readonly reason: string | null;
+  readonly occurredAt: string;
+};
