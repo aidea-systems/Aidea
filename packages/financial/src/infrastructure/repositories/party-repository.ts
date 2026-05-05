@@ -201,6 +201,110 @@ export async function deletePartyTaxId(tx: TenantTx, id: PartyTaxIdId): Promise<
   return deleted.length > 0;
 }
 
+/**
+ * Apply a partial-update over the mutable subset of Party fields per
+ * ADR 0013. Only keys present in `fields` are written; absent keys are
+ * left untouched. jsonb fields replace wholesale (no merge), consistent
+ * with ADR 0013's "callers wanting partial change to a jsonb field
+ * read-modify-write the full new value" rule.
+ *
+ * Empty `fields` is a true no-op: no UPDATE is issued and `updated_at`
+ * is preserved. Idempotency consumers (PATCH with empty body) rely on
+ * this — see ADR 0013.
+ */
+export type UpdatablePartyRowFields = {
+  displayName?: string;
+  addresses?: readonly Address[];
+  contacts?: readonly Contact[];
+  bankAccounts?: readonly BankAccountInfo[];
+  relationships?: PartyRelationships;
+  metadata?: Record<string, unknown>;
+};
+
+export async function updatePartyFields(
+  tx: TenantTx,
+  id: PartyId,
+  fields: UpdatablePartyRowFields,
+): Promise<void> {
+  // Build the SET payload only from keys actually present. We keep
+  // `updated_at` in the SET so the column always advances when at least
+  // one field is provided; for an empty input we skip the UPDATE
+  // entirely to preserve the no-op contract.
+  const set: Record<string, unknown> = {};
+  if (fields.displayName !== undefined) set.displayName = fields.displayName;
+  if (fields.addresses !== undefined) set.addresses = fields.addresses;
+  if (fields.contacts !== undefined) set.contacts = fields.contacts;
+  if (fields.bankAccounts !== undefined) set.bankAccounts = fields.bankAccounts;
+  if (fields.relationships !== undefined) set.relationships = fields.relationships;
+  if (fields.metadata !== undefined) set.metadata = fields.metadata;
+
+  if (Object.keys(set).length === 0) return;
+  set.updatedAt = sql`now()`;
+
+  await tx.update(parties).set(set).where(eq(parties.id, id));
+}
+
+/**
+ * Replace `parties.metadata` wholesale with `metadata`. Used by the
+ * lifecycle services (`deactivateParty`, `reactivateParty`) which
+ * read-modify-write `metadata.lifecycle_history` rather than building
+ * jsonb expressions in SQL — ADR 0013's replace-not-merge rule applies
+ * here too, and read-modify-write keeps the lifecycle helpers simple.
+ *
+ * Distinct from `updatePartyFields({ metadata })` so the lifecycle path
+ * can also set `is_active` / `deactivated_at` in the same UPDATE.
+ */
+export async function replacePartyMetadata(
+  tx: TenantTx,
+  id: PartyId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx.update(parties).set({ metadata, updatedAt: sql`now()` }).where(eq(parties.id, id));
+}
+
+/**
+ * Set `is_active = false`, `deactivated_at = now()`, and replace
+ * metadata with the provided object (which the caller has already
+ * extended with the new lifecycle_history entry). Single UPDATE so the
+ * three columns advance together.
+ */
+export async function deactivatePartyRow(
+  tx: TenantTx,
+  id: PartyId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(parties)
+    .set({
+      isActive: false,
+      deactivatedAt: sql`now()`,
+      metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(parties.id, id));
+}
+
+/**
+ * Symmetric counterpart to `deactivatePartyRow`. Sets `is_active = true`,
+ * clears `deactivated_at`, replaces metadata with the caller-supplied
+ * value (already extended with the new lifecycle_history entry).
+ */
+export async function reactivatePartyRow(
+  tx: TenantTx,
+  id: PartyId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(parties)
+    .set({
+      isActive: true,
+      deactivatedAt: null,
+      metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(parties.id, id));
+}
+
 export async function findPartyById(tx: TenantTx, id: PartyId): Promise<Party | null> {
   const rows = await tx.select().from(parties).where(eq(parties.id, id)).limit(1);
   const row = rows[0];

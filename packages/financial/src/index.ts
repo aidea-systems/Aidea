@@ -57,6 +57,7 @@ export {
   type PartyInsertData,
   type NonSelfPartyInsertData,
   type PartyTaxIdInsertData,
+  type UpdatablePartyRowFields,
   type PartyListFilters,
   type PartyCursor,
   type PartyPage,
@@ -70,6 +71,10 @@ export {
   findPartyByOib,
   findPartyTaxIdById,
   deletePartyTaxId,
+  updatePartyFields,
+  replacePartyMetadata,
+  deactivatePartyRow,
+  reactivatePartyRow,
   isPartyTaxIdOibUniqueViolation,
   listParties,
 } from './infrastructure/repositories/party-repository.js';
@@ -85,3 +90,4 @@ export {
   type CreatePartyError,
   createParty,
 } from './services/create-party.js';
+export { type UpdatePartyError, updateParty } from './services/update-party.js';
