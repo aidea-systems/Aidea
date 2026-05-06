@@ -327,6 +327,42 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Add `conflictingIsActive` to `BankAccountIbanAlreadyExists`
+
+**Why it's here.** Session 1.4 plan called for the `BankAccountIbanAlreadyExists` error variant (in `packages/financial/src/services/create-bank-account.ts:71`) to carry an extra `conflictingIsActive: boolean` flag — distinguishing "an active row holds this IBAN" from "a deactivated row still locks this IBAN." Operators hitting a 409 would have an actionable signal ("deactivate-then-recreate-with-same-IBAN won't work, the deactivated row's lock is unconditional"). The threat-model rationale (intra-tenant only, RLS-scoped) is documented at `packages/financial/test/create-bank-account.integration.test.ts:364`. The field was not implemented in commit 4; only the explanatory comment landed.
+
+**What it'd take.** Two-line repository helper to look up the conflicting row by `(tenant_id, iban)` after catching `bank_accounts_tenant_iban_unique`. Add the field to the error variant. Plumb through the HTTP serializer (already spreads `...e`, so this surfaces automatically). Two unit tests covering the active/inactive cases. Total: ~15 LoC.
+
+**Cost of not fixing.** A 409 with `BankAccountIbanAlreadyExists` is currently ambiguous — the operator doesn't know whether to investigate "who's using this IBAN right now" vs "deactivated row blocking reuse." Bounded; humans usually figure it out by querying the DB.
+
+**Trigger.** First operator ticket where the ambiguity wastes time, or next session that touches `create-bank-account.ts` for any reason.
+
+---
+
+### Make `PartyInactive` create-bank-account variant deterministically testable
+
+**Why it's here.** Session 1.4 left a single `it.skip` at `packages/financial/test/create-bank-account.integration.test.ts:374`. The `PartyInactive` create-error variant is reachable in production via a composite-FK race (Party deactivated between the service's pre-check and the insert), but the only easy way to exercise it deterministically would require deactivating a non-self Party within a test. The session's test surface didn't include a non-self-Party deactivation helper, and adding one for one test was disproportionate. The variant is typed correctly and the catch-and-translate path in the service catches the FK violation; only the explicit happy-path test for the branch is missing.
+
+**What it'd take.** Either (a) add a test-only helper that creates a non-self Party, deactivates it, and uses it as input to `createBankAccount`; or (b) when the codebase grows real test infrastructure for composite-FK race scenarios (mocking the pre-check to pass while the row is concurrently deactivated), exercise this variant inline. (a) is the simpler path.
+
+**Cost of not fixing.** One typed-but-not-asserted error variant; nothing in the runtime path is uncovered by other tests. Cosmetic.
+
+**Trigger.** When the relevant branch in `create-bank-account.ts` is next touched (refactor, new error variant added), or when test infrastructure for similar race scenarios appears for another reason.
+
+---
+
+## Decisions explicitly not tracked
+
+### Service-layer lifecycle helpers extraction (not extracted by design)
+
+**The decision.** Session 1.4 extracted a *route-layer* lifecycle helper (`apps/api/src/http/lib/lifecycle-routes.ts`) and closed the original backlog item ("Lifecycle service helpers extraction when third entity needs lifecycle operations"). The *service-layer* near-duplication — `deactivate-{party,account,bank-account}.ts` and the matching reactivate trio share ~80% of their structure (load → idempotency check → no-op-no-touch → history-append → state-change → refresh) — is not being extracted, and is not on the backlog.
+
+**Why not extract.** Each service has entity-specific context that resists a clean generic: tagged-error variants (Party adds `CannotDeactivateSelfParty`; Account/BankAccount don't), repository function names, the idempotency-check shape (Party's self-Party rejection runs before the idempotency check; Account/BankAccount don't have an equivalent guard), and JSDoc that documents entity-specific reasoning. A higher-order function abstracting these would either expose so many type parameters and callbacks that it's harder to read than three near-identical services, or paper over the entity-specific differences in a way that hides legitimate divergence the next entity might need. The route-layer extraction worked because the route logic is shape-uniform and the entity-specific 409 mapping is a closure parameter that fits cleanly; the service-layer logic has more entity-specific structural variation.
+
+**When to revisit.** If a fourth entity gets lifecycle operations *and* its service body is structurally identical to an existing one (no new entity-specific guards, no new ordering wrinkles), reconsider. Or: if a cross-cutting change to lifecycle semantics (e.g., switching from `metadata.lifecycle_history` jsonb to a dedicated audit-log entity per the existing backlog item) means three near-identical changes instead of one. Until then, the duplication is acceptable.
+
+---
+
 ### Full Croatian standard Kontni plan import
 
 **Why it's here.** Session 1.3b ships a curated 42-account subset of the Croatian Kontni plan in `packages/financial/src/seed-data/kontni-plan.json`. The full standard chart (~200-500 accounts depending on completeness) lands when there's a customer-facing reason to want it complete.

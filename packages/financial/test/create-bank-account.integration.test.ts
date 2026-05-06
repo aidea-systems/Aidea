@@ -361,15 +361,17 @@ describe('createBankAccount: error variants', () => {
     expect(isOk(okB)).toBe(true);
   });
 
-  // Note: this surfaces the conflicting row's `isActive` flag via the
-  // tagged error. Doing so is intra-tenant only — RLS scopes both the
-  // query-back-for-isActive and the offending insert row to the current
-  // tenant — and acceptable per current threat model. If the threat
-  // model tightens around existence-leak inside a tenant, this is the
-  // line to revisit.
-  // (Note above intentionally sits alongside the conflictingIsActive
-  // tests as part of commit 4 documentation; lifecycle test below
-  // stresses the inactive-conflict variant.)
+  // Threat-model note for `BankAccountIbanAlreadyExists`: the error
+  // payload currently carries only `iban`. The plan called for an
+  // additional `conflictingIsActive: boolean` flag so operators could
+  // distinguish "live row holds this IBAN" from "deactivated row locks
+  // this IBAN," but the field was not implemented in commit 4 — see
+  // backlog ("Add `conflictingIsActive` to `BankAccountIbanAlreadyExists`"
+  // in docs/backlog.md). When that lands: surfacing the conflicting
+  // row's `isActive` is intra-tenant only — RLS scopes both the
+  // lookup and the offending insert row to the current tenant — and
+  // acceptable per current threat model. Revisit if the threat model
+  // tightens around existence-leak inside a tenant.
 
   it.skip('PartyInactive variant — exercised by integration if/when a non-self Party API supports deactivation in tests', () => {
     // Reachable in production via composite-FK fallback if the Party
