@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
 import { accountsRoutes } from './http/routes/accounts.js';
+import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { partiesRoutes } from './http/routes/parties.js';
@@ -41,6 +42,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(legalEntitiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(partiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(accountsRoutes, { userDb: opts.userDb });
+    await protectedScope.register(bankAccountsRoutes, { userDb: opts.userDb });
   });
 
   return app;
