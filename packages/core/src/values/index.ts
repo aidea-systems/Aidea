@@ -20,6 +20,9 @@ export type { CurrencyMismatchError, Money } from './money.js';
 export { parseOib } from './oib.js';
 export type { Oib, OibError } from './oib.js';
 
+export { parseIban } from './iban.js';
+export type { Iban, IbanError } from './iban.js';
+
 export { parseLegalEntityId, unsafeLegalEntityId } from './legal-entity-id.js';
 export type { LegalEntityId } from './legal-entity-id.js';
 
