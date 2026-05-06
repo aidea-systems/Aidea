@@ -41,6 +41,7 @@ export {
   type AccountType,
   type NormalBalance,
 } from './infrastructure/db/tables/accounts.js';
+export { bankAccounts } from './infrastructure/db/tables/bank-accounts.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -51,6 +52,7 @@ export type { BankAccountInfo } from './domain/bank-account-info.js';
 export type { PartyTaxId } from './domain/party-tax-id.js';
 export type { Account, UpdatableAccountFields } from './domain/account.js';
 export { parseAccountType, parseNormalBalance, normalBalanceFor } from './domain/account.js';
+export type { BankAccount, UpdatableBankAccountFields } from './domain/bank-account.js';
 export type { LifecycleHistoryEntry } from './domain/lifecycle-history.js';
 export { buildMetadataWithLifecycleEntry } from './domain/lifecycle-history.js';
 
@@ -108,6 +110,25 @@ export {
   deactivateAccountRow,
   reactivateAccountRow,
 } from './infrastructure/repositories/account-repository.js';
+
+export {
+  type BankAccountInsertData,
+  type BankAccountListFilters,
+  type BankAccountCursor,
+  type BankAccountPage,
+  type UpdatableBankAccountRowFields,
+  insertBankAccount,
+  findBankAccountById,
+  findBankAccountByIban,
+  listBankAccounts,
+  updateBankAccountFields,
+  replaceBankAccountMetadata,
+  deactivateBankAccountRow,
+  reactivateBankAccountRow,
+  isBankAccountIbanUniqueViolation,
+  isBankAccountPartyInLegalEntityFkViolation,
+  isBankAccountLinkedAccountInLegalEntityFkViolation,
+} from './infrastructure/repositories/bank-account-repository.js';
 
 // Services.
 export {

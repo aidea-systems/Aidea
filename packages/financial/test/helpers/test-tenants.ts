@@ -22,26 +22,30 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
 }
 
 /**
- * Removes all `accounts`, `party_tax_ids`, `parties`, and `legal_entities`
- * rows belonging to the financial test tenants. Uses the superuser
- * connection because `app_service` does not have DELETE on these tables
- * (ADR 0009 — no hard deletes via the application path; tests are
- * out-of-band).
+ * Removes all rows belonging to the financial test tenants from
+ * `bank_accounts`, `accounts`, `party_tax_ids`, `parties`, and
+ * `legal_entities`. Uses the superuser connection because `app_service`
+ * does not have DELETE on these tables (ADR 0009 — no hard deletes via
+ * the application path; tests are out-of-band).
  *
- * Wrapped in a single transaction so the bidirectional `DEFERRABLE INITIALLY
- * DEFERRED` FKs between parties and legal_entities validate at COMMIT —
- * rather than statement-by-statement. Other child→parent FKs
- * (`party_tax_ids → parties`, `accounts → legal_entities`,
- * `accounts.parent_id → accounts`) are immediate-mode, so the deletion
- * ordering is: child tables first, then parent (parties + legal_entities
- * within the deferred-FK window).
+ * Wrapped in a single transaction so the bidirectional `DEFERRABLE
+ * INITIALLY DEFERRED` FKs between parties and legal_entities validate
+ * at COMMIT — rather than statement-by-statement. Other child→parent
+ * FKs (`party_tax_ids → parties`, `accounts → legal_entities`,
+ * `accounts.parent_id → accounts`, `bank_accounts → parties`/`accounts`)
+ * are immediate-mode, so the deletion ordering is: child tables first,
+ * then parent (parties + legal_entities within the deferred-FK window).
  *
- * The accounts self-FK on parent_id is NO ACTION (default), checked at
- * end-of-statement, so a single `DELETE FROM app.accounts WHERE tenant_id IN
- * (...)` removes parents and children in one go without ordering hazard.
+ * `bank_accounts` deletes first because it references both `parties`
+ * and `accounts` via composite FKs.
  */
 export async function cleanupFinancialTestData(superuserDb: Database): Promise<void> {
   await superuserDb.transaction(async (tx) => {
+    await tx.execute(
+      sql.raw(
+        `delete from app.bank_accounts where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
+      ),
+    );
     await tx.execute(
       sql.raw(
         `delete from app.accounts where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,

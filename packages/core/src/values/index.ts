@@ -35,4 +35,7 @@ export type { PartyTaxIdId } from './party-tax-id-id.js';
 export { parseAccountId, unsafeAccountId } from './account-id.js';
 export type { AccountId } from './account-id.js';
 
+export { parseBankAccountId, unsafeBankAccountId } from './bank-account-id.js';
+export type { BankAccountId } from './bank-account-id.js';
+
 export type { InvalidIdError } from './uuid-id.js';
