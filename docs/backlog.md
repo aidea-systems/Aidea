@@ -255,6 +255,78 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
+### Encrypt `bank_accounts.adapter_config` at rest
+
+**Why it's here.** Surfaced in Session 1.4. `BankAccount.adapter_config` (jsonb) holds adapter-specific configuration including OAuth tokens and credential references for bank-portal integrations. In 1.4 it's plain jsonb — readable by anyone with `app_user` access to the row. RLS scopes visibility to the owning tenant, but inside a tenant the column is in cleartext.
+
+**What it'd take.** A secrets-manager dependency (Supabase Vault, AWS Secrets Manager, or similar) wired in at the composition root, plus an envelope-encryption layer in the BankAccount repository — encrypt on insert/update, decrypt on read. The CHECK is no good; the value is opaque from the DB's perspective. Adapter integrations should read decrypted values via the domain `BankAccount` rather than touching `adapter_config` directly.
+
+**Cost of not fixing.** Credentials sit in cleartext. Operationally tolerable while no real integrations write secrets, but the moment the first adapter lands this becomes a serious gap.
+
+**Trigger.** First adapter that writes a real credential (bank-portal OAuth token, API key) into `adapter_config`.
+
+---
+
+### Cross-table currency-coupling DB trigger for `bank_accounts.currency` vs `accounts.currency`
+
+**Why it's here.** Surfaced in Session 1.4. `createBankAccount` and `updateBankAccount` enforce currency coupling at the application layer: when `linked_account_id` is set and the linked Account has a non-null currency, it must equal the BankAccount's currency. The DB has no equivalent constraint — a service-bypass write (raw SQL with the service-role connection, or a future adapter that misuses the repository) could violate the invariant.
+
+**What it'd take.** A row-level trigger on `app.bank_accounts` (BEFORE INSERT OR UPDATE) that joins to `app.accounts` and rejects mismatched non-null currencies. The trigger needs to handle the linked-Account-currency-changes-later case (out of scope here, but worth flagging as a separate trigger on `app.accounts` UPDATE).
+
+**Cost of not fixing.** Application-layer enforcement only. Bypassed by raw SQL; bypassed by any future adapter that doesn't go through `createBankAccount` / `updateBankAccount`. Defense-in-depth, not foundational.
+
+**Trigger.** Any of: (a) first incident where the application-layer check is bypassed in production; (b) the first adapter that writes BankAccount rows directly; (c) deliberate hardening sweep.
+
+---
+
+### Post `bank_accounts.opening_balance` as an opening Transaction
+
+**Why it's here.** Surfaced in Session 1.4. `BankAccount.opening_balance` is stored as a column for Phase 1, but the "post it as a real opening Transaction" half is deferred to Phase 2 (when Transaction / TransactionLeg / Period land). The column exists so adapters and services can persist the value at create time; the bookkeeping side waits.
+
+**What it'd take.** Once Transaction lands: a service that reads `opening_balance` for each new BankAccount and posts a balanced Transaction crediting opening-equity (or opening-balances) and debiting the linked GL account (via `linked_account_id`). For BankAccounts created before Phase 2, a one-shot backfill that does the same retroactively, dated as the BankAccount's `created_at`. Negative `opening_balance` (overdraft) flips the sides accordingly.
+
+**Cost of not fixing.** Until then, BankAccount opening balances exist as a column but aren't reflected in account balances. Reporting that aggregates over Account postings will under-count by the sum of opening balances.
+
+**Trigger.** Phase 2 begins (Transaction/TransactionLeg).
+
+---
+
+### `relinkBankAccount` — true rebind of an already-linked BankAccount
+
+**Why it's here.** Surfaced in Session 1.4. `updateBankAccount` allows `linkedAccountId` transitions `null → set` and `set → null`, but rejects `set → different non-null` with `LinkedAccountAlreadySet`. The rebind case has stronger consequences once Phase 2 posting history exists — historical TransactionLegs reference the chart structure — so it warrants a dedicated operation with audit semantics.
+
+**What it'd take.** Service `relinkBankAccount(id, newLinkedAccountId, reason?)`. Validates same-LE and currency-coupling like the create path. Once Phase 2 lands, also need to decide policy on existing posting history (block if any postings exist? require an explicit "I know what I'm doing" flag? automatically rebalance?). HTTP wiring as a dedicated POST endpoint.
+
+**Cost of not fixing.** Workaround is `set → null → set` (two PATCH requests), which works in 1.4 but loses the audit trail. Bounded.
+
+**Trigger.** First customer-driven need to rebind, or Phase 2 lands and the policy decision becomes urgent.
+
+---
+
+### `changeBankAccountCurrency` — currency reclassification
+
+**Why it's here.** Surfaced in Session 1.4. `BankAccount.currency` is create-only via `UpdatableBankAccountFields`. Changing currency mid-life would break Phase 2's eventual TransactionLeg currency-pinning constraints. Parallel to backlog'd `changeAccountCurrency`.
+
+**What it'd take.** Same shape as `changeAccountCurrency` will: dedicated service with explicit FX semantics (revalue existing postings? force the user to deactivate-and-recreate?), audited via `metadata.lifecycle_history`. The exact policy lands when posting history exists.
+
+**Cost of not fixing.** Workaround is "deactivate the old, create a new one with the right currency." Loses the audit trail of "this is the same operational account, just reclassified."
+
+**Trigger.** First customer ask, OR Phase 2's currency-pinning constraints land and the operational policy gap becomes obvious.
+
+---
+
+### `transferBankAccountOwnership` — reassign a BankAccount to a different Party
+
+**Why it's here.** Surfaced in Session 1.4. `BankAccount.partyId` is create-only. Real-world scenarios from `docs/domain-model.md` (shared accounts, trust accounts, joint operations) sometimes require reassigning a bank account to a different Party — these are *transfers* with audit consequences, not field edits.
+
+**What it'd take.** Service `transferBankAccountOwnership(id, newPartyId, reason)`. Validates same-LE and Party-active, audited via `metadata.lifecycle_history`. Posting history (Phase 2) likely doesn't reference `partyId` directly — postings reference Accounts — so the transfer is structurally simpler than `relinkBankAccount`. Policy question: does the original Party retain any read view of the BankAccount? Answer probably depends on the customer scenario.
+
+**Cost of not fixing.** Bounded — most BankAccounts never transfer. The workaround is deactivate + create-new, which loses identity continuity.
+
+**Trigger.** First customer ask for shared/trust account scenarios.
+
+---
+
 ### Full Croatian standard Kontni plan import
 
 **Why it's here.** Session 1.3b ships a curated 42-account subset of the Croatian Kontni plan in `packages/financial/src/seed-data/kontni-plan.json`. The full standard chart (~200-500 accounts depending on completeness) lands when there's a customer-facing reason to want it complete.
@@ -264,18 +336,6 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 **Cost of not fixing.** Customers without an existing chart of accounts get the curated subset and extend it manually. Bounded.
 
 **Trigger.** First customer onboarding without an existing chart, or first ask for Croatian-standard-compliance reporting that requires the full code set.
-
----
-
-### Lifecycle service helpers extraction when third entity needs lifecycle operations
-
-**Why it's here.** Surfaced in Session 1.3b. The lifecycle services (`deactivateParty`/`deactivateAccount` and reactivate counterparts) share substantial structure: lookup, idempotency check, no-op-no-touch, history-append, state-change, refresh. `LifecycleHistoryEntry` and `buildMetadataWithLifecycleEntry` were extracted to `domain/lifecycle-history.ts` once Account became the second consumer; the orchestration code itself was deliberately not extracted because two consumers with entity-specific context (error kinds, repository function names, idempotency check shape) make a generic helper too wide.
-
-**What it'd take.** Once a third entity needs lifecycle (BankAccount likely first, Invoice has its own state machine so unlikely), evaluate whether a generic helper crystallizes cleanly. Likely shape: a higher-order function that takes the entity loader, the row-update helper, the entity-specific not-found error, and produces the deactivate/reactivate pair.
-
-**Cost of not fixing.** Two near-identical implementations to maintain. Each is ~80 lines; bug fixes touch both.
-
-**Trigger.** When BankAccount or another tenant-scoped entity adds deactivate/reactivate.
 
 ---
 
