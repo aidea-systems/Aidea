@@ -353,26 +353,6 @@ export function parseUpdatePartyBody(
 }
 
 /**
- * POST /deactivate and POST /reactivate share a body shape: an optional
- * `reason` string. Empty body, missing body, and `{}` all map to "no
- * reason." Extra keys are rejected.
- */
-const lifecycleBodySchema = z.object({ reason: z.string().min(1).optional() }).strict();
-
-export type LifecycleValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
-
-export function parseLifecycleBody(
-  raw: unknown,
-): Result<{ reason: string | undefined }, LifecycleValidationError> {
-  const candidate = raw === null || raw === undefined ? {} : raw;
-  const parsed = lifecycleBodySchema.safeParse(candidate);
-  if (!parsed.success) {
-    return err({ kind: 'InvalidBody', issues: parsed.error.issues });
-  }
-  return ok({ reason: parsed.data.reason });
-}
-
-/**
  * POST /v1/parties/:id/tax-ids body. The kind enum mirrors the closed
  * set on `party_tax_ids.kind`; the value's OIB-format check happens
  * inside the service via `parseOib` (so the same validation runs for

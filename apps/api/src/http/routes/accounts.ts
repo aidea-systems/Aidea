@@ -1,4 +1,4 @@
-import { isOk, match } from '@bi/core';
+import { isOk, match, parseAccountId } from '@bi/core';
 import {
   type Account,
   type Database,
@@ -16,12 +16,12 @@ import {
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';
+import { registerLifecycleRoutes } from '../lib/lifecycle-routes.js';
 import {
   type ListAccountsValidationError,
   parseAccountIdPathParam,
   parseCreateAccountBody,
   parseImportKontniPlanBody,
-  parseLifecycleBody,
   parseListAccountsQuery,
   parseUpdateAccountBody,
 } from '../validation/accounts.js';
@@ -155,52 +155,25 @@ export const accountsRoutes: FastifyPluginAsync<AccountsRoutesOptions> = async (
     });
   });
 
-  app.post('/v1/accounts/:id/deactivate', async (request, reply) => {
-    const path = parseAccountIdPathParam(request.params);
-    if (path.kind === 'invalid_path_param') {
-      return reply.code(400).send({ error: 'invalid_path_param' });
-    }
-    if (path.kind === 'invalid_account_id') {
-      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
-    }
-    const body = parseLifecycleBody(request.body);
-    if (!isOk(body)) {
-      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
-    }
-    const result = await deactivateAccount(opts.userDb, path.id, body.value.reason);
-    return match(result, {
-      ok: (a) => reply.code(200).send(serializeAccount(a)),
-      err: (e) => {
-        switch (e.kind) {
-          case 'AccountNotFound':
-            return reply.code(404).send({ error: 'account_not_found', ...e });
-        }
-      },
-    });
-  });
-
-  app.post('/v1/accounts/:id/reactivate', async (request, reply) => {
-    const path = parseAccountIdPathParam(request.params);
-    if (path.kind === 'invalid_path_param') {
-      return reply.code(400).send({ error: 'invalid_path_param' });
-    }
-    if (path.kind === 'invalid_account_id') {
-      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
-    }
-    const body = parseLifecycleBody(request.body);
-    if (!isOk(body)) {
-      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
-    }
-    const result = await reactivateAccount(opts.userDb, path.id, body.value.reason);
-    return match(result, {
-      ok: (a) => reply.code(200).send(serializeAccount(a)),
-      err: (e) => {
-        switch (e.kind) {
-          case 'AccountNotFound':
-            return reply.code(404).send({ error: 'account_not_found', ...e });
-        }
-      },
-    });
+  registerLifecycleRoutes(app, opts.userDb, {
+    basePath: '/v1/accounts',
+    entityName: 'account',
+    parseId: parseAccountId,
+    deactivate: deactivateAccount,
+    reactivate: reactivateAccount,
+    serialize: serializeAccount,
+    mapDeactivateError: (e) => {
+      switch (e.kind) {
+        case 'AccountNotFound':
+          return { status: 404, body: { error: 'account_not_found', ...e } };
+      }
+    },
+    mapReactivateError: (e) => {
+      switch (e.kind) {
+        case 'AccountNotFound':
+          return { status: 404, body: { error: 'account_not_found', ...e } };
+      }
+    },
   });
 
   // ---- Tree-aware read endpoints ----

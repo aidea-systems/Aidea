@@ -1,4 +1,4 @@
-import { isOk, match } from '@bi/core';
+import { isOk, match, parsePartyId } from '@bi/core';
 import {
   type Database,
   type Party,
@@ -16,11 +16,11 @@ import {
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';
+import { registerLifecycleRoutes } from '../lib/lifecycle-routes.js';
 import {
   type ListPartiesValidationError,
   parseAddTaxIdBody,
   parseCreatePartyBody,
-  parseLifecycleBody,
   parseListPartiesQuery,
   parsePartyIdPathParam,
   parsePartyTaxIdsPathParams,
@@ -137,56 +137,29 @@ export const partiesRoutes: FastifyPluginAsync<PartiesRoutesOptions> = async (ap
     });
   });
 
-  app.post('/v1/parties/:id/deactivate', async (request, reply) => {
-    const path = parsePartyIdPathParam(request.params);
-    if (path.kind === 'invalid_path_param') {
-      return reply.code(400).send({ error: 'invalid_path_param' });
-    }
-    if (path.kind === 'invalid_party_id') {
-      return reply.code(400).send({ error: 'invalid_party_id', details: path.details });
-    }
-    const body = parseLifecycleBody(request.body);
-    if (!isOk(body)) {
-      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
-    }
-    const result = await deactivateParty(opts.userDb, path.id, body.value.reason);
-    return match(result, {
-      ok: (p) => reply.code(200).send(serializeParty(p)),
-      err: (e) => {
-        switch (e.kind) {
-          case 'PartyNotFound':
-            return reply.code(404).send({ error: 'party_not_found', ...e });
-          case 'CannotDeactivateSelfParty':
-            return reply.code(409).send({ error: e.kind, ...e });
-        }
-      },
-    });
-  });
-
-  app.post('/v1/parties/:id/reactivate', async (request, reply) => {
-    const path = parsePartyIdPathParam(request.params);
-    if (path.kind === 'invalid_path_param') {
-      return reply.code(400).send({ error: 'invalid_path_param' });
-    }
-    if (path.kind === 'invalid_party_id') {
-      return reply.code(400).send({ error: 'invalid_party_id', details: path.details });
-    }
-    const body = parseLifecycleBody(request.body);
-    if (!isOk(body)) {
-      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
-    }
-    const result = await reactivateParty(opts.userDb, path.id, body.value.reason);
-    return match(result, {
-      ok: (p) => reply.code(200).send(serializeParty(p)),
-      err: (e) => {
-        switch (e.kind) {
-          case 'PartyNotFound':
-            return reply.code(404).send({ error: 'party_not_found', ...e });
-          case 'CannotReactivateSelfParty':
-            return reply.code(409).send({ error: e.kind, ...e });
-        }
-      },
-    });
+  registerLifecycleRoutes(app, opts.userDb, {
+    basePath: '/v1/parties',
+    entityName: 'party',
+    parseId: parsePartyId,
+    deactivate: deactivateParty,
+    reactivate: reactivateParty,
+    serialize: serializeParty,
+    mapDeactivateError: (e) => {
+      switch (e.kind) {
+        case 'PartyNotFound':
+          return { status: 404, body: { error: 'party_not_found', ...e } };
+        case 'CannotDeactivateSelfParty':
+          return { status: 409, body: { error: e.kind, ...e } };
+      }
+    },
+    mapReactivateError: (e) => {
+      switch (e.kind) {
+        case 'PartyNotFound':
+          return { status: 404, body: { error: 'party_not_found', ...e } };
+        case 'CannotReactivateSelfParty':
+          return { status: 409, body: { error: e.kind, ...e } };
+      }
+    },
   });
 
   app.post('/v1/parties/:id/tax-ids', async (request, reply) => {

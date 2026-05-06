@@ -270,26 +270,6 @@ export function parseUpdateAccountBody(
 }
 
 /**
- * POST /v1/accounts/:id/{deactivate,reactivate} body — same shape as
- * parties: optional `reason` string. Empty body, missing body, and `{}`
- * all map to "no reason." Extra keys rejected.
- */
-const lifecycleBodySchema = z.object({ reason: z.string().min(1).optional() }).strict();
-
-export type LifecycleValidationError = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
-
-export function parseLifecycleBody(
-  raw: unknown,
-): Result<{ reason: string | undefined }, LifecycleValidationError> {
-  const candidate = raw === null || raw === undefined ? {} : raw;
-  const parsed = lifecycleBodySchema.safeParse(candidate);
-  if (!parsed.success) {
-    return err({ kind: 'InvalidBody', issues: parsed.error.issues });
-  }
-  return ok({ reason: parsed.data.reason });
-}
-
-/**
  * POST /v1/accounts/import body. The Zod schema validates surface
  * shape; the importer service performs domain validation (cycles,
  * missing parents, etc.) and returns structured errors.
