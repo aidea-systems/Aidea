@@ -5,6 +5,10 @@ import {
   createAccount,
   deactivateAccount,
   findAccountById,
+  getAccountAncestors,
+  getAccountDescendants,
+  getAccountSubtree,
+  importKontniPlan,
   listAccounts,
   reactivateAccount,
   updateAccount,
@@ -16,6 +20,7 @@ import {
   type ListAccountsValidationError,
   parseAccountIdPathParam,
   parseCreateAccountBody,
+  parseImportKontniPlanBody,
   parseLifecycleBody,
   parseListAccountsQuery,
   parseUpdateAccountBody,
@@ -35,6 +40,16 @@ import {
  *   PATCH /v1/accounts/:id              — partial update over UpdatableAccountFields
  *   POST  /v1/accounts/:id/deactivate   — lifecycle transition
  *   POST  /v1/accounts/:id/reactivate   — lifecycle transition
+ *
+ * Tree-aware read endpoints (deviating from ADR 0014's pagination
+ * convention — tree results are bounded by the structure, not by
+ * arbitrary user filtering, so no cursor pagination):
+ *   GET   /v1/accounts/:id/descendants
+ *   GET   /v1/accounts/:id/ancestors
+ *   GET   /v1/accounts/:id/subtree
+ *
+ * Bulk import:
+ *   POST  /v1/accounts/import           — Kontni-plan-style chart import
  *
  * Conventions: two-stage Zod-then-domain-parser body validation. Path
  * UUIDs use `z.string()` then domain `parse*` (the `.uuid()` exception
@@ -183,6 +198,91 @@ export const accountsRoutes: FastifyPluginAsync<AccountsRoutesOptions> = async (
         switch (e.kind) {
           case 'AccountNotFound':
             return reply.code(404).send({ error: 'account_not_found', ...e });
+        }
+      },
+    });
+  });
+
+  // ---- Tree-aware read endpoints ----
+  // No pagination — tree results are bounded by the structure, not
+  // by user filtering. ADR 0014's pagination convention is explicitly
+  // deviated from here; backlog covers the addition if a real consumer
+  // hits a tree larger than ~1000 nodes.
+
+  app.get('/v1/accounts/:id/descendants', async (request, reply) => {
+    const path = parseAccountIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_account_id') {
+      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
+    }
+    const root = await withTenantTx(opts.userDb, (tx) => findAccountById(tx, path.id));
+    if (root === null) {
+      return reply.code(404).send({ error: 'account_not_found' });
+    }
+    const accounts = await withTenantTx(opts.userDb, (tx) => getAccountDescendants(tx, path.id));
+    return reply.code(200).send({ accounts: accounts.map(serializeAccount) });
+  });
+
+  app.get('/v1/accounts/:id/ancestors', async (request, reply) => {
+    const path = parseAccountIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_account_id') {
+      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
+    }
+    const account = await withTenantTx(opts.userDb, (tx) => findAccountById(tx, path.id));
+    if (account === null) {
+      return reply.code(404).send({ error: 'account_not_found' });
+    }
+    const accounts = await withTenantTx(opts.userDb, (tx) => getAccountAncestors(tx, path.id));
+    return reply.code(200).send({ accounts: accounts.map(serializeAccount) });
+  });
+
+  app.get('/v1/accounts/:id/subtree', async (request, reply) => {
+    const path = parseAccountIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_account_id') {
+      return reply.code(400).send({ error: 'invalid_account_id', details: path.details });
+    }
+    // Subtree includes the root, so an empty result indicates the root
+    // doesn't exist (or is invisible under RLS). Map that to 404.
+    const accounts = await withTenantTx(opts.userDb, (tx) => getAccountSubtree(tx, path.id));
+    if (accounts.length === 0) {
+      return reply.code(404).send({ error: 'account_not_found' });
+    }
+    return reply.code(200).send({ accounts: accounts.map(serializeAccount) });
+  });
+
+  // ---- Bulk import ----
+
+  app.post('/v1/accounts/import', async (request, reply) => {
+    const parsed = parseImportKontniPlanBody(request.body);
+    if (!isOk(parsed)) {
+      const e = parsed.error;
+      switch (e.kind) {
+        case 'InvalidBody':
+          return reply.code(400).send({ error: 'invalid_body', issues: e.issues });
+        case 'InvalidLegalEntityId':
+          return reply.code(400).send({ error: 'invalid_legal_entity_id', details: e.details });
+      }
+    }
+    const result = await importKontniPlan(opts.userDb, parsed.value);
+    return match(result, {
+      ok: (r) => reply.code(201).send(r),
+      err: (e) => {
+        switch (e.kind) {
+          case 'LegalEntityNotFound':
+            return reply.code(404).send({ error: 'legal_entity_not_found', ...e });
+          case 'DuplicateCodeInImport':
+          case 'ParentCodeNotInImport':
+          case 'InvalidAccountType':
+          case 'CycleDetected':
+            return reply.code(400).send({ error: e.kind, ...e });
         }
       },
     });

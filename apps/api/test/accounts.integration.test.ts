@@ -935,3 +935,263 @@ describe('POST /v1/accounts/:id/reactivate', () => {
     expect(r.body.isActive).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Tree-aware read endpoints + import POST
+// ---------------------------------------------------------------------------
+
+/**
+ * Build a small three-level tree under one LE for the tree-endpoint
+ * tests. Returns the LE plus a code→id map.
+ */
+async function buildHttpTree(token: string, oib = OIB_RAW_A) {
+  const le = await seedLegalEntity(TENANT_A, oib);
+  const byCode = new Map<string, string>();
+
+  async function ins(
+    code: string,
+    parentCode: string | null,
+    isPostable: boolean,
+  ): Promise<string> {
+    const parent = parentCode === null ? undefined : byCode.get(parentCode);
+    if (parentCode !== null && parent === undefined) {
+      throw new Error(`buildHttpTree: parent ${parentCode} not yet inserted`);
+    }
+    const a = await createAccountViaApi(token, {
+      legalEntityId: le.id,
+      code,
+      name: `Acct ${code}`,
+      accountType: 'asset',
+      isPostable,
+      ...(parent !== undefined ? { parentId: parent } : {}),
+    });
+    byCode.set(code, a.id);
+    return a.id;
+  }
+
+  await ins('1', null, false);
+  await ins('10', '1', false);
+  await ins('11', '1', false);
+  await ins('100', '10', true);
+  await ins('101', '10', true);
+  await ins('110', '11', true);
+  await ins('111', '11', true);
+
+  return { le, byCode };
+}
+
+describe('GET /v1/accounts/:id/descendants', () => {
+  it('returns empty for a leaf', async () => {
+    const token = await signTestJwt(USER_A);
+    const { byCode } = await buildHttpTree(token);
+    const leafId = byCode.get('100');
+    if (!leafId) throw new Error('fixture');
+    const { status, body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts/${leafId}/descendants`,
+    );
+    expect(status).toBe(200);
+    expect(body.accounts).toEqual([]);
+  });
+
+  it('returns 6 descendants of root, ordered by depth then code', async () => {
+    const token = await signTestJwt(USER_A);
+    const { byCode } = await buildHttpTree(token);
+    const rootId = byCode.get('1');
+    if (!rootId) throw new Error('fixture');
+    const { status, body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts/${rootId}/descendants`,
+    );
+    expect(status).toBe(200);
+    expect(body.accounts.map((a) => a.code)).toEqual(['10', '11', '100', '101', '110', '111']);
+  });
+
+  it('returns 404 for a non-existent root', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/accounts/00000000-0000-0000-0000-000000000777/descendants',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('cross-tenant: hides the tree under a different tenant', async () => {
+    const tokenA = await signTestJwt(USER_A);
+    const tokenB = await signTestJwt(USER_B);
+    const { byCode } = await buildHttpTree(tokenA);
+    const rootId = byCode.get('1');
+    if (!rootId) throw new Error('fixture');
+    const res = await app.inject({
+      method: 'GET',
+      url: `/v1/accounts/${rootId}/descendants`,
+      headers: { authorization: `Bearer ${tokenB}` },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('GET /v1/accounts/:id/ancestors', () => {
+  it('returns empty for a top-level account', async () => {
+    const token = await signTestJwt(USER_A);
+    const { byCode } = await buildHttpTree(token);
+    const rootId = byCode.get('1');
+    if (!rootId) throw new Error('fixture');
+    const { body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts/${rootId}/ancestors`,
+    );
+    expect(body.accounts).toEqual([]);
+  });
+
+  it('returns parent-up-to-root for a leaf', async () => {
+    const token = await signTestJwt(USER_A);
+    const { byCode } = await buildHttpTree(token);
+    const leafId = byCode.get('100');
+    if (!leafId) throw new Error('fixture');
+    const { body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts/${leafId}/ancestors`,
+    );
+    expect(body.accounts.map((a) => a.code)).toEqual(['10', '1']);
+  });
+});
+
+describe('GET /v1/accounts/:id/subtree', () => {
+  it('returns single-element array for a leaf', async () => {
+    const token = await signTestJwt(USER_A);
+    const { byCode } = await buildHttpTree(token);
+    const leafId = byCode.get('100');
+    if (!leafId) throw new Error('fixture');
+    const { body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts/${leafId}/subtree`,
+    );
+    expect(body.accounts.map((a) => a.code)).toEqual(['100']);
+  });
+
+  it('returns root plus all descendants', async () => {
+    const token = await signTestJwt(USER_A);
+    const { byCode } = await buildHttpTree(token);
+    const rootId = byCode.get('1');
+    if (!rootId) throw new Error('fixture');
+    const { body } = await getJson<{ accounts: { code: string }[] }>(
+      token,
+      `/v1/accounts/${rootId}/subtree`,
+    );
+    expect(body.accounts.map((a) => a.code)).toEqual(['1', '10', '11', '100', '101', '110', '111']);
+  });
+
+  it('returns 404 for non-existent root', async () => {
+    const token = await signTestJwt(USER_A);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/accounts/00000000-0000-0000-0000-000000000888/subtree',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('POST /v1/accounts/import', () => {
+  const SAMPLE_BODY = (legalEntityId: string) => ({
+    legalEntityId,
+    accounts: [
+      { code: '1', name: 'Assets', accountType: 'asset', isPostable: false, parent: null },
+      { code: '1000', name: 'Cash', accountType: 'asset', isPostable: true, parent: '1' },
+      { code: '4', name: 'Revenue', accountType: 'revenue', isPostable: false, parent: null },
+      { code: '4100', name: 'Sales', accountType: 'revenue', isPostable: true, parent: '4' },
+    ],
+  });
+
+  it('happy path: 201 with { created: total, skipped: 0 }', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{
+      created: number;
+      skipped: number;
+      total: number;
+    }>(token, '/v1/accounts/import', SAMPLE_BODY(le.id));
+    expect(status).toBe(201);
+    expect(body.created).toBe(4);
+    expect(body.skipped).toBe(0);
+    expect(body.total).toBe(4);
+  });
+
+  it('idempotent rerun: 201 with { created: 0, skipped: total }', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    await postJson(token, '/v1/accounts/import', SAMPLE_BODY(le.id));
+    const { status, body } = await postJson<{
+      created: number;
+      skipped: number;
+    }>(token, '/v1/accounts/import', SAMPLE_BODY(le.id));
+    expect(status).toBe(201);
+    expect(body.created).toBe(0);
+    expect(body.skipped).toBe(4);
+  });
+
+  it('400 ParentCodeNotInImport when input references missing parent', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts/import', {
+      legalEntityId: le.id,
+      accounts: [
+        { code: 'C', name: 'Orphan', accountType: 'asset', isPostable: true, parent: 'GHOST' },
+      ],
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('ParentCodeNotInImport');
+  });
+
+  it('400 CycleDetected for cyclic input', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts/import', {
+      legalEntityId: le.id,
+      accounts: [
+        { code: 'A', name: 'A', accountType: 'asset', isPostable: false, parent: 'B' },
+        { code: 'B', name: 'B', accountType: 'asset', isPostable: false, parent: 'A' },
+      ],
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('CycleDetected');
+  });
+
+  it('400 DuplicateCodeInImport for duplicate codes', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts/import', {
+      legalEntityId: le.id,
+      accounts: [
+        { code: '1', name: 'A', accountType: 'asset', isPostable: false, parent: null },
+        { code: '1', name: 'B', accountType: 'asset', isPostable: false, parent: null },
+      ],
+    });
+    expect(status).toBe(400);
+    expect(body.error).toBe('DuplicateCodeInImport');
+  });
+
+  it('404 for non-existent legalEntityId', async () => {
+    const token = await signTestJwt(USER_A);
+    const { status, body } = await postJson<{ error: string }>(token, '/v1/accounts/import', {
+      legalEntityId: '00000000-0000-0000-0000-0000000000fa',
+      accounts: SAMPLE_BODY('').accounts,
+    });
+    expect(status).toBe(404);
+    expect(body.error).toBe('legal_entity_not_found');
+  });
+
+  it('cross-tenant LegalEntity: 404 (RLS hides it)', async () => {
+    const tokenB = await signTestJwt(USER_B);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const { status, body } = await postJson<{ error: string }>(
+      tokenB,
+      '/v1/accounts/import',
+      SAMPLE_BODY(le.id),
+    );
+    expect(status).toBe(404);
+    expect(body.error).toBe('legal_entity_not_found');
+  });
+});

@@ -14,6 +14,7 @@ import {
   type AccountListFilters,
   type CreateAccountInput,
   DEFAULT_LIST_LIMIT,
+  type ImportKontniPlanInput,
   MAX_LIST_LIMIT,
   SEARCH_MIN_LENGTH,
   type UpdatableAccountFields,
@@ -286,4 +287,64 @@ export function parseLifecycleBody(
     return err({ kind: 'InvalidBody', issues: parsed.error.issues });
   }
   return ok({ reason: parsed.data.reason });
+}
+
+/**
+ * POST /v1/accounts/import body. The Zod schema validates surface
+ * shape; the importer service performs domain validation (cycles,
+ * missing parents, etc.) and returns structured errors.
+ */
+export const importKontniPlanBodySchema = z
+  .object({
+    legalEntityId: z.string(),
+    accounts: z.array(
+      z
+        .object({
+          code: z.string().min(1),
+          name: z.string().min(1),
+          accountType: accountTypeEnum,
+          isPostable: z.boolean(),
+          parent: z.union([z.string().min(1), z.null()]),
+          description: z.union([z.string().min(1), z.null()]).optional(),
+          currency: currencyEnum.optional(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export type ImportKontniPlanValidationError =
+  | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+  | { kind: 'InvalidLegalEntityId'; details: InvalidIdError };
+
+export function parseImportKontniPlanBody(
+  raw: unknown,
+): Result<ImportKontniPlanInput, ImportKontniPlanValidationError> {
+  const shape = importKontniPlanBodySchema.safeParse(raw);
+  if (!shape.success) {
+    return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  }
+  const body = shape.data;
+
+  const legalEntityIdResult = parseLegalEntityId(body.legalEntityId);
+  if (!isOk(legalEntityIdResult)) {
+    return err({ kind: 'InvalidLegalEntityId', details: legalEntityIdResult.error });
+  }
+
+  // Drop explicitly-undefined optional fields so exactOptionalPropertyTypes
+  // is happy on assignment.
+  const accounts = body.accounts.map((a) => {
+    const out: ImportKontniPlanInput['accounts'][number] = {
+      code: a.code,
+      name: a.name,
+      accountType: a.accountType,
+      isPostable: a.isPostable,
+      parent: a.parent,
+    };
+    if (a.description !== undefined) out.description = a.description;
+    if (a.currency !== undefined) out.currency = a.currency;
+    return out;
+  });
+
+  return ok({ legalEntityId: legalEntityIdResult.value, accounts });
 }
