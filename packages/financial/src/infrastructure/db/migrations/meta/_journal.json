@@ -71,6 +71,20 @@
       "when": 1778803200000,
       "tag": "0009_accounts_metadata",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1778889600000,
+      "tag": "0010_parties_id_legal_entity_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1778889700000,
+      "tag": "0011_bank_accounts",
+      "breakpoints": true
     }
   ]
 }
