@@ -207,18 +207,92 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 
 ---
 
-### Automated DB-level invariant tests for schema constraints
+### `renameAccount` operation for code changes
 
-**Why it's here.** Surfaced during Session 1.3a verification. Manual `psql` confirmed three DB-layer invariants for `app.accounts`: the cross-field CHECK rejects `(asset, credit)` and `(liability, debit)`, and the composite FK rejects cross-LE parent insertion (`accounts_parent_fk`). These checks are the schema-layer backstop for the application-layer enforcement; they need exercising independently of the service path because the service derives `normalBalance` (so it can't produce a mismatch on its own) and pre-checks parent LE membership (so the FK's rejection branch is never reached via service code).
+**Why it's here.** Surfaced in Session 1.3b. `UpdatableAccountFields` excludes `code` because the code is the natural key on `(legal_entity_id, code)` and would break references in postings (when those exist) if changed mid-life. A separate `renameAccount` service handles the rare reclassification case with its own audit semantics.
 
-**What it'd take.** A new test file (likely `packages/financial/test/schema-invariants.integration.test.ts`) that uses the service-mode DB to issue raw SQL inserts violating each invariant and asserts the constraint name in the error. Seeds: cross-field CHECK both directions, cross-LE parent FK, the future analogous patterns (e.g., `currency` CHECK once non-null currencies start being used; the eventual TransactionLeg balanced-debits-credits invariant once Transactions land).
+**What it'd take.** Service operation that takes `(accountId, newCode)`, validates the new code is unique within the LE, updates the row, and appends a `code_history` audit entry to `metadata` (or to the audit-log entity once that lands). Posting-aware logic to follow once Transactions exist: blocked unless the account has zero postings, or requires a "rename" flag with downstream posting reference updates.
 
-**Cost of not fixing.** Today, the cross-field CHECK and composite FK are only verified by the manual psql session at the time of session verification; subsequent migrations could accidentally drop or weaken them and CI wouldn't notice (the service path can't produce the violation, and we don't have a test that goes around the service). Bounded risk while the schema is small; grows with each new entity that adds DB-layer invariants.
+**Cost of not fixing.** Bounded today (no postings exist; reclassification can be done by manual SQL with the inserter's accountability). Becomes load-bearing once Invoices/Payments reference accounts.
 
-**Trigger.** Likely fold into Session 1.3b alongside the tree-aware operations (which will introduce additional DB-layer invariants worth testing).
+**Trigger.** First customer ask for "rename this account without losing history" or first session that adds Transactions.
+
+---
+
+### `reparentAccount` operation for tree restructuring
+
+**Why it's here.** Surfaced in Session 1.3b. `UpdatableAccountFields` excludes `parentId` because reparenting an account has cascading implications for descendants (their root path changes, rollup reporting changes, descendant queries break for callers that cached an ancestor's id).
+
+**What it'd take.** Service operation that takes `(accountId, newParentId)`, validates the new parent shares the LE (composite FK enforces this at the schema layer), checks for cycle introduction (rejecting `reparent(A, descendantOfA)`), and either rejects accounts with descendants or supports cascade-aware reparenting. Decision: explicit-cascade or rejection.
+
+**Cost of not fixing.** Same as renameAccount — bounded today, blocks reorgs once postings reference accounts.
+
+**Trigger.** First customer ask for chart restructuring; first session adding Transactions.
+
+---
+
+### `changeAccountCurrency` for multi-to-pinned conversions
+
+**Why it's here.** Surfaced in Session 1.3b. `UpdatableAccountFields` excludes `currency` because changing it (multi-currency → pinned, or pinned to a different currency) has implications for the eventual TransactionLeg currency-pinning constraint and for FX revaluation.
+
+**What it'd take.** Service operation that takes `(accountId, newCurrency)` and validates against any existing postings. Implementation tied to whether the BankAccount/TransactionLeg currency-pinning is already in place.
+
+**Cost of not fixing.** Zero today; matters once posting-side currency constraints exist.
+
+**Trigger.** Session that introduces TransactionLeg currency-pinning.
+
+---
+
+### `deactivateAccountTree` — cascading deactivation
+
+**Why it's here.** Surfaced in Session 1.3b. `deactivateAccount` does NOT cascade — deactivating a parent leaves children active. The cascade-not-applied invariant is asserted by integration tests at both the service and HTTP levels.
+
+**What it'd take.** Service operation that takes `(rootAccountId, reason?)` and deactivates root + descendants in one transaction, appending the same lifecycle_history entry to each. Optional flag for "leave-postable-children-active" if a real consumer needs nuance.
+
+**Cost of not fixing.** Manual deactivation of each child is the workaround; tedious for large subtrees but functional. Bounded.
+
+**Trigger.** First customer-driven request for "close this entire branch of the chart."
+
+---
+
+### Full Croatian standard Kontni plan import
+
+**Why it's here.** Session 1.3b ships a curated 42-account subset of the Croatian Kontni plan in `packages/financial/src/seed-data/kontni-plan.json`. The full standard chart (~200-500 accounts depending on completeness) lands when there's a customer-facing reason to want it complete.
+
+**What it'd take.** Sourcing the full Kontni plan from an authoritative Croatian reference, expanding the JSON, and verifying the importer handles the larger input (which it should — the algorithm is the same, the topo sort is O(n²) but n is still bounded). Optional: split the full plan into category-specific JSON files (assets, liabilities, etc.) so the curated subset is one selection from a richer source.
+
+**Cost of not fixing.** Customers without an existing chart of accounts get the curated subset and extend it manually. Bounded.
+
+**Trigger.** First customer onboarding without an existing chart, or first ask for Croatian-standard-compliance reporting that requires the full code set.
+
+---
+
+### Lifecycle service helpers extraction when third entity needs lifecycle operations
+
+**Why it's here.** Surfaced in Session 1.3b. The lifecycle services (`deactivateParty`/`deactivateAccount` and reactivate counterparts) share substantial structure: lookup, idempotency check, no-op-no-touch, history-append, state-change, refresh. `LifecycleHistoryEntry` and `buildMetadataWithLifecycleEntry` were extracted to `domain/lifecycle-history.ts` once Account became the second consumer; the orchestration code itself was deliberately not extracted because two consumers with entity-specific context (error kinds, repository function names, idempotency check shape) make a generic helper too wide.
+
+**What it'd take.** Once a third entity needs lifecycle (BankAccount likely first, Invoice has its own state machine so unlikely), evaluate whether a generic helper crystallizes cleanly. Likely shape: a higher-order function that takes the entity loader, the row-update helper, the entity-specific not-found error, and produces the deactivate/reactivate pair.
+
+**Cost of not fixing.** Two near-identical implementations to maintain. Each is ~80 lines; bug fixes touch both.
+
+**Trigger.** When BankAccount or another tenant-scoped entity adds deactivate/reactivate.
+
+---
+
+### Pagination for tree subtree queries when trees exceed ~1000 nodes
+
+**Why it's here.** Surfaced in Session 1.3b. Tree read endpoints (`GET /v1/accounts/:id/{descendants,ancestors,subtree}`) deliberately skip ADR 0014's pagination convention because tree results are bounded by the tree's structure, not by user filtering. The recursive CTE bounds depth at 1000; a real consumer hitting a 1000+ node subtree would face large response payloads.
+
+**What it'd take.** Decision on pagination shape for trees: depth-bounded (`?maxDepth=N`), subtree-by-page (cursor on `(depth, code, id)`), or descendant streaming. Each has different semantics for "what's a complete page" vs "complete tree."
+
+**Cost of not fixing.** Croatian charts of accounts go 4-5 levels with ~50-500 accounts at the leaves — well under the 1000-node bound. Becomes a concern only with a customer chart that exceeds typical sizes or with a different entity type that has deeper hierarchies (project breakdowns, location hierarchies, etc.).
+
+**Trigger.** First subtree query observed to return >500 nodes, or first request from a UI for type-ahead-like incremental expansion.
 
 ---
 
 ## Recently closed
+
+- `Automated DB-level invariant tests` — closed by Session 1.3b commit 6: `packages/financial/test/schema-invariants.integration.test.ts` exercises five DB-layer constraints directly via service-mode raw SQL (cross-field coupling both directions, cross-LE parent composite FK, currency CHECK, party_tax_ids self-Party CHECK).
 
 - `removePartyTaxId: permission denied for table party_tax_ids` — fixed by migration 0008 in Session 1.3a's verification follow-up. Migration 0005 had granted `select, insert, update` but not `delete` to `app_user` / `app_service`; the latent bug went undetected because Session 1.2c's runtime gate was never cleared. ADR 0009's "no hard deletes" rule has a documented carve-out for operational sub-rows like `party_tax_ids` (per `removePartyTaxId` JSDoc), so the grant is consistent with the rule's intent.
