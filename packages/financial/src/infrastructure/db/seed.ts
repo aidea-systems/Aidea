@@ -3,19 +3,24 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   type LegalEntityId,
+  type PartyId,
   SYSTEM_ACTOR_ID,
   isErr,
   isOk,
+  parseIban,
   parseOib,
   runWithTenantContext,
 } from '@bi/core';
 import { eq } from 'drizzle-orm';
+import { createBankAccount } from '../../services/create-bank-account.js';
 import { createLegalEntity } from '../../services/create-legal-entity.js';
 import { createParty } from '../../services/create-party.js';
 import { type KontniPlanEntry, importKontniPlan } from '../../services/import-kontni-plan.js';
+import { findAccountByCode } from '../repositories/account-repository.js';
 import { type Database, getServiceModeDb } from './client.js';
 import { legalEntities } from './tables/legal-entities.js';
 import { tenants } from './tables/tenants.js';
+import { withTenantTx } from './with-tenant-tx.js';
 
 /**
  * Development data seeder.
@@ -56,14 +61,16 @@ async function main() {
   // counterparty Parties below idempotency-check by their OIB so re-running
   // the seed is safe even when only those rows are missing.
   const existing = await db
-    .select({ id: legalEntities.id })
+    .select({ id: legalEntities.id, basePartyId: legalEntities.basePartyId })
     .from(legalEntities)
     .where(eq(legalEntities.tenantId, tenantId))
     .limit(1);
 
   let legalEntityId: LegalEntityId;
+  let basePartyId: PartyId;
   if (existing[0]) {
     legalEntityId = existing[0].id;
+    basePartyId = existing[0].basePartyId;
     console.info(
       `Seed: dev tenant already has LegalEntity id=${legalEntityId}; reusing for counterparty seeding.`,
     );
@@ -78,6 +85,7 @@ async function main() {
       );
     }
     legalEntityId = result.value.id;
+    basePartyId = result.value.basePartyId;
     console.info(
       `Seed: created LegalEntity id=${result.value.id} basePartyId=${result.value.basePartyId}`,
     );
@@ -101,6 +109,8 @@ async function main() {
   });
 
   await seedKontniPlan(db, { tenantId, legalEntityId });
+
+  await seedBankAccounts(db, { tenantId, legalEntityId, selfPartyId: basePartyId });
 }
 
 async function seedSampleParty(
@@ -198,6 +208,62 @@ function loadKontniPlanFromJson(): KontniPlanEntry[] {
     throw new Error(`Seed: kontni-plan.json must be a top-level array, got ${typeof parsed}`);
   }
   return parsed as KontniPlanEntry[];
+}
+
+/**
+ * Seeds a sample BankAccount for the dev LegalEntity, linked (when
+ * possible) to the Kontni-plan account `1020 — Žiro račun`. Idempotent
+ * per natural key `(tenant_id, iban)`: a duplicate-IBAN error from
+ * `createBankAccount` is treated as a successful no-op outcome.
+ *
+ * Currency is EUR (Croatia is on EUR since 2023). The 1020 entry in the
+ * shipped `kontni-plan.json` has no `currency` field → the linked
+ * Account has `currency = null` (multi-currency) → no currency-coupling
+ * constraint applies. If the seed JSON is later changed to pin 1020 to
+ * EUR, this stays consistent.
+ */
+async function seedBankAccounts(
+  db: Database,
+  opts: { tenantId: string; legalEntityId: LegalEntityId; selfPartyId: PartyId },
+): Promise<void> {
+  const ibanRaw = 'HR1210010051863000160';
+  const ibanResult = parseIban(ibanRaw);
+  if (!isOk(ibanResult)) {
+    throw new Error(`Seed: invalid IBAN fixture ${ibanRaw}`);
+  }
+
+  // Look up the linked Account by code. The Kontni-plan importer ran
+  // earlier in this seed pass, so 1020 should be present. If absent
+  // (e.g., the JSON has been narrowed), the bank account creates without
+  // a link; the link can be added later via PATCH.
+  const linkedAccount = await runWithTenantContext(
+    { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+    () => withTenantTx(db, (tx) => findAccountByCode(tx, opts.legalEntityId, '1020')),
+  );
+
+  const result = await runWithTenantContext(
+    { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+    () =>
+      createBankAccount(db, {
+        legalEntityId: opts.legalEntityId,
+        partyId: opts.selfPartyId,
+        iban: ibanResult.value,
+        swift: 'PBZGHR2X',
+        bankName: 'Privredna Banka Zagreb',
+        currency: 'EUR',
+        ...(linkedAccount !== null ? { linkedAccountId: linkedAccount.id } : {}),
+      }),
+  );
+
+  if (isOk(result)) {
+    console.info(`Seed: created BankAccount id=${result.value.id} iban=${result.value.iban}.`);
+    return;
+  }
+  if (isErr(result) && result.error.kind === 'BankAccountIbanAlreadyExists') {
+    console.info(`Seed: bank account with IBAN ${ibanRaw} already present; skipping.`);
+    return;
+  }
+  throw new Error(`Seed: createBankAccount failed: ${JSON.stringify(result.error)}`);
 }
 
 main()
