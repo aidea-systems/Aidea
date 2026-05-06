@@ -180,3 +180,21 @@ export {
   type RemovePartyTaxIdError,
   removePartyTaxId,
 } from './services/remove-party-tax-id.js';
+
+export {
+  type CreateBankAccountInput,
+  type CreateBankAccountError,
+  createBankAccount,
+} from './services/create-bank-account.js';
+export {
+  type UpdateBankAccountError,
+  updateBankAccount,
+} from './services/update-bank-account.js';
+export {
+  type DeactivateBankAccountError,
+  deactivateBankAccount,
+} from './services/deactivate-bank-account.js';
+export {
+  type ReactivateBankAccountError,
+  reactivateBankAccount,
+} from './services/reactivate-bank-account.js';
