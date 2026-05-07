@@ -234,3 +234,15 @@ export {
   type ReactivateBankAccountError,
   reactivateBankAccount,
 } from './services/reactivate-bank-account.js';
+
+export {
+  type CreatePeriodInput,
+  type CreatePeriodError,
+  createPeriod,
+} from './services/create-period.js';
+export { type ClosePeriodError, closePeriod } from './services/close-period.js';
+export { type LockPeriodError, lockPeriod } from './services/lock-period.js';
+export {
+  type UpdatePeriodNotesError,
+  updatePeriodNotes,
+} from './services/update-period-notes.js';
