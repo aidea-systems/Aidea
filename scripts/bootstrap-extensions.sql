@@ -6,21 +6,27 @@
 -- the first migration that depends on the extension.
 --
 -- Required extensions:
---   * pg_trgm — backs the trigram GIN index on app.parties (and future
---               indexes elsewhere) used for ILIKE-based substring search.
---               First needed by migration 0006_party_search_index.sql.
+--   * pg_trgm    — backs the trigram GIN index on app.parties (and future
+--                  indexes elsewhere) used for ILIKE-based substring search.
+--                  First needed by migration 0006_party_search_index.sql.
+--   * btree_gist — backs the EXCLUDE USING gist constraint on app.periods
+--                  (periods_no_same_kind_overlap), which uses = operators
+--                  on btree-typed columns (tenant_id, legal_entity_id,
+--                  period_kind) alongside a daterange overlap operator.
+--                  First needed by migration 0012_periods.sql.
 --
--- Local-dev: the local Supabase Postgres ships with pg_trgm available.
--- Hosted Supabase: pg_trgm is on the supported-extensions list and can be
+-- Local-dev: the local Supabase Postgres ships both extensions available.
+-- Hosted Supabase: both are on the supported-extensions list and can be
 -- enabled via the project's SQL editor as the postgres superuser, or via
 -- the Database → Extensions UI.
 --
 -- IMPORTANT: This script must run before any migration that references the
--- extension. Migration 0006 will fail loudly with a clear error message if
--- the extension is missing — by design, so the bootstrap step is impossible
--- to forget silently.
+-- extension. Migrations fail loudly with a clear error message if the
+-- extension is missing — by design, so the bootstrap step is impossible to
+-- forget silently.
 --
 -- Idempotent: safe to re-run. CREATE EXTENSION IF NOT EXISTS is a no-op
 -- when the extension is already installed.
 
 create extension if not exists pg_trgm;
+create extension if not exists btree_gist;
