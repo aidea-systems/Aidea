@@ -269,3 +269,13 @@ export {
   type UpdatePeriodNotesError,
   updatePeriodNotes,
 } from './services/update-period-notes.js';
+
+export {
+  type IngestManualSourceRecordInput,
+  type IngestManualSourceRecordError,
+  ingestManualSourceRecord,
+} from './services/ingest-manual-source-record.js';
+export {
+  type UpdateSourceRecordNotesError,
+  updateSourceRecordNotes,
+} from './services/update-source-record-notes.js';
