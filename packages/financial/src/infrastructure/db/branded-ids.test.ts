@@ -1,10 +1,11 @@
-import type { AccountId, LegalEntityId, PartyId, PartyTaxIdId } from '@bi/core';
+import type { AccountId, LegalEntityId, PartyId, PartyTaxIdId, PeriodId } from '@bi/core';
 import type { InferSelectModel } from 'drizzle-orm';
 import { describe, expectTypeOf, it } from 'vitest';
 import type { accounts } from './tables/accounts.js';
 import type { legalEntities } from './tables/legal-entities.js';
 import type { parties } from './tables/parties.js';
 import type { partyTaxIds } from './tables/party-tax-ids.js';
+import type { periods } from './tables/periods.js';
 
 describe('legalEntities — branded ID column types', () => {
   it('select model uses LegalEntityId for id', () => {
@@ -110,6 +111,52 @@ describe('accounts — branded ID column types', () => {
   it('select model uses string | null for currency (parsed downstream)', () => {
     type Row = InferSelectModel<typeof accounts>;
     expectTypeOf<Row['currency']>().toEqualTypeOf<string | null>();
+  });
+});
+
+describe('periods — branded ID column types', () => {
+  it('select model uses PeriodId for id', () => {
+    type Row = InferSelectModel<typeof periods>;
+    expectTypeOf<Row['id']>().toEqualTypeOf<PeriodId>();
+  });
+
+  it('select model uses LegalEntityId for legalEntityId', () => {
+    type Row = InferSelectModel<typeof periods>;
+    expectTypeOf<Row['legalEntityId']>().toEqualTypeOf<LegalEntityId>();
+  });
+
+  it('select model uses the closed PeriodKind union for periodKind', () => {
+    type Row = InferSelectModel<typeof periods>;
+    expectTypeOf<Row['periodKind']>().toEqualTypeOf<'month' | 'quarter' | 'year'>();
+  });
+
+  it('select model uses the closed PeriodStatus union for status', () => {
+    type Row = InferSelectModel<typeof periods>;
+    expectTypeOf<Row['status']>().toEqualTypeOf<'open' | 'closed' | 'locked'>();
+  });
+
+  it('select model uses Date for startDate / endDate (date(..., { mode: "date" }))', () => {
+    type Row = InferSelectModel<typeof periods>;
+    expectTypeOf<Row['startDate']>().toEqualTypeOf<Date>();
+    expectTypeOf<Row['endDate']>().toEqualTypeOf<Date>();
+  });
+});
+
+describe('PeriodId brand distinction', () => {
+  it('PeriodId is not assignable to other branded IDs', () => {
+    type PeriodRow = InferSelectModel<typeof periods>;
+    function takesLegalEntityId(_: LegalEntityId): void {}
+    function takesPartyId(_: PartyId): void {}
+    function takesAccountId(_: AccountId): void {}
+    function check(period: PeriodRow): void {
+      // @ts-expect-error
+      takesLegalEntityId(period.id);
+      // @ts-expect-error
+      takesPartyId(period.id);
+      // @ts-expect-error
+      takesAccountId(period.id);
+    }
+    void check;
   });
 });
 

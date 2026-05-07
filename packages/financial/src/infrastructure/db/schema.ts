@@ -28,3 +28,4 @@ export { parties } from './tables/parties.js';
 export { partyTaxIds } from './tables/party-tax-ids.js';
 export { accounts } from './tables/accounts.js';
 export { bankAccounts } from './tables/bank-accounts.js';
+export { periods } from './tables/periods.js';

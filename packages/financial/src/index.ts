@@ -42,6 +42,13 @@ export {
   type NormalBalance,
 } from './infrastructure/db/tables/accounts.js';
 export { bankAccounts } from './infrastructure/db/tables/bank-accounts.js';
+export {
+  periods,
+  PERIOD_KINDS,
+  PERIOD_STATUSES,
+  type PeriodKind,
+  type PeriodStatus,
+} from './infrastructure/db/tables/periods.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -55,6 +62,17 @@ export { parseAccountType, parseNormalBalance, normalBalanceFor } from './domain
 export type { BankAccount, UpdatableBankAccountFields } from './domain/bank-account.js';
 export type { LifecycleHistoryEntry } from './domain/lifecycle-history.js';
 export { buildMetadataWithLifecycleEntry } from './domain/lifecycle-history.js';
+export type {
+  Period,
+  PeriodStatusHistoryEntry,
+  UpdatablePeriodNotesField,
+} from './domain/period.js';
+export {
+  parsePeriodKind,
+  parsePeriodStatus,
+  comparePeriodKindSpecificity,
+  buildMetadataWithStatusHistory,
+} from './domain/period.js';
 
 // Repositories.
 export {
@@ -129,6 +147,24 @@ export {
   isBankAccountPartyInLegalEntityFkViolation,
   isBankAccountLinkedAccountInLegalEntityFkViolation,
 } from './infrastructure/repositories/bank-account-repository.js';
+
+export {
+  type PeriodInsertData,
+  type PeriodListFilters,
+  type PeriodCursor,
+  type PeriodPage,
+  insertPeriod,
+  findPeriodById,
+  findGoverningPeriod,
+  findContainedFinerOpenPeriods,
+  listPeriods,
+  updatePeriodStatusToClosed,
+  updatePeriodStatusToLocked,
+  updatePeriodNotesField,
+  replacePeriodMetadata,
+  isPeriodOverlapViolation,
+  dateToIsoDateString,
+} from './infrastructure/repositories/period-repository.js';
 
 // Services.
 export {
