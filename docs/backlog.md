@@ -405,6 +405,156 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 ---
 
+### Phase 4: matching/reconciliation cluster on SourceRecord
+
+**Why it's here.** Surfaced in Session 1.6. The 1.6 stub ships the
+"adapter half" of SourceRecord (preservation, idempotency, manual
+ingestion). The matching/reconciliation cluster
+(`matched_entity_type`, `matched_entity_id`, `match_confidence`,
+`reconciliation_status`) is deferred until matching code exists in
+Phase 4.
+
+**What it'd take.** New migration that ALTERs `app.source_records`
+adding the four columns. Closed-enum CHECKs on `match_confidence`
+(`exact|fuzzy|manual|unmatched`) and `reconciliation_status`
+(`matched|pending_review|conflict|ignored|superseded`) per the
+ADR 0012 migration-coupling pattern. Domain type updates, repository
+filters (e.g., "unmatched bank transactions" review-queue queries), an
+HTTP endpoint to mark a record as `superseded` (the corrective path
+for typo'd manual entries), and the matching code itself (which
+mutates `matched_entity_*` / `match_confidence` / `reconciliation_status`
+when an internal entity is created from a SourceRecord).
+
+**Cost of not fixing.** Zero today. Phase 4 needs these columns to land
+alongside the matching operation; absence is a placeholder.
+
+**Trigger.** Phase 4 begins (first real adapter or matching code).
+
+---
+
+### POS vendor naming reconciliation (Remaris vs Mikrocop)
+
+**Why it's here.** Surfaced in Session 1.6. ADR 0008 / `docs/domain-model.md`
+list `'remaris_pos'` as a future SourceRecord `source_system`, while
+`docs/domain-model.md` line 378 (Payment.external_source) lists
+`'mikrocop_pos'`. The two refer to the same future POS vendor; the
+inconsistency is a doc-level naming clash that hasn't bitten yet
+because no POS adapter exists.
+
+**What it'd take.** Pick one canonical name when the first POS adapter
+implementation lands. Update both ADR 0008's "Field-set clarifications"
+amendment and `docs/domain-model.md` Payment.external_source listing
+in the same change set. The choice itself is small; doing it once
+prevents drift.
+
+**Cost of not fixing.** Cosmetic until the first POS adapter is built.
+At adapter time, the canonical name will be needed both as a
+SourceRecord `source_system` value and as a Payment `external_source`
+value, so the resolution is a prerequisite for that work.
+
+**Trigger.** First POS adapter implementation lands in Phase 4.
+
+---
+
+### Payment external_id / external_source vs SourceRecord duplication
+
+**Why it's here.** Surfaced in Session 1.6. `Payment.external_id` and
+`Payment.external_source` per `docs/domain-model.md` lines 377-378
+denormalize the source-of-record information that's already on the
+linked SourceRecord. When Phase 2 lands Payment, decide whether to
+keep the denormalized columns (query convenience: "show me all
+payments imported from Erste Bank") or reach through `source_record_id`
+(no duplication; one source of truth).
+
+**What it'd take.** Phase 2 design decision when Payment lands. If
+denormalized: trigger to keep the two in sync, or document that the
+denormalized columns are a snapshot at posting time. If reach-through:
+remove `external_id` / `external_source` from Payment and rely on the
+join.
+
+**Cost of not fixing.** Zero today (no Payment, no SourceRecord
+linkage). Phase 2 lands Payment; this is part of that design.
+
+**Trigger.** Phase 2 Payment design.
+
+---
+
+### Encryption-at-rest for `source_records.raw_payload`
+
+**Why it's here.** Surfaced in Session 1.6. `raw_payload` is plain
+jsonb in 1.6. ADR 0008 flags this as a GDPR consideration:
+"Raw payloads may contain PII that wasn't sanitized — must be
+considered in GDPR posture." Manual entries today are operator-typed
+and unlikely to contain large amounts of PII; the moment a real
+adapter ingests bank statements or payroll data, that changes.
+
+**What it'd take.** Application-layer envelope encryption (mirror the
+backlog'd `bank_accounts.adapter_config` work — same secrets-manager
+plumbing). Encrypt on insert, decrypt in the row-domain mapper. Hash
+generation must run on the cleartext; storing the cleartext hash
+alongside an encrypted payload is a deliberate trade-off (preserves
+duplicate-detection without decrypting on every query).
+
+**Cost of not fixing.** Bounded while only manual entries exist. Becomes
+a real gap the moment the first adapter writes sensitive data.
+
+**Trigger.** First real adapter that ingests payloads containing PII.
+
+---
+
+### Archival strategy for old `source_records.raw_payload`
+
+**Why it's here.** Surfaced in Session 1.6. ADR 0008 flags storage
+growth as a known consequence: "Storage grows. Not a problem for MVP;
+eventually requires archival for old raw payloads." The append-only
+preservation rule means raw payloads accumulate indefinitely.
+
+**What it'd take.** Decision on archival policy: (a) cold-storage
+offload after N days (move `raw_payload` to S3 / equivalent with a
+pointer in the row); (b) compression at rest; (c) per-tenant retention
+overrides. The current `raw_payload jsonb not null` schema does not
+preclude any of these; the column can stay non-null (with a sentinel
+"archived elsewhere" shape) or change to nullable when archival lands.
+
+**Cost of not fixing.** Zero at MVP scale. Becomes a real concern when
+ingestion volumes (high-frequency POS receipts, bank transaction
+streams) push the table past tens of GB per tenant.
+
+**Trigger.** First time storage size becomes operationally relevant —
+either an ops-team alert, a backup-time concern, or a cost line item.
+
+---
+
+### Validate processing_errors shape at row-mapper boundary
+
+**Why it's here.** Surfaced in Session 1.6. The
+`source_records.processing_errors` jsonb array has its typed shape
+(`ProcessingErrorEntry`) declared in domain code only — no DB-level
+shape constraint. The row mapper casts as `ProcessingErrorEntry[]`
+without structural validation.
+
+For 1.6 the risk is theoretical: manual entries always write `[]`, so
+the array is never non-empty. When the first real adapter writes
+non-empty entries, malformed values (a string, the wrong shape) would
+flow through the mapper and surface deep in handler code rather than
+at the boundary.
+
+**What it'd take.** Add a structural parser
+`parseProcessingErrorEntry(raw): ProcessingErrorEntry` that validates
+each array element (presence of `stage`, `message`, `occurredAt`,
+`details`). Map across the array in `rowToSourceRecord`. Failure
+throws (per ADR 0014, jsonb shape violations from the DB are
+programmer errors).
+
+**Cost of not fixing.** Zero today (manual entries always write `[]`).
+Risks landing exactly when the first adapter writes a malformed entry.
+
+**Trigger.** Phase 4 first adapter that writes non-empty
+`processing_errors`. Add the parser in the same change set as the
+adapter.
+
+---
+
 ### Multi-currency support (Phase 3)
 
 **Why it's here.** Surfaced in Session 1.5 alongside the Transaction/TransactionLeg domain-model.md update. Phase 2's Transaction will carry currency on the header (single-currency-per-Transaction); the TransactionLeg `currency`, `fx_rate`, and `amount_in_base_currency` columns are removed from the domain prose and deferred to Phase 3. Real Croatian businesses do have multi-currency transactions (EUR invoices from EU suppliers, HRK cash register, etc.), so this isn't a permanent gap.

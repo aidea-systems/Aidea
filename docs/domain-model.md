@@ -485,27 +485,36 @@ Period uses a `status` enum rather than the `is_active` boolean from ADR 0009. T
 
 - `id` - UUID.
 - `legal_entity_id` - which entity this data pertains to (inferred at ingestion time).
-- `source_system` - adapter identifier (`erste_bank`, `remaris_pos`, `pantheon_erp`, `fiskalizacija`, `manual_entry`).
-- `source_record_type` - per-source type (`bank_transaction`, `pos_receipt`, `erp_invoice_export`, `erp_payment_export`, etc.).
-- `external_id` - the record's unique ID in the source system. Composite with `source_system` forms a global natural key for idempotency.
-- `received_at` - when we received/fetched it.
-- `source_timestamp` - the timestamp from the source system itself (may differ from received_at by hours or days).
-- `raw_payload` - jsonb. The original data, unmodified. This is the source of truth for what we received; normalization errors can be corrected by re-running against this.
-- `payload_hash` - hash of raw_payload. For idempotency and duplicate detection.
+- `source_system` - adapter identifier (`erste_bank`, `remaris_pos`, `pantheon_erp`, `fiskalizacija`, `manual_entry`). Closed enum at the application layer; mirrored by a DB CHECK paired via ADR 0012. (1.6 ships `'manual_entry'` only; future adapter values land alongside the adapters.)
+- `source_record_type` - per-source type. Open text with format constraint `^[a-z][a-z0-9_]*$` enforced by DB CHECK. NOT a closed enum — the recommended canonical values are `bank_transaction`, `pos_receipt`, `erp_invoice_export`, `erp_payment_export`, but adapter-specific types are admissible without a schema change. Format constraint catches typos like mixed case or hyphens.
+- `external_id` - the record's unique ID in the source system. Composite with `source_system` and `tenant_id` forms a tenant-scoped natural key for idempotency (cross-tenant duplicates are allowed).
+- `received_at` - when we received/fetched it. Defaults to `now()` at ingestion.
+- `source_timestamp` - the timestamp from the source system itself (may differ from received_at by hours or days). Nullable.
+- `raw_payload` - jsonb. The original data, unmodified. Top-level value can be object, array, string, number, boolean, or `null` — anything JSON-serializable. This is the source of truth for what we received; normalization errors can be corrected by re-running against this.
+- `payload_hash` - SHA-256 hex of canonical-JSON-stringified `raw_payload`. Deterministic across object key permutations (see `@bi/core/utils/canonical-json.ts`). Computed at ingestion. Indexed for duplicate-detection lookups; the listing endpoint exposes `?payloadHash=` for finding duplicate-shaped payloads.
 - `normalized_data` - jsonb. Post-normalization result. Nullable - if normalization failed or is deferred, this is null.
+- `processing_errors` - jsonb array. Any errors encountered during normalization or matching. Enables the "unmapped items review queue" UI. For manual entries, always `[]` (preservation = processing; no async normalization). Typed shape (`ProcessingErrorEntry`) defined at the application layer; no DB-level shape constraint.
+- `processed_at` - nullable. When normalization and matching completed. For manual entries, equals `received_at` (set at ingestion). Future adapters with deferred normalization set this when normalization completes.
+- `notes` - free text for manual annotations during review. Editable indefinitely (notes are operator annotations, not external data; editing them does not violate the preservation rule). Empty string and `null` are stored distinctly, not normalized.
+- `metadata` - jsonb. Loose-context bucket for adapter-specific or operator-supplied metadata. Replace-on-update per ADR 0013.
+- `created_at`, `updated_at` - audit timestamps.
+- `created_by` - non-null uuid; no FK. Accepts a real `auth.users.id` for user-initiated ingestion or `SYSTEM_ACTOR_ID` for system-originated ingestion (seed, future scheduled adapters). Mirrors the `periods.created_by` precedent.
+
+**Deferred to Phase 4.** The matching/reconciliation cluster lands when the matching code does, via a Phase 4 migration:
+
 - `matched_entity_type` - nullable. What internal entity this became (`invoice`, `payment`, `transaction`). Null if unmatched.
 - `matched_entity_id` - nullable UUID of the matched entity.
-- `match_confidence` - `exact`, `fuzzy`, `manual`, `unmatched`.
-- `reconciliation_status` - `matched`, `pending_review`, `conflict`, `ignored`, `superseded`.
-- `processing_errors` - jsonb array. Any errors encountered during normalization or matching. Enables the "unmapped items review queue" UI.
-- `processed_at` - nullable. When normalization and matching completed.
-- `notes` - free text for manual annotations during review.
+- `match_confidence` - `exact`, `fuzzy`, `manual`, `unmatched`. Closed enum (CHECK).
+- `reconciliation_status` - `matched`, `pending_review`, `conflict`, `ignored`, `superseded`. Closed enum (CHECK).
+
+The `superseded` status on `reconciliation_status` is the corrective path for typo'd manual entries: ingest a fresh corrected record, mark the original as `superseded`. The original is preserved per the append-only rule.
 
 **Invariants.**
 
-- `(source_system, external_id)` is unique within a tenant (idempotency).
-- Once a SourceRecord is linked to an internal entity, deleting the SourceRecord is forbidden (would break audit chain).
-- A SourceRecord in `matched` status has `matched_entity_type` and `matched_entity_id` set.
+- `(tenant_id, source_system, external_id)` is unique (idempotency; tenant-scoped per ADR 0010 conventions).
+- Append-only. SourceRecords are never deleted or deactivated, including unlinked records (operator typos). Correction is via ingesting a fresh corrected record. ADR 0009 carves SourceRecord out of soft-delete; ADR 0008's "Field-set clarifications" amendment broadens the original linked-only rule to all records.
+- For manual entries, `source_system = 'manual_entry'` and `processed_at = received_at` (preservation = processing).
+- A SourceRecord in `matched` status (Phase 4) has `matched_entity_type` and `matched_entity_id` set.
 
 ---
 
