@@ -49,6 +49,11 @@ export {
   type PeriodKind,
   type PeriodStatus,
 } from './infrastructure/db/tables/periods.js';
+export {
+  sourceRecords,
+  SOURCE_SYSTEMS,
+  type SourceSystem,
+} from './infrastructure/db/tables/source-records.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -73,6 +78,8 @@ export {
   comparePeriodKindSpecificity,
   buildMetadataWithStatusHistory,
 } from './domain/period.js';
+export type { SourceRecord, ProcessingErrorEntry } from './domain/source-record.js';
+export { parseSourceSystem, rowToSourceRecord } from './domain/source-record.js';
 
 // Repositories.
 export {
@@ -165,6 +172,22 @@ export {
   isPeriodOverlapViolation,
   dateToIsoDateString,
 } from './infrastructure/repositories/period-repository.js';
+
+export {
+  type SourceRecordInsertData,
+  type SourceRecordListFilters,
+  type SourceRecordCursor,
+  type SourceRecordPage,
+  insertSourceRecord,
+  findSourceRecordById,
+  findSourceRecordByExternalId,
+  listSourceRecords,
+  updateSourceRecordNotesField,
+  replaceSourceRecordMetadata,
+  isSourceRecordExternalIdUniqueViolation,
+  isSourceRecordSourceSystemCheckViolation,
+  isSourceRecordRecordTypeFormatCheckViolation,
+} from './infrastructure/repositories/source-record-repository.js';
 
 // Services.
 export {
