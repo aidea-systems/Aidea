@@ -7,6 +7,7 @@ import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { partiesRoutes } from './http/routes/parties.js';
+import { periodsRoutes } from './http/routes/periods.js';
 import { whoamiRoutes } from './http/routes/whoami.js';
 
 /**
@@ -43,6 +44,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(partiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(accountsRoutes, { userDb: opts.userDb });
     await protectedScope.register(bankAccountsRoutes, { userDb: opts.userDb });
+    await protectedScope.register(periodsRoutes, { userDb: opts.userDb });
   });
 
   return app;
