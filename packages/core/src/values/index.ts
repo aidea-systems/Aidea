@@ -41,4 +41,7 @@ export type { BankAccountId } from './bank-account-id.js';
 export { parsePeriodId, unsafePeriodId } from './period-id.js';
 export type { PeriodId } from './period-id.js';
 
+export { parseSourceRecordId, unsafeSourceRecordId } from './source-record-id.js';
+export type { SourceRecordId } from './source-record-id.js';
+
 export type { InvalidIdError } from './uuid-id.js';
