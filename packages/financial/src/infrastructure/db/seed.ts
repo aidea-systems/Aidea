@@ -17,6 +17,7 @@ import { createLegalEntity } from '../../services/create-legal-entity.js';
 import { createParty } from '../../services/create-party.js';
 import { createPeriod } from '../../services/create-period.js';
 import { type KontniPlanEntry, importKontniPlan } from '../../services/import-kontni-plan.js';
+import { ingestManualSourceRecord } from '../../services/ingest-manual-source-record.js';
 import { findAccountByCode } from '../repositories/account-repository.js';
 import { type Database, getServiceModeDb } from './client.js';
 import { legalEntities } from './tables/legal-entities.js';
@@ -114,6 +115,8 @@ async function main() {
   await seedBankAccounts(db, { tenantId, legalEntityId, selfPartyId: basePartyId });
 
   await seedPeriods(db, { tenantId, legalEntityId });
+
+  await seedSourceRecords(db, { tenantId, legalEntityId });
 }
 
 async function seedSampleParty(
@@ -336,6 +339,96 @@ async function seedPeriods(
   }
   console.info(
     `Seed: periods complete — created=${created} skipped=${skipped} total=${specs.length}`,
+  );
+}
+
+/**
+ * Seeds 3 sample SourceRecords on the dev LegalEntity exercising the
+ * three rawPayload shapes the system accepts: object, array,
+ * primitive-bearing object. All `source_system` values are
+ * 'manual_entry' (the only one allowed in 1.6); future adapter values
+ * land when the adapters do.
+ *
+ * Per-record idempotency by the natural key
+ * `(tenant_id, source_system, external_id)`: re-running the seed yields
+ * `DuplicateExternalId` for each existing row, treated as a successful
+ * no-op (mirrors the kontni-plan / bank-account / period seed pattern).
+ *
+ * Goes through `ingestManualSourceRecord` rather than raw INSERTs so
+ * the seed exercises the same atomicity, validation, and tenant-context
+ * guarantees as runtime traffic. `created_by` will be `SYSTEM_ACTOR_ID`
+ * because the seed runs under `runWithTenantContext({ ..., userId:
+ * SYSTEM_ACTOR_ID, ... })`.
+ */
+async function seedSourceRecords(
+  db: Database,
+  opts: { tenantId: string; legalEntityId: LegalEntityId },
+): Promise<void> {
+  type Spec = {
+    sourceRecordType: string;
+    externalId: string;
+    rawPayload: unknown;
+  };
+  const specs: readonly Spec[] = [
+    {
+      sourceRecordType: 'paper_receipt',
+      externalId: 'PR-2026-001',
+      rawPayload: {
+        vendor: 'Local Cafe Supplies d.o.o.',
+        amount_eur: 142.5,
+        date: '2026-04-12',
+        items: ['coffee beans 5kg', 'paper cups 1000pc'],
+      },
+    },
+    {
+      sourceRecordType: 'bank_transaction',
+      externalId: 'STMT-2026-Q1-0042',
+      rawPayload: {
+        accountIban: 'HR1210010051863000160',
+        valueDate: '2026-03-31',
+        amountMinor: 50000,
+        currency: 'EUR',
+        payerName: 'XYZ Restaurant Group d.o.o.',
+        reference: 'HR00 2026-1-001',
+      },
+    },
+    {
+      sourceRecordType: 'pos_receipt',
+      externalId: 'POS-2026-04-30-007',
+      rawPayload: [
+        { sku: 'ESPRESSO', qty: 2, unitPriceMinor: 200 },
+        { sku: 'CROISSANT', qty: 1, unitPriceMinor: 350 },
+      ],
+    },
+  ];
+
+  let created = 0;
+  let skipped = 0;
+  for (const spec of specs) {
+    const result = await runWithTenantContext(
+      { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+      () =>
+        ingestManualSourceRecord(db, {
+          legalEntityId: opts.legalEntityId,
+          sourceRecordType: spec.sourceRecordType,
+          externalId: spec.externalId,
+          rawPayload: spec.rawPayload,
+        }),
+    );
+    if (isOk(result)) {
+      created += 1;
+      continue;
+    }
+    if (isErr(result) && result.error.kind === 'DuplicateExternalId') {
+      skipped += 1;
+      continue;
+    }
+    throw new Error(
+      `Seed: ingestManualSourceRecord for ${spec.externalId} failed: ${JSON.stringify(result.error)}`,
+    );
+  }
+  console.info(
+    `Seed: source_records complete — created=${created} skipped=${skipped} total=${specs.length}`,
   );
 }
 
