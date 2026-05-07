@@ -15,6 +15,7 @@ import { eq } from 'drizzle-orm';
 import { createBankAccount } from '../../services/create-bank-account.js';
 import { createLegalEntity } from '../../services/create-legal-entity.js';
 import { createParty } from '../../services/create-party.js';
+import { createPeriod } from '../../services/create-period.js';
 import { type KontniPlanEntry, importKontniPlan } from '../../services/import-kontni-plan.js';
 import { findAccountByCode } from '../repositories/account-repository.js';
 import { type Database, getServiceModeDb } from './client.js';
@@ -111,6 +112,8 @@ async function main() {
   await seedKontniPlan(db, { tenantId, legalEntityId });
 
   await seedBankAccounts(db, { tenantId, legalEntityId, selfPartyId: basePartyId });
+
+  await seedPeriods(db, { tenantId, legalEntityId });
 }
 
 async function seedSampleParty(
@@ -264,6 +267,76 @@ async function seedBankAccounts(
     return;
   }
   throw new Error(`Seed: createBankAccount failed: ${JSON.stringify(result.error)}`);
+}
+
+/**
+ * Seeds calendar-year-2026 Periods (1 yearly + 4 quarterly + 12 monthly =
+ * 17 periods) for the dev LegalEntity, all in `status='open'`.
+ *
+ * Per-record idempotency via the natural key `(tenant_id, legal_entity_id,
+ * period_kind, daterange(start_date, end_date, '[]'))` enforced by the
+ * `periods_no_same_kind_overlap` exclusion constraint: re-running the
+ * seed against an already-seeded LE produces a `PeriodOverlap` (the
+ * row overlaps with itself), which the seed treats as a successful
+ * no-op.
+ *
+ * The 12 monthly entries are listed explicitly rather than computed in a
+ * loop. Calendar dates are surprisingly easy to mis-derive (Feb leap
+ * years, the alternating 30/31-day months, year boundaries); listing
+ * every record makes off-by-one bugs impossible to introduce silently
+ * for a 17-element seed.
+ */
+async function seedPeriods(
+  db: Database,
+  opts: { tenantId: string; legalEntityId: LegalEntityId },
+): Promise<void> {
+  type Spec = { kind: 'month' | 'quarter' | 'year'; start: string; end: string; label: string };
+  const specs: readonly Spec[] = [
+    { kind: 'year', start: '2026-01-01', end: '2026-12-31', label: '2026' },
+    { kind: 'quarter', start: '2026-01-01', end: '2026-03-31', label: '2026 Q1' },
+    { kind: 'quarter', start: '2026-04-01', end: '2026-06-30', label: '2026 Q2' },
+    { kind: 'quarter', start: '2026-07-01', end: '2026-09-30', label: '2026 Q3' },
+    { kind: 'quarter', start: '2026-10-01', end: '2026-12-31', label: '2026 Q4' },
+    { kind: 'month', start: '2026-01-01', end: '2026-01-31', label: '2026-01 January' },
+    { kind: 'month', start: '2026-02-01', end: '2026-02-28', label: '2026-02 February' },
+    { kind: 'month', start: '2026-03-01', end: '2026-03-31', label: '2026-03 March' },
+    { kind: 'month', start: '2026-04-01', end: '2026-04-30', label: '2026-04 April' },
+    { kind: 'month', start: '2026-05-01', end: '2026-05-31', label: '2026-05 May' },
+    { kind: 'month', start: '2026-06-01', end: '2026-06-30', label: '2026-06 June' },
+    { kind: 'month', start: '2026-07-01', end: '2026-07-31', label: '2026-07 July' },
+    { kind: 'month', start: '2026-08-01', end: '2026-08-31', label: '2026-08 August' },
+    { kind: 'month', start: '2026-09-01', end: '2026-09-30', label: '2026-09 September' },
+    { kind: 'month', start: '2026-10-01', end: '2026-10-31', label: '2026-10 October' },
+    { kind: 'month', start: '2026-11-01', end: '2026-11-30', label: '2026-11 November' },
+    { kind: 'month', start: '2026-12-01', end: '2026-12-31', label: '2026-12 December' },
+  ];
+
+  let created = 0;
+  let skipped = 0;
+  for (const spec of specs) {
+    const result = await runWithTenantContext(
+      { tenantId: opts.tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+      () =>
+        createPeriod(db, {
+          legalEntityId: opts.legalEntityId,
+          periodKind: spec.kind,
+          startDate: new Date(`${spec.start}T00:00:00.000Z`),
+          endDate: new Date(`${spec.end}T00:00:00.000Z`),
+        }),
+    );
+    if (isOk(result)) {
+      created += 1;
+      continue;
+    }
+    if (isErr(result) && result.error.kind === 'PeriodOverlap') {
+      skipped += 1;
+      continue;
+    }
+    throw new Error(`Seed: createPeriod for ${spec.label} failed: ${JSON.stringify(result.error)}`);
+  }
+  console.info(
+    `Seed: periods complete — created=${created} skipped=${skipped} total=${specs.length}`,
+  );
 }
 
 main()
