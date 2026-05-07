@@ -81,12 +81,6 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 ---
 
-### Update `docs/adr/README.md` to include ADRs 0009 through 0012
-
-The index has drifted; the canonical ADR list is the directory contents, but the README should reflect them.
-
----
-
 ### Future: `TenantId` brand
 
 **Why it's here.** Surfaced during Session 1.1 planning. `TenantContext.tenantId` is `string`, and the new domain types (`LegalEntity.tenantId`, `Party.tenantId`) match that shape. Branding `TenantId` would let the type system catch confusion between tenant IDs and other UUIDs (user IDs, entity IDs) — and in particular could prevent argument swaps in functions like `withExplicitTenant(tenantId, actorId, ...)`.
@@ -348,6 +342,78 @@ The index has drifted; the canonical ADR list is the directory contents, but the
 **Cost of not fixing.** One typed-but-not-asserted error variant; nothing in the runtime path is uncovered by other tests. Cosmetic.
 
 **Trigger.** When the relevant branch in `create-bank-account.ts` is next touched (refactor, new error variant added), or when test infrastructure for similar race scenarios appears for another reason.
+
+---
+
+### DB trigger for Period close-order constraint
+
+**Why it's here.** Surfaced in Session 1.5. The "cannot close a Period while a contained finer-kind Period is still open" invariant is enforced at the service layer (`closePeriod` in `packages/financial/src/services/close-period.ts` calls `findContainedFinerOpenPeriods` and rejects with `CannotClosePeriodWithOpenSubperiods`). A service-bypass write (raw SQL via the service-role connection, or a future adapter that misuses the repository) could violate the invariant.
+
+**What it'd take.** A row-level trigger on `app.periods` BEFORE UPDATE that, when `status` transitions from `open` to `closed`, joins back to `app.periods` to find any same-LE finer-kind row whose date range falls fully inside this row's `[start_date, end_date]` with `status = 'open'`, and raises an exception if any are found. Plus a backfill check on existing data — though Phase 1 has no closed periods, so the migration adding the trigger is straightforward.
+
+**Cost of not fixing.** Application-layer enforcement only. Bypassed by raw SQL through the service-role connection; bypassed by any future adapter writing periods directly. Defense-in-depth, not foundational. Phase 1 risk is low because period close is a rare, deliberate operation; risk grows when adapters or jobs start advancing period status.
+
+**Trigger.** Defense-in-depth review, OR first incident where a service bypass closes a year with open months, OR Phase 6 closing-entries lands (which will increase the close-path complexity and warrant the schema-layer backstop).
+
+---
+
+### `reopenPeriod` operation
+
+**Why it's here.** Surfaced in Session 1.5. Phase 1 has no path from `closed` (or `locked`) back to `open`. Real correction scenarios will require it: a month closed prematurely while a forgotten posting needs to be applied, an audit finding that requires reopening Q1 to correct a misclassified entry, etc.
+
+**What it'd take.** Service operation `reopenPeriod(id, reason)` that transitions `closed → open`, sets `closed_at`/`closed_by` back to null (or preserves them in `metadata.status_history` and clears the columns — TBD), appends a status-history entry, and reverses any `closing_transactions` (Phase 6 only). Locked periods cannot be reopened — that requires a separate, more deliberate path (probably none in v1; locked is meant to be final).
+
+**Cost of not fixing.** Bounded today (no real customers, no real period closes). The workaround once Phase 6 lands is "post a correcting transaction in a later open period," which works for many cases but distorts period-over-period reporting. Becomes a real friction point in production use.
+
+**Trigger.** Phase 6 (closing-entries lands and reversal semantics need to be designed coherently with the reopen path), OR first customer scenario requiring reopen.
+
+---
+
+### Auto-create next period on close
+
+**Why it's here.** Surfaced in Session 1.5. Closing January 2026 typically means February 2026 needs to exist as an open period to receive the next month's postings. The seed creates all 12 months up front, but a real customer in production who created periods just-in-time would see "I closed January, now there's no open period for February."
+
+**What it'd take.** Decision: do close transitions auto-create the immediate-next sibling period? If yes, the service auto-derives the next month's `[start, end]` (calendar arithmetic), creates an `open` Period, and returns both the closed period and the newly-created one. Alternative: a separate `rolloverPeriod` operation. Or accept the explicit-create model and rely on a UI prompt at close time.
+
+**Cost of not fixing.** Operator confusion when periods don't auto-advance; risk of postings rejected because the target month wasn't created. Bounded as long as we use the seed-all-periods-up-front pattern (which the dev seed does) — but real customers rarely seed a year of empty periods all at once.
+
+**Trigger.** First customer ask; first month-end where the absence of a next-period creation is observed as friction; Phase 6 if closing-entries generation interacts with rollover.
+
+---
+
+### `closing_transactions uuid[]` column on periods
+
+**Why it's here.** Surfaced in Session 1.5. The original Period domain prose (pre-1.5 edit) listed `closing_transactions` as a field; 1.5 explicitly defers the column because closing-entries generation isn't in scope until Phase 6. Once Phase 6 generates revenue-to-retained-earnings entries (and similar), the resulting Transaction IDs need a home on the Period row so reports can show "this is the period close" provenance.
+
+**What it'd take.** Migration adding `closing_transactions uuid[]` (or jsonb array of `{ transactionId, kind }` if richer per-entry metadata is needed) to `app.periods`. The closing-entries operation populates the array atomically with the Transactions it creates. `reopenPeriod` (separate backlog item) reverses the entries and clears the array.
+
+**Cost of not fixing.** Zero today. Phase 6 needs this column to land alongside the closing-entries operation; the absence is a placeholder.
+
+**Trigger.** Phase 6 closing-entries operation lands. Add the column then.
+
+---
+
+### Period status-machine helper extraction
+
+**Why it's here.** Surfaced in Session 1.5. Period's three monotonic status transitions (open → closed → locked) are inline in `apps/api/src/http/routes/periods.ts` rather than extracted into a helper analogous to `registerLifecycleRoutes` (which encodes the deactivate/reactivate binary). A second entity with monotonic state transitions might justify extraction.
+
+**What it'd take.** A `registerStatusMachineRoutes` helper that takes an array of `(fromState, toState, serviceFn, errorMapper)` tuples and registers a POST endpoint for each transition. Generic over the entity type, ID brand, and per-transition error union.
+
+**Cost of not fixing.** Period's three transitions are written ad-hoc. ~150 lines of route code that would be ~50 with a helper. Cosmetic until a second consumer arrives.
+
+**Trigger.** Second monotonic-state entity. SourceRecord (Session 1.6) is a likely candidate but has a non-monotonic state machine (pending → matched OR conflict OR ignored — fan-out, not chain), so it may not fit cleanly. Defer until a true second-monotonic entity exists.
+
+---
+
+### Multi-currency support (Phase 3)
+
+**Why it's here.** Surfaced in Session 1.5 alongside the Transaction/TransactionLeg domain-model.md update. Phase 2's Transaction will carry currency on the header (single-currency-per-Transaction); the TransactionLeg `currency`, `fx_rate`, and `amount_in_base_currency` columns are removed from the domain prose and deferred to Phase 3. Real Croatian businesses do have multi-currency transactions (EUR invoices from EU suppliers, HRK cash register, etc.), so this isn't a permanent gap.
+
+**What it'd take.** Phase 3 work spans (1) FX rate ingestion and storage, (2) functional-currency declaration on `LegalEntity` (currently `default_currency` exists but isn't load-bearing for multi-currency math), (3) reintroduction of leg-level `currency` and `fx_rate` columns on `app.transaction_legs`, (4) `amount_in_base_currency` precomputation column with the `amount * fx_rate` invariant, (5) balance check moved from "sum of debits = sum of credits" to "sum of base-currency debits = sum of base-currency credits" (or a per-currency variant — TBD), (6) FX revaluation workflows for foreign-currency balances at period-end.
+
+**Cost of not fixing.** Phase 2 ships a single-currency-per-Transaction limitation. Acceptable if early customers operate primarily in EUR (Croatia is on EUR since 2023), but the first real customer with cross-border transactions will hit this.
+
+**Trigger.** First real consumer with a cross-border transaction need, OR Phase 3 begins (whichever is earlier).
 
 ---
 

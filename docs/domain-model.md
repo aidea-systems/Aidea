@@ -214,6 +214,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `transaction_number` - human-readable sequential ID, per entity, per year (e.g., "2026-001247"). Assigned at posting time, not before. Required by Croatian accounting regulations. Stored explicitly rather than derived from auto-increment so we can assign gaps, reset per year, and survive re-import.
 - `effective_date` - when the transaction happened in the business sense (the invoice date, the payment date). Date, not timestamp, because it's about the business day, not the clock time.
 - `posted_at` - when it was finalized in our ledger. Timestamp with timezone. Differs from effective_date when bookkeeping catches up after the fact.
+- `currency` - the single currency for this Transaction. Phase 2 ships single-currency-per-Transaction; multi-currency is deferred to Phase 3 (see *Deferred* below).
 - `description` - free text summary. Not the legal record but useful for humans scanning the ledger.
 - `source_kind` - what caused this transaction: `invoice_issued`, `invoice_received`, `payment_received`, `payment_sent`, `adjustment`, `opening_balance`, `period_close`, `fx_revaluation`, `reversal`, `system`. Drives posting rules and enables "show me all transactions caused by invoices" queries.
 - `source_id` - nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, etc.). Polymorphic - interpretation depends on `source_kind`. Null for opening balances and ad-hoc adjustments.
@@ -226,12 +227,14 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 **Invariants.**
 
-- Sum of debits equals sum of credits, per currency, across the Transaction's legs.
+- Sum of debits equals sum of credits across the Transaction's legs (single currency in Phase 2).
 - A posted Transaction has at least two legs.
 - A posted Transaction cannot be edited; any update attempt must fail.
 - A Transaction's `effective_date` must fall in an open Period for its LegalEntity (posting to closed periods requires special authorization).
 - `reverses_transaction_id` and `reversed_by_transaction_id` are mutually exclusive - a Transaction is either an original or a reversal, never both.
 - `transaction_number` is unique within `(legal_entity_id, year_of_effective_date)`.
+
+**Deferred (Phase 3).** Multi-currency Transactions — leg-level `currency`, `fx_rate`, and `amount_in_base_currency` columns reintroduced; FX revaluation workflows; balance check in functional currency. Phase 2 ships single-currency-per-Transaction with the currency on the header. See `docs/backlog.md` for the trigger and prerequisites.
 
 ---
 
@@ -248,10 +251,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `line_number` - ordering within the Transaction. Presentation only.
 - `account_id` - the GL Account this leg posts to. The core classification.
 - `direction` - `debit` or `credit`.
-- `amount` - positive bigint, minor units. Always positive.
-- `currency` - the currency of this leg. May differ from the Account's currency (if the Account is multi-currency) or from other legs in the same Transaction (multi-currency transaction).
-- `fx_rate` - nullable decimal. If this leg's currency differs from the LegalEntity's default currency, the rate used for conversion. Stored explicitly so that historical transactions don't shift when exchange rates change later.
-- `amount_in_base_currency` - pre-computed conversion to the LegalEntity's default currency. Stored for query performance - every P&L query would otherwise re-compute conversions. Source of truth is still `amount` + `fx_rate`.
+- `amount` - positive bigint, minor units. Always positive. Currency is the parent Transaction's `currency` (single-currency-per-Transaction in Phase 2).
 - `party_id` - nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices).
 - `bank_account_id` - nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation.
 - `cash_register_id` - nullable. Same for till-based cash legs.
@@ -262,8 +262,9 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 - `amount > 0` always.
 - `direction` is strictly `debit` or `credit`.
-- If `fx_rate` is set, `amount_in_base_currency = amount * fx_rate` (within rounding tolerance).
 - `account_id` must reference an Account where `is_postable = true` and `is_active = true`.
+
+**Deferred (Phase 3).** Leg-level `currency`, `fx_rate`, and `amount_in_base_currency` columns reintroduced for multi-currency Transactions. The Transaction header carries the currency in Phase 2; Phase 3's reintroduction of leg-level currency is paired with FX rate ingestion, functional-currency declaration on LegalEntity, and revaluation workflows. See the Transaction section's Deferred subsection and `docs/backlog.md`.
 
 ---
 
@@ -448,6 +449,8 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 **Purpose.** A named accounting period (month, quarter, year) with an explicit open/closed status. Closed periods cannot receive new postings without special authorization, which is what makes consistent period-over-period reporting possible. Month-end and year-end closing is a real operational workflow that affects everything downstream.
 
+Period uses a `status` enum rather than the `is_active` boolean from ADR 0009. The carve-out is documented in ADR 0015.
+
 **Fields.**
 
 - `id` - UUID.
@@ -455,17 +458,20 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `period_kind` - `month`, `quarter`, `year`. Separate records for nested periods (January 2026 as a month, Q1 2026 as a quarter, 2026 as a year).
 - `start_date`, `end_date` - inclusive date range.
 - `status` - `open`, `closed`, `locked`. Closed: no new postings without authorization. Locked: no postings even with authorization (truly final - e.g., after tax filing).
-- `closed_at` - when it was closed. Null if still open.
-- `closed_by` - who closed it.
-- `closing_transactions` - array of Transaction IDs that were generated as part of closing (e.g., revenue-to-retained-earnings for year-end).
-- `notes` - free text for why it was closed, any anomalies, etc.
+- `closed_at`, `closed_by` - when it was closed and who closed it. Both populated together when status leaves `open`.
+- `locked_at`, `locked_by` - when it was locked and who locked it. Both populated together when status reaches `locked`.
+- `notes` - free text for why it was closed, any anomalies, etc. Editable in any status (notes are operator annotations, not ledger data).
+- `metadata` - jsonb. Hosts `status_history` (one entry per transition: `{ event, from, to, reason, occurredAt, by }`).
+- `created_at`, `updated_at`, `created_by`.
 
 **Invariants.**
 
-- Periods do not overlap within the same `(legal_entity_id, period_kind)`.
+- Periods do not overlap within the same `(legal_entity_id, period_kind)`. Different-kind periods overlap by design (a year contains its quarters and months).
 - A Transaction with `effective_date` in a closed period cannot be posted without an override flag.
-- Periods transition monotonically: open → closed → locked. Never backwards.
-- Closing a year automatically closes all its months and quarters.
+- Periods transition monotonically: open → closed → locked. Never backwards in Phase 1.
+- A Period cannot be closed while any contained finer-kind Period (months and quarters inside a year; months inside a quarter) is still `open`. Operators must close children explicitly before closing the parent. Closing the parent does NOT auto-close children.
+
+**Deferred (Phase 6).** Closing-entries Transaction generation (revenue-to-retained-earnings, accrual rollups), the `closing_transactions uuid[]` column referencing those Transactions, the `reopenPeriod` operation (closed → open with closing-entries reversal), auto-creation of next-period-on-close, a cascading `deactivateAccountTree`-equivalent close operation, and a DB trigger for the close-order constraint as defense-in-depth alongside the service-layer enforcement. See `docs/backlog.md`.
 
 ---
 

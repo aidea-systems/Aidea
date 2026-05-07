@@ -33,3 +33,10 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0006 - Business tables live in the `app` schema
 - 0007 - Outbox-backed event bus
 - 0008 - SourceRecord preservation
+- 0009 - No deletes for tenant-scoped entities; use `is_active`
+- 0010 - Multi-tenant access control: roles, RLS, and tenant context
+- 0011 - Errors as tagged plain objects, not class hierarchies
+- 0012 - Schema-level patterns for entity creation and identity
+- 0013 - Update operation conventions
+- 0014 - Read-side conventions (pagination, search, filtering)
+- 0015 - Period uses status, not `is_active`
