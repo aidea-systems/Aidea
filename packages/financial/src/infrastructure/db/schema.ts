@@ -30,3 +30,5 @@ export { accounts } from './tables/accounts.js';
 export { bankAccounts } from './tables/bank-accounts.js';
 export { periods } from './tables/periods.js';
 export { sourceRecords } from './tables/source-records.js';
+export { transactions } from './tables/transactions.js';
+export { transactionLegs } from './tables/transaction-legs.js';

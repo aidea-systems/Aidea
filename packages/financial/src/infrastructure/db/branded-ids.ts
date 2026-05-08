@@ -6,6 +6,8 @@ import type {
   PartyTaxIdId,
   PeriodId,
   SourceRecordId,
+  TransactionId,
+  TransactionLegId,
 } from '@bi/core';
 import { customType } from 'drizzle-orm/pg-core';
 
@@ -22,11 +24,13 @@ import { customType } from 'drizzle-orm/pg-core';
  *   3. One `customType.fromDriver` per branded ID column type
  *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`,
  *      `accountIdColumn`, `bankAccountIdColumn`, `periodIdColumn`,
- *      `sourceRecordIdColumn`).
+ *      `sourceRecordIdColumn`, `transactionIdColumn`,
+ *      `transactionLegIdColumn`).
  *   4. One `parse<Entity>Id` tail-attach per branded ID type
  *      (`parseLegalEntityId`, `parsePartyId`, `parsePartyTaxIdId`,
  *      `parseAccountId`, `parseBankAccountId`, `parsePeriodId`,
- *      `parseSourceRecordId`).
+ *      `parseSourceRecordId`, `parseTransactionId`,
+ *      `parseTransactionLegId`).
  *   5. One `unsafe<Entity>Id` per branded ID type — the documented
  *      escape hatch.
  *   6. Structural-parser tail-attaches inside
@@ -156,5 +160,47 @@ export const sourceRecordIdColumn = customType<{
   },
   fromDriver(value) {
     return value as SourceRecordId;
+  },
+});
+
+/**
+ * Drizzle column type bridge for `TransactionId`. See `legalEntityIdColumn`
+ * for the rationale; the contract is identical. Used for both the primary
+ * `transactions.id` column and the self-referencing
+ * `transactions.reverses_transaction_id` /
+ * `transactions.reversed_by_transaction_id` columns (the latter two are
+ * nullable; Drizzle's column nullability surfaces `TransactionId | null`).
+ */
+export const transactionIdColumn = customType<{
+  data: TransactionId;
+  driverData: string;
+}>({
+  dataType() {
+    return 'uuid';
+  },
+  toDriver(value) {
+    return value;
+  },
+  fromDriver(value) {
+    return value as TransactionId;
+  },
+});
+
+/**
+ * Drizzle column type bridge for `TransactionLegId`. See
+ * `legalEntityIdColumn` for the rationale; the contract is identical.
+ */
+export const transactionLegIdColumn = customType<{
+  data: TransactionLegId;
+  driverData: string;
+}>({
+  dataType() {
+    return 'uuid';
+  },
+  toDriver(value) {
+    return value;
+  },
+  fromDriver(value) {
+    return value as TransactionLegId;
   },
 });

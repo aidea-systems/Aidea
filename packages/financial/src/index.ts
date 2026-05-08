@@ -54,6 +54,18 @@ export {
   SOURCE_SYSTEMS,
   type SourceSystem,
 } from './infrastructure/db/tables/source-records.js';
+export {
+  transactions,
+  SOURCE_KINDS,
+  TRANSACTION_STATUSES,
+  type SourceKind,
+  type TransactionStatus,
+} from './infrastructure/db/tables/transactions.js';
+export {
+  transactionLegs,
+  LEG_DIRECTIONS,
+  type LegDirection,
+} from './infrastructure/db/tables/transaction-legs.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -80,6 +92,14 @@ export {
 } from './domain/period.js';
 export type { SourceRecord, ProcessingErrorEntry } from './domain/source-record.js';
 export { parseSourceSystem, rowToSourceRecord } from './domain/source-record.js';
+export type { Transaction } from './domain/transaction.js';
+export {
+  parseTransactionStatus,
+  parseSourceKind,
+  rowToTransaction,
+} from './domain/transaction.js';
+export type { TransactionLeg } from './domain/transaction-leg.js';
+export { parseLegDirection, rowToTransactionLeg } from './domain/transaction-leg.js';
 
 // Repositories.
 export {
