@@ -106,6 +106,13 @@
       "when": 1779148800000,
       "tag": "0014_bank_accounts_id_legal_entity_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1779148900000,
+      "tag": "0015_transactions_and_transaction_legs",
+      "breakpoints": true
     }
   ]
 }
