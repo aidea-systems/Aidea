@@ -219,6 +219,14 @@ export {
   listTransactions,
 } from './infrastructure/repositories/transaction-repository.js';
 
+export {
+  type TransactionLegCursor,
+  type TransactionLegPage,
+  listTransactionLegsByAccount,
+  listTransactionLegsByParty,
+  listTransactionLegsByTags,
+} from './infrastructure/repositories/transaction-leg-repository.js';
+
 // Services.
 export {
   type CreateLegalEntityInput,
