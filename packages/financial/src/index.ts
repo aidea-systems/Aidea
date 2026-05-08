@@ -209,6 +209,16 @@ export {
   isSourceRecordRecordTypeFormatCheckViolation,
 } from './infrastructure/repositories/source-record-repository.js';
 
+export {
+  type TransactionListFilters,
+  type TransactionCursor,
+  type TransactionPage,
+  findTransactionById,
+  findTransactionByNumber,
+  findTransactionLegsByTransactionId,
+  listTransactions,
+} from './infrastructure/repositories/transaction-repository.js';
+
 // Services.
 export {
   type CreateLegalEntityInput,
