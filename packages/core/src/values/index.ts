@@ -44,4 +44,10 @@ export type { PeriodId } from './period-id.js';
 export { parseSourceRecordId, unsafeSourceRecordId } from './source-record-id.js';
 export type { SourceRecordId } from './source-record-id.js';
 
+export { parseTransactionId, unsafeTransactionId } from './transaction-id.js';
+export type { TransactionId } from './transaction-id.js';
+
+export { parseTransactionLegId, unsafeTransactionLegId } from './transaction-leg-id.js';
+export type { TransactionLegId } from './transaction-leg-id.js';
+
 export type { InvalidIdError } from './uuid-id.js';
