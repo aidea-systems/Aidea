@@ -210,29 +210,39 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 **Fields.**
 
 - `id` - UUID.
+- `tenant_id` - tenant scope. Standard for tenant-scoped tables.
 - `legal_entity_id` - every transaction belongs to exactly one entity.
-- `transaction_number` - human-readable sequential ID, per entity, per year (e.g., "2026-001247"). Assigned at posting time, not before. Required by Croatian accounting regulations. Stored explicitly rather than derived from auto-increment so we can assign gaps, reset per year, and survive re-import.
+- `transaction_number` - human-readable sequential ID, per entity, per year (e.g., "2026-001247"). Assigned at posting time, not before. Required by Croatian accounting regulations. Stored explicitly rather than derived from auto-increment so we can assign gaps, reset per year, and survive re-import. Generation strategy in ADR 0016 (advisory transaction lock per (LE, year)).
 - `effective_date` - when the transaction happened in the business sense (the invoice date, the payment date). Date, not timestamp, because it's about the business day, not the clock time.
-- `posted_at` - when it was finalized in our ledger. Timestamp with timezone. Differs from effective_date when bookkeeping catches up after the fact.
+- `year_of_effective_date` - generated STORED column derived from `effective_date` via `extract(year from effective_date)::int`. Backs the per-LE-per-year `transaction_number` unique index without callers having to pass year explicitly. INSERT/UPDATE cannot specify it directly.
+- `posted_at` - when it was finalized in our ledger. Timestamp with timezone. Differs from effective_date when bookkeeping catches up after the fact. In Phase 2 (no draft), always set at insert time.
 - `currency` - the single currency for this Transaction. Phase 2 ships single-currency-per-Transaction; multi-currency is deferred to Phase 3 (see *Deferred* below).
 - `description` - free text summary. Not the legal record but useful for humans scanning the ledger.
 - `source_kind` - what caused this transaction: `invoice_issued`, `invoice_received`, `payment_received`, `payment_sent`, `adjustment`, `opening_balance`, `period_close`, `fx_revaluation`, `reversal`, `system`. Drives posting rules and enables "show me all transactions caused by invoices" queries.
-- `source_id` - nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, etc.). Polymorphic - interpretation depends on `source_kind`. Null for opening balances and ad-hoc adjustments.
-- `status` - `draft`, `posted`, `reversed`. Drafts can be edited; posted cannot; reversed means a later Transaction mirrors this one out.
-- `reversed_by_transaction_id` - if this Transaction has been reversed, points to the reversal. Null otherwise.
-- `reverses_transaction_id` - if this Transaction *is* a reversal, points to the original. Null otherwise.
-- `created_by` - user ID of whoever posted it (or the adapter ID if posted automatically).
+- `source_id` - nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, etc.). Polymorphic — interpretation depends on `source_kind`. No FK by design (a polymorphic FK isn't possible in standard SQL). Null for opening balances and ad-hoc adjustments. NOT a reference to SourceRecord; SourceRecord-to-Transaction lineage runs through Invoice/Payment.
+- `status` - Phase 2 ships `posted` and `reversed`. `draft` is reserved-future per the closed-enum CHECK comment block; it lands when a real consumer needs draft semantics (mid-creation editing, batch import staging). Posted cannot be edited; reversed means a later Transaction mirrors this one out.
+- `reversed_by_transaction_id` - if this Transaction has been reversed, points to the reversal. Null otherwise. Composite-self-FK enforces same-LE invariant for reversal pairs.
+- `reverses_transaction_id` - if this Transaction *is* a reversal, points to the original. Null otherwise. Composite-self-FK enforces same-LE.
+- `created_by` - user ID of whoever posted it (or the adapter ID if posted automatically). Accepts `SYSTEM_ACTOR_ID` for system-originated postings (opening-balance imports, future scheduled jobs). No FK; mirrors the Period and SourceRecord precedents.
 - `metadata` - jsonb for LOB-specific or adapter-specific context that doesn't fit elsewhere. Kept deliberately loose.
 - `created_at`, `updated_at`.
 
 **Invariants.**
 
-- Sum of debits equals sum of credits across the Transaction's legs (single currency in Phase 2).
-- A posted Transaction has at least two legs.
-- A posted Transaction cannot be edited; any update attempt must fail.
+- Sum of debits equals sum of credits across the Transaction's legs (single currency in Phase 2). Enforced by a `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `transaction_legs` that fires at COMMIT.
+- A posted Transaction has at least two legs (transitive consequence of the balance invariant: a single positive leg can't sum to zero).
+- A posted Transaction cannot be edited; any update attempt must fail. The exception is `reversed_by_transaction_id`, which is mutated when a reversal is posted against the original.
 - A Transaction's `effective_date` must fall in an open Period for its LegalEntity (posting to closed periods requires special authorization).
-- `reverses_transaction_id` and `reversed_by_transaction_id` are mutually exclusive - a Transaction is either an original or a reversal, never both.
-- `transaction_number` is unique within `(legal_entity_id, year_of_effective_date)`.
+- `reverses_transaction_id` and `reversed_by_transaction_id` are mutually exclusive - a Transaction is either an original or a reversal, never both. Enforced by `transactions_reversal_mutual_exclusion_check`.
+- `source_kind = 'reversal'` if and only if `reverses_transaction_id IS NOT NULL`. Enforced by `transactions_reversal_source_kind_consistency_check` (cross-field CHECK).
+- `transaction_number` is unique within `(legal_entity_id, year_of_effective_date)`. Backed by the index of the same name; advisory-lock strategy in ADR 0016.
+
+**Schema notes.**
+
+- The full 10-value `source_kind` set ships from day one (matching the Currency precedent: declare the closed set once even though some values aren't yet reachable in Phase 2 because their originating entities don't exist yet).
+- `source_id` is unFK'd by design (polymorphic). Future entity-scoped composite-target uniques on Invoice and Payment will eventually allow `source_id` to gain a same-LE invariant via composite FK; that's an Invoice/Payment-session concern.
+- TransactionLeg's `tenant_id` and `legal_entity_id` are denormalized (rather than inherited via the parent Transaction). Standard tenant-leading composite indexes per CLAUDE.md; RLS uses the standard tenant clause shape (no subquery against the parent). The cross-row "leg's tenant matches parent's tenant" invariant is enforced by RLS WITH CHECK + service-layer discipline; the cross-row "leg's LE matches parent's LE" invariant is enforced by the composite parent FK.
+- The balance trigger is the codebase's first `SECURITY INVOKER` plpgsql function with explicit `search_path`; future triggers reference its comment block as the canonical form.
 
 **Deferred (Phase 3).** Multi-currency Transactions — leg-level `currency`, `fx_rate`, and `amount_in_base_currency` columns reintroduced; FX revaluation workflows; balance check in functional currency. Phase 2 ships single-currency-per-Transaction with the currency on the header. See `docs/backlog.md` for the trigger and prerequisites.
 
@@ -247,21 +257,25 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 **Fields.**
 
 - `id` - UUID.
+- `tenant_id` - tenant scope, denormalized onto the leg row. Standard tenant_id-leading composite indexes per CLAUDE.md; RLS uses the standard `tenant_id = current_setting(...)::uuid` clause shape rather than a subquery against the parent Transaction. The cross-row "leg's tenant matches parent's tenant" invariant is enforced by RLS WITH CHECK + service-layer discipline (writes happen inside `withTenantTx` where the GUC matches the parent's tenant_id).
+- `legal_entity_id` - denormalized for composite-FK targets. Required by every composite FK out of this table (parent transaction, account, party, bank_account). The composite parent FK on `(transaction_id, legal_entity_id) → transactions(id, legal_entity_id)` enforces the same-LE invariant.
 - `transaction_id` - parent Transaction.
-- `line_number` - ordering within the Transaction. Presentation only.
-- `account_id` - the GL Account this leg posts to. The core classification.
+- `line_number` - ordering within the Transaction. Presentation only. Unique within `(transaction_id)`.
+- `account_id` - the GL Account this leg posts to. The core classification. Composite FK to `accounts(legal_entity_id, id)` enforces same-LE.
 - `direction` - `debit` or `credit`.
 - `amount` - positive bigint, minor units. Always positive. Currency is the parent Transaction's `currency` (single-currency-per-Transaction in Phase 2).
-- `party_id` - nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices).
-- `bank_account_id` - nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation.
-- `cash_register_id` - nullable. Same for till-based cash legs.
+- `party_id` - nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices). Composite FK MATCH SIMPLE so the FK is skipped when null.
+- `bank_account_id` - nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation. Composite FK to `bank_accounts(legal_entity_id, id)` MATCH SIMPLE.
+- `cash_register_id` - nullable, no FK. The CashRegister entity doesn't exist yet; when it lands, a future migration adds the FK. See `docs/backlog.md`.
 - `tags` - jsonb. This is the critical field for LOB module integration. The coffee shop module filters with `tags->>'shop_id' = '...'`; the construction module filters with `tags->>'project_id' = '...'`. Tag namespaces are module-owned (e.g., `coffee_shop.shop_id`) to avoid collisions. GIN-indexed.
 - `description` - optional free text for this leg specifically.
+- `created_at` - audit timestamp.
 
 **Invariants.**
 
 - `amount > 0` always.
 - `direction` is strictly `debit` or `credit`.
+- `line_number > 0` always.
 - `account_id` must reference an Account where `is_postable = true` and `is_active = true`.
 
 **Deferred (Phase 3).** Leg-level `currency`, `fx_rate`, and `amount_in_base_currency` columns reintroduced for multi-currency Transactions. The Transaction header carries the currency in Phase 2; Phase 3's reintroduction of leg-level currency is paired with FX rate ingestion, functional-currency declaration on LegalEntity, and revaluation workflows. See the Transaction section's Deferred subsection and `docs/backlog.md`.
@@ -566,7 +580,7 @@ The financial module emits events that other modules subscribe to. Each event ca
 
 **Core events (v1).**
 
-- `financial.transaction.posted` - any Transaction reaching posted status. Payload: `{ transaction_id, legal_entity_id, source_kind, source_id, effective_date, legs_summary: [{ account_id, direction, amount_in_base_currency, tags }] }`. The high-volume event; most subscribers filter by source_kind or tag.
+- `financial.transaction.posted` - any Transaction reaching posted status. Payload: `{ transaction_id, legal_entity_id, source_kind, source_id, effective_date, legs_summary: [{ account_id, direction, amount, tags }] }`. The high-volume event; most subscribers filter by source_kind or tag. (Phase 3 will reintroduce `amount_in_base_currency` once leg-level currency lands.)
 - `financial.invoice.issued` - Invoice transitions to issued. Payload: invoice IDs, counterparty, total, tags.
 - `financial.invoice.paid` - Invoice fully paid.
 - `financial.invoice.cancelled` - Invoice cancelled (reversal posted).

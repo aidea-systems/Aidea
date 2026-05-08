@@ -209,7 +209,7 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 **Cost of not fixing.** Bounded today (no postings exist; reclassification can be done by manual SQL with the inserter's accountability). Becomes load-bearing once Invoices/Payments reference accounts.
 
-**Trigger.** First customer ask for "rename this account without losing history" or first session that adds Transactions.
+**Trigger.** First customer ask for "rename this account without losing history" or first posted Transaction lands (2.2 ships the schema for Transactions but no posting service yet; first real posting is the gating event).
 
 ---
 
@@ -221,7 +221,7 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 **Cost of not fixing.** Same as renameAccount — bounded today, blocks reorgs once postings reference accounts.
 
-**Trigger.** First customer ask for chart restructuring; first session adding Transactions.
+**Trigger.** First customer ask for chart restructuring; first posted Transaction lands (2.2 ships Transaction schema; first real posting is the gating event).
 
 ---
 
@@ -233,7 +233,7 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 **Cost of not fixing.** Zero today; matters once posting-side currency constraints exist.
 
-**Trigger.** Session that introduces TransactionLeg currency-pinning.
+**Trigger.** Session that introduces TransactionLeg currency-pinning (Phase 3 multi-currency, not 2.x). 2.1 ships single-currency-per-Transaction; the leg-level currency constraint is Phase 3.
 
 ---
 
@@ -277,11 +277,11 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 **Why it's here.** Surfaced in Session 1.4. `BankAccount.opening_balance` is stored as a column for Phase 1, but the "post it as a real opening Transaction" half is deferred to Phase 2 (when Transaction / TransactionLeg / Period land). The column exists so adapters and services can persist the value at create time; the bookkeeping side waits.
 
-**What it'd take.** Once Transaction lands: a service that reads `opening_balance` for each new BankAccount and posts a balanced Transaction crediting opening-equity (or opening-balances) and debiting the linked GL account (via `linked_account_id`). For BankAccounts created before Phase 2, a one-shot backfill that does the same retroactively, dated as the BankAccount's `created_at`. Negative `opening_balance` (overdraft) flips the sides accordingly.
+**What it'd take.** Once `postTransaction` lands (2.2): a service that reads `opening_balance` for each new BankAccount and posts a balanced Transaction crediting opening-equity (or opening-balances) and debiting the linked GL account (via `linked_account_id`). For BankAccounts created before this lands, a one-shot backfill that does the same retroactively, dated as the BankAccount's `created_at`. Negative `opening_balance` (overdraft) flips the sides accordingly.
 
 **Cost of not fixing.** Until then, BankAccount opening balances exist as a column but aren't reflected in account balances. Reporting that aggregates over Account postings will under-count by the sum of opening balances.
 
-**Trigger.** Phase 2 begins (Transaction/TransactionLeg).
+**Trigger.** 2.2 services session begins (Phase 2.1 ships the schema; the posting service that this depends on lands in 2.2).
 
 ---
 
@@ -552,6 +552,72 @@ Risks landing exactly when the first adapter writes a malformed entry.
 **Trigger.** Phase 4 first adapter that writes non-empty
 `processing_errors`. Add the parser in the same change set as the
 adapter.
+
+---
+
+### Transaction draft status (deferred)
+
+**Why it's here.** Surfaced in Session 2.1. Phase 2 ships `transactions.status` as `('posted', 'reversed')` only; every Transaction is posted at create-time. The 2.1 CHECK comment block names `'draft'` as reserved-future. A draft phase isn't needed yet — operators post directly — but a real consumer will eventually want it (mid-creation editing in a UI before commit, batch import staging where multiple legs are assembled across requests).
+
+**What it'd take.** Add `'draft'` to `TRANSACTION_STATUSES` in `tables/transactions.ts` and the matching DB CHECK. Update `transactions_posted_at_consistency_check` to the planned three-state shape: `((status = 'draft' AND posted_at IS NULL) OR (status IN ('posted', 'reversed') AND posted_at IS NOT NULL))`. Service layer adds `draftTransaction` (creates with `status='draft'`, `posted_at=NULL`) and `postDraftTransaction` (transitions to `posted`, sets `posted_at`, runs the balance check). The current insert path stays. The deferred constraint trigger needs to skip drafts — drafts can be unbalanced — which means either (a) the trigger function checks status and short-circuits, or (b) the trigger is conditional on status. Option (a) is simpler; the function reads the parent Transaction's status before aggregating.
+
+**Cost of not fixing.** Today, every Transaction creation is "all legs in one shot, then commit." A UI flow that wants to let an operator add legs incrementally must accumulate state client-side rather than persisting partial Transactions. Acceptable while the only HTTP write path is service-driven; binds when the first real UI for hand-posting lands.
+
+**Trigger.** First real consumer needs draft semantics. Likely Phase 2 HTTP layer when an operator-facing posting UI is built, or a batch-import adapter that assembles Transactions from multiple SourceRecord rows over multiple requests.
+
+---
+
+### CashRegister entity + FK from `transaction_legs.cash_register_id`
+
+**Why it's here.** Surfaced in Session 2.1. `transaction_legs.cash_register_id` is shipped as a nullable `uuid` with no FK constraint because the CashRegister entity doesn't exist yet (`docs/domain-model.md` describes it but Phase 1 deferred it). The migration's comment block flags this as a deliberate-no-FK pending the entity. Cash-handling LOB modules (coffee shop) will eventually need till-based posting.
+
+**What it'd take.** New migration creates `app.cash_registers` per the domain-model.md prose (id, tenant_id, legal_entity_id, name, location_tag jsonb, currency, linked_account_id, opening_balance, is_active, deactivated_at, audit timestamps). Composite-target unique index on `(id, legal_entity_id)`. Then a follow-up migration (or same change set if landed atomically) adds the composite FK on `transaction_legs.(legal_entity_id, cash_register_id) → cash_registers(legal_entity_id, id) MATCH SIMPLE`. Branded `CashRegisterId` in `@bi/core/values`; column type bridge in `branded-ids.ts`. CRUD service + HTTP routes in line with BankAccount.
+
+**Cost of not fixing.** `cash_register_id` rows can reference any UUID at the DB layer. Unconstrained until a real consumer writes legs with this column populated. Bounded.
+
+**Trigger.** First cash-handling LOB module needs till-based posting (likely the coffee shop module's first end-of-day reconciliation feature).
+
+---
+
+### Override-flag mechanism for posting into closed Periods
+
+**Why it's here.** Surfaced in Session 2.1. `docs/domain-model.md:470` and ADR 0015 both name a "special authorization" pathway that allows posting a Transaction whose `effective_date` falls in a closed (but not locked) Period. The mechanism is undefined: HTTP header, service argument, role check, approval workflow, or some combination. The 2.1 schema doesn't depend on the answer; the 2.2 `postTransaction` service does.
+
+**What it'd take.** Decide the mechanism. Options:
+- **HTTP header (`X-Override-Period: <reason>`)** — operator-driven, stateless, easy to log. Requires the override to flow into the service layer as an explicit argument.
+- **Service argument (`postTransaction({..., overridePeriod: { reason: '...' }})`)** — explicit at every call site. Forces callers to think about it.
+- **Role-based gating** — only roles with a specific permission may use the override. Couples to the future role/authorization layer (currently backlogged).
+- **Approval workflow** — a separate "request override" entity that another user approves. Heavyweight; probably not needed at MVP scale.
+
+The audit trail belongs in `Transaction.metadata` regardless of mechanism (`override_history: [{ reason, by, occurredAt, period_id }]`). The decision lands in 2.2 alongside the posting service; this entry tracks the gap.
+
+**Cost of not fixing.** Until the mechanism exists, posting into a closed Period is impossible. Real customers will hit this within months of going live (a January correction surfacing in March, after January closed). Bounded only because there are no real customers yet.
+
+**Trigger.** 2.2 services session, when the posting service must implement the gate.
+
+---
+
+### Outbox event emission for `financial.transaction.posted`
+
+**Why it's here.** Surfaced in Session 2.1. ADR 0007 specifies the outbox-backed event bus, but no outbox table exists yet and no events are emitted. `financial.transaction.posted` is the first event a Phase 2 service will need to emit (LOB modules subscribe for tag-based filtering of Transactions touching their domain).
+
+**What it'd take.** Migration for `app.outbox_events` per ADR 0007 (event_id, event_name, payload jsonb, tenant_id, occurred_at, processed_at, etc.). Per-module subscriber registry. The `postTransaction` service writes the Transaction rows AND the outbox row in the same DB transaction (atomicity is the whole point of the outbox pattern). Background dispatcher polls or LISTEN/NOTIFY to deliver to subscribers.
+
+**Cost of not fixing.** Until then, LOB modules can't react to financial postings. The coffee shop dashboard can't show "today's revenue" derived from the ledger; the construction module can't reconcile project costs against postings. Bounded while LOB modules are stubs; binds the moment any module needs ledger-driven reactivity.
+
+**Trigger.** 2.2 services session, alongside the posting service. The outbox table and emitter ship in the same change set as the first event-producing service.
+
+---
+
+### Reversal-of-reversal guard
+
+**Why it's here.** Surfaced in Session 2.1. `Transaction.source_kind = 'reversal'` paired with `reverses_transaction_id` is the supported correction mechanism. There's no DB-level prohibition on reversing a reversal — the schema allows `reversal_of_reversal.reverses_transaction_id → original_reversal.id`. Conceptually, reversing a reversal is a re-instatement of the original posting, which makes the original's `reversed_by_transaction_id` stale (it now points to a Transaction that was itself reversed). The cleaner mental model is "if you reversed by mistake, post the original's content again as a new ad-hoc Transaction" — not "reverse the reversal."
+
+**What it'd take.** Service-layer guard in 2.2's `reverseTransaction`: if `target.source_kind === 'reversal'`, refuse with a typed error like `CannotReverseAReversal`. Documented inline; not a new DB constraint (a CHECK can't enforce it without a self-join, and the guard is cheap at the application layer). Inline JSDoc on the service explains the reasoning.
+
+**Cost of not fixing.** Operator confusion if the path is open: a chain of reversals leaves `reversed_by_transaction_id` pointers incoherent. Bounded — the operational mistake is recoverable (post a fresh Transaction with the original's content) but messy.
+
+**Trigger.** 2.2 services session, when `reverseTransaction` lands.
 
 ---
 

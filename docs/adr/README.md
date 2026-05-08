@@ -40,3 +40,4 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0013 - Update operation conventions
 - 0014 - Read-side conventions (pagination, search, filtering)
 - 0015 - Period uses status, not `is_active`
+- 0016 - Transaction number generation strategy
