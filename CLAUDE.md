@@ -75,7 +75,7 @@ These are load-bearing. Violating them creates cascading problems.
 **Financial core is the canonical ledger.**
 - Other modules read ledger data via the financial module's public API.
 - Other modules subscribe to financial events via the event bus.
-- Other modules **never write financial data directly**. All financial posting goes through the financial module's posting service. No exceptions.
+- Other modules **never write financial data directly**. All financial posting goes through the financial module's posting service, reached as `LedgerPosting` from `@bi/financial-api`. No exceptions.
 - The till posts every receipt when it is issued, by calling the posting service inside the same database transaction that stores the receipt (ADR 0017).
 
 **Double-entry bookkeeping is the law.**
@@ -530,7 +530,18 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - **Read-only repositories (`transaction-repository.ts`, `transaction-leg-repository.ts`):** `findTransactionById`, `findTransactionByNumber(legalEntityId, year, number)`, `findTransactionLegsByTransactionId` (ordered by `line_number` ASC), `listTransactions` (cursor on `(effective_date, id)`, filters `legalEntityId` / `effectiveDateAfter` / `effectiveDateBefore` / `sourceKind` / `status` (multi-value)). Leg repo: `listTransactionLegsByAccount`, `listTransactionLegsByParty`, `listTransactionLegsByTags` (cursor on `(created_at, id)`, jsonb `@>` predicate for tags). No `?search=` on Transaction listings (no consumer for description search yet). All return `Promise<T | null>` or `Promise<T>`, never `Result` (per ADR 0014).
   - **Test helpers (`test/helpers/bootstrap-transaction.ts`):** test-only convenience that performs raw-SQL Transaction + N legs insert (no posting service exists yet — that's 2.2). `cleanupFinancialTestData` extended to delete `transaction_legs` and `transactions` before the existing parent tables; the deferred balance trigger fires at COMMIT against post-deletion empty leg sets and passes through cleanly.
   - **Test counts (Session 2.1 deltas):** `@bi/core` 236 → 268 tests (+32 for the two new branded IDs). `@bi/financial` 384 → 428 tests (+35 domain parser tests, +10 transaction-repo integration tests, +5 leg-repo integration tests including the deferred-trigger test pair, +9 schema-invariants tests for migration 0015 constraints).
-  - **No services or HTTP routes in 2.1.** Those land in 2.2 (`postTransaction`, `reverseTransaction`, lookup services) and 2.3 (HTTP read endpoints + seed). The 2.2 posting service implements ADR 0016's advisory-lock strategy for `transaction_number` assignment.
+  - **No services or HTTP routes in 2.1.** They were added on 2026-12-04; see the next entry.
+- **Ledger writes - posting and reversal:** implemented 2026-12-04. Rules in `docs/domain-model.md`, Transaction, "Posting" and "Reversal". No migration was needed; the 2.1 schema carries it.
+  - `postTransaction(tx, input)` and `reverseTransaction(tx, input)` in `@bi/financial/services`. **Unlike every other service they take the caller's open `TenantTx`, not a `Database`**, so a module stores its own record and posts in one transaction (ADR 0017). Contract: `err` means nothing was written and the caller's transaction is still usable; anything unexpected throws. Every rule is checked before the first insert.
+  - Other modules call them through `LedgerPosting` in `@bi/financial-api` (implementation `ledgerPosting` in `@bi/financial/api/`), which returns a `PostedTransactionRef`. The input and error types (`PostTransactionInput`, `PostTransactionError`, `ReverseTransactionInput`, `ReverseTransactionError`, `PeriodNotOpenError`) are defined in `@bi/financial-api` and re-exported by `@bi/financial` for `apps/api`. No module uses `LedgerPosting` yet; the till will be the first.
+  - Posting rules: active legal entity; at least two legs, positive amounts, one currency, debits equal credits (`checkPostingLegs` in `domain/posting-legs.ts`, pure); every account exists in the legal entity, is active and postable, and matches the currency if pinned; a party or bank account on a leg exists in the legal entity (may be inactive). Leg amounts are `Money`; the Transaction's currency is derived from them. `effectiveDate` must be a `Date` at UTC midnight or the service throws (`assertCalendarDate`).
+  - Period rule (`checkPostingPeriod`): refused if **any** Period covering the date is closed or locked (not only the most specific one; `findGoverningPeriod` is not what posting uses); accepted if no Period covers it. No override for closed Periods yet (backlog). `lockPeriodsCoveringDate` takes `FOR SHARE` on those rows, so `closePeriod` waits for postings in flight.
+  - Numbering per ADR 0016 inside `insertTransactionWithLegs` (advisory lock per legal entity and year, then `max + 1`). The lock is held until the caller's transaction ends, so callers post last.
+  - Reversal: mirror legs with directions flipped, tags and references copied; dated like the original unless a date is given; original becomes `reversed` (row locked `FOR UPDATE` first, so only one of two concurrent reversals succeeds); a reversal cannot be reversed; accounts are not re-checked; reason in `metadata.reversal_reason`.
+  - Source kinds a caller may pass: `adjustment`, `opening_balance`, `system`. **The kind a module such as the till uses is not decided** and `sourceId` is not accepted yet (backlog "Source kind for postings made by operational modules"); settle it in the till slice.
+  - HTTP: `GET /v1/transactions` (headers, cursor on `(effectiveDate, id)`), `GET /v1/transactions/:id` (with legs), `POST /v1/transactions` (manual entry; `sourceKind` is `adjustment` or `opening_balance` only; amounts are integer minor units in the body's `currency`), `POST /v1/transactions/:id/reverse` (201 with the reversal). 400 malformed or leg rules, 404 anything not found, 409 period not open / account unusable / already reversed. No PATCH or DELETE.
+  - Each of the three locks was checked by removing it and watching its test fail: the number lock, the row lock on the original, and the share lock on Periods.
+  - Not done: no event is published, tag keys are not validated, `cash_register_id` is not accepted, the seed posts nothing.
 
 **Modules other than `financial`:**
 - **`org` - BusinessUnit (full CRUD):** implemented 2026-12-04. Prose model in `docs/modules/org.md`. Package `@bi/org` (always on, depends on `financial`); there is no `@bi/org-api` yet because no other module calls `org`. Migration `0000_business_units` in `packages/org` ships `app.business_units`: FK `business_units_legal_entity_fk` to `app.legal_entities` (the first foreign key across modules), unique `(tenant_id, lower(name))` counting inactive rows, composite-target unique `(id, legal_entity_id)`, CHECKs `business_units_name_check` (trimmed, 1-120 characters, paired with `BUSINESS_UNIT_NAME_MAX_LENGTH`) and `business_units_deactivation_consistency_check`, standard tenant-isolation RLS and grants (no DELETE). `BusinessUnitId` in `@bi/core/values`. Services `createBusinessUnit(db, deps, input)`, `updateBusinessUnit`, `deactivateBusinessUnit`, `reactivateBusinessUnit`; `legalEntityId` is create-only. A legal entity that is missing, inactive or in another tenant is reported as `LegalEntityNotFound`; that lookup is also what enforces same-tenant, since the FK does not go through RLS. HTTP: `GET/POST /v1/business-units`, `GET/PATCH /v1/business-units/:id`, `POST /v1/business-units/:id/{deactivate,reactivate}`, in `apps/api/src/http/routes/org/` and `validation/org/`; the name is trimmed at the Zod stage. No seed data yet.
@@ -541,15 +552,15 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 **Decided but not yet implemented (ADRs 0017-0019, accepted 2026-12-04):**
 - Staff and PINs in the `org` module.
 - Real presets (`cafe-bar`, `restaurant`): added with `catalog` and `till`.
-- Ledger posting and reversal services; tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
+- Tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
 - The `catalog`, `till` and `table-service` modules, including the fiscalization port and its simulator.
 - `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens. Being built by a colleague; see the note under the implementation order.
 
 Implementation order, agreed 2026-12-04:
-1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry (done), `org` business units (done), switches, presets and the switch guard (done), then staff.
-2. Ledger writes: posting and reversal, tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query.
+1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry (done), `org` business units (done), switches, presets and the switch guard (done). Staff moved to step 4.
+2. Ledger writes: posting and reversal (done), then tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query. Staff and PINs (from step 1) were moved behind this on 2026-12-04 and are built together with the till, where their requirements come from.
 3. The owner's overview: the API for takings per business unit and period.
-4. `catalog` and `till` (quick sale): the API.
+4. `catalog` and `till` (quick sale): the API, including staff and PINs in `org`.
 5. `table-service`: the API.
 6. Back office: the API for managing articles, staff and module switches per business unit.
 7. Demo environment and data.
@@ -558,7 +569,7 @@ Implementation order, agreed 2026-12-04:
 
 Invoice, Payment, connectors and multi-currency are parked until a customer needs them (ADR 0017).
 
-**Event bus:** not yet implemented. Outbox-backed implementation in `@bi/financial/infrastructure/events` when added.
+**Event bus:** not yet implemented, and `postTransaction` publishes nothing (decided 2026-12-04; nothing subscribes yet). Outbox-backed implementation in `@bi/financial/infrastructure/events` when added.
 
 When implementing something from these lists, remove it from the list as part of the same commit.
 
