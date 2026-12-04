@@ -34,13 +34,16 @@ psql "$DATABASE_URL" -f scripts/bootstrap-roles.sql
 #    See "One-time: bootstrap database extensions" below.
 psql "$DATABASE_URL" -f scripts/bootstrap-extensions.sql
 
-# 6. Run migrations
+# 6. Build all packages (the migration and seed scripts import built packages)
+pnpm build
+
+# 7. Run migrations
 pnpm db:migrate
 
-# 7. Seed development data
+# 8. Seed development data
 pnpm db:seed
 
-# 8. Start the API
+# 9. Start the API
 pnpm dev
 ```
 
@@ -125,6 +128,7 @@ pnpm db:seed
 
 - `apps/api` - the deployable API process (Fastify).
 - `packages/core` - shared primitives (Money, Result, tenant context, event bus, Supabase client).
+- `packages/db` - shared database code: connection factories, tenant-scoped transactions, migration runner.
 - `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.
 - `packages/financial-api` - public interface of the financial module (types only).
 - Operational modules (`catalog`, `till`, `table-service`, ...) and the web app are decided but not built yet. See `docs/adr/0017`-`0019`.

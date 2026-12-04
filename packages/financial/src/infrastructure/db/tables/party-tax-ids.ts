@@ -1,9 +1,8 @@
+import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { appSchema } from '../app-schema.js';
 import { legalEntityIdColumn, partyIdColumn, partyTaxIdIdColumn } from '../branded-ids.js';
 import type { PartyType } from './parties.js';
-import { tenants } from './tenants.js';
 
 /**
  * Discriminator for `party_tax_ids.kind`. Mirrors the DB CHECK constraint

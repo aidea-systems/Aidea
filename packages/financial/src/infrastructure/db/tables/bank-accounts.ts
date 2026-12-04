@@ -1,13 +1,12 @@
+import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { bigint, boolean, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { appSchema } from '../app-schema.js';
 import {
   accountIdColumn,
   bankAccountIdColumn,
   legalEntityIdColumn,
   partyIdColumn,
 } from '../branded-ids.js';
-import { tenants } from './tenants.js';
 
 /**
  * `app.bank_accounts` — our own bank accounts (where money sits). Distinct

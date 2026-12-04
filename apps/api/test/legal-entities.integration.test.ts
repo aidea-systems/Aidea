@@ -1,11 +1,5 @@
-import {
-  type Database,
-  legalEntities,
-  parties,
-  tenants,
-  userTenantAccess,
-  withExplicitTenant,
-} from '@bi/financial';
+import { type Database, tenants, userTenantAccess, withExplicitTenant } from '@bi/db';
+import { legalEntities, parties } from '@bi/financial';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

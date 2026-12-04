@@ -6,16 +6,15 @@ import {
   parseOib,
   unsafeTransactionId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type AccountInsertData,
-  type Database,
   findTransactionById,
   findTransactionByNumber,
   findTransactionLegsByTransactionId,
   insertAccount,
   listTransactions,
-  withExplicitTenant,
 } from '../src/index.js';
 import { bootstrapTestLegalEntity } from './helpers/bootstrap-legal-entity.js';
 import { bootstrapTestTransaction } from './helpers/bootstrap-transaction.js';

@@ -1,4 +1,4 @@
-import { type Database, getServiceModeDb, getUserModeDb } from '../../src/index.js';
+import { type Database, getServiceModeDb, getUserModeDb } from '@bi/db';
 
 /**
  * Three Database clients for integration tests:

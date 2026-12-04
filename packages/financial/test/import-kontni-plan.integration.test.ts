@@ -6,15 +6,10 @@ import {
   runWithTenantContext,
   unsafeLegalEntityId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  type Database,
-  type KontniPlanEntry,
-  accounts,
-  importKontniPlan,
-  withExplicitTenant,
-} from '../src/index.js';
+import { type KontniPlanEntry, accounts, importKontniPlan } from '../src/index.js';
 import { createAccount } from '../src/services/create-account.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';

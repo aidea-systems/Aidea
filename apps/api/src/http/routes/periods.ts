@@ -1,6 +1,6 @@
 import { isOk, match } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import {
-  type Database,
   type Period,
   closePeriod,
   createPeriod,
@@ -9,7 +9,6 @@ import {
   listPeriods,
   lockPeriod,
   updatePeriodNotes,
-  withTenantTx,
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';

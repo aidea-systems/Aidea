@@ -1,4 +1,5 @@
 import type { LegalEntityId, Oib, PartyId, PartyTaxIdId } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import type { Address } from '../../domain/address.js';
 import type { BankAccountInfo } from '../../domain/bank-account-info.js';
@@ -11,7 +12,6 @@ import {
   type PartyTaxIdPartyType,
   partyTaxIds,
 } from '../db/tables/party-tax-ids.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 import {
   groupBy,
   parseAddresses,

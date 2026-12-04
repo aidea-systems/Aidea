@@ -1,8 +1,8 @@
 import type { AccountId, BankAccountId, Currency, Iban, LegalEntityId, PartyId } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, ilike, or, sql } from 'drizzle-orm';
 import { type BankAccount, rowToBankAccount } from '../../domain/bank-account.js';
 import { bankAccounts } from '../db/tables/bank-accounts.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 import { escapeIlikePattern } from './search-helpers.js';
 
 export const SEARCH_MIN_LENGTH = 2;

@@ -1,4 +1,4 @@
-import type { Database } from '@bi/financial';
+import type { Database } from '@bi/db';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';

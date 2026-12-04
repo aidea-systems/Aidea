@@ -1,13 +1,8 @@
 import { type LegalEntityId, type PartyId, isOk, parseOib } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  type Database,
-  type PartyRelationships,
-  parties,
-  partyTaxIds,
-  withExplicitTenant,
-} from '../src/index.js';
+import { type PartyRelationships, parties, partyTaxIds } from '../src/index.js';
 import {
   findPartyById,
   findPartyByOib,

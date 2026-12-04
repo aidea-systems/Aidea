@@ -5,11 +5,11 @@ import {
   unsafeAccountId,
   unsafeLegalEntityId,
 } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import { type Account, parseAccountType, parseNormalBalance } from '../../domain/account.js';
 import { parseCurrencyFromDb } from '../../domain/currency.js';
 import { type AccountType, type NormalBalance, accounts } from '../db/tables/accounts.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 import { escapeIlikePattern } from './search-helpers.js';
 
 export const SEARCH_MIN_LENGTH = 2;

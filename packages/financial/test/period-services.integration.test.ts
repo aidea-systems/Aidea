@@ -6,16 +6,15 @@ import {
   parseOib,
   runWithTenantContext,
 } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-  type Database,
   type Period,
   closePeriod,
   createPeriod,
   findPeriodById,
   lockPeriod,
   updatePeriodNotes,
-  withTenantTx,
 } from '../src/index.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';

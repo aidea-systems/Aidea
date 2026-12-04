@@ -1,5 +1,5 @@
+import type { TenantTx } from '@bi/db';
 import type { LegalEntity } from '../../src/domain/legal-entity.js';
-import type { TenantTx } from '../../src/index.js';
 import {
   type LegalEntityInsertData,
   insertLegalEntityWithGeneratedBasePartyId,

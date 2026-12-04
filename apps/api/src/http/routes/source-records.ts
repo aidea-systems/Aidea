@@ -1,12 +1,11 @@
 import { isOk, match } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import {
-  type Database,
   type SourceRecord,
   findSourceRecordById,
   ingestManualSourceRecord,
   listSourceRecords,
   updateSourceRecordNotes,
-  withTenantTx,
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';

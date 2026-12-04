@@ -1,6 +1,6 @@
 import { isOk, parseOib } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Database, withExplicitTenant } from '../src/index.js';
 import {
   findLegalEntityById,
   findLegalEntityByOib,

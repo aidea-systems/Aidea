@@ -1,5 +1,5 @@
 import { type InvalidIdError, type Result, isOk, match } from '@bi/core';
-import type { Database } from '@bi/financial';
+import type { Database } from '@bi/db';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { parseLifecycleBody } from '../validation/lifecycle.js';

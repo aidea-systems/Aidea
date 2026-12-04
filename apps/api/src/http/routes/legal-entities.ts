@@ -1,5 +1,6 @@
 import { isOk, match } from '@bi/core';
-import { type Database, type LegalEntity, createLegalEntity } from '@bi/financial';
+import type { Database } from '@bi/db';
+import { type LegalEntity, createLegalEntity } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { parseCreateLegalEntityBody } from '../validation/legal-entities.js';
 

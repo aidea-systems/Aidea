@@ -7,8 +7,9 @@ import {
   unsafeAccountId,
   unsafeLegalEntityId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
-import { type AccountType, type Database, withExplicitTenant } from '../src/index.js';
+import type { AccountType } from '../src/index.js';
 import { findAccountById } from '../src/infrastructure/repositories/account-repository.js';
 import { createAccount } from '../src/services/create-account.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';

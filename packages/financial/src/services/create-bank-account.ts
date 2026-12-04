@@ -9,9 +9,8 @@ import {
   getCurrentTenantContext,
   ok,
 } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { BankAccount } from '../domain/bank-account.js';
-import type { Database } from '../infrastructure/db/client.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import { findAccountById } from '../infrastructure/repositories/account-repository.js';
 import {
   insertBankAccount,

@@ -11,6 +11,7 @@ import {
   parseOib,
   runWithTenantContext,
 } from '@bi/core';
+import { type Database, getServiceModeDb, tenants, withTenantTx } from '@bi/db';
 import { eq } from 'drizzle-orm';
 import { createBankAccount } from '../../services/create-bank-account.js';
 import { createLegalEntity } from '../../services/create-legal-entity.js';
@@ -19,10 +20,7 @@ import { createPeriod } from '../../services/create-period.js';
 import { type KontniPlanEntry, importKontniPlan } from '../../services/import-kontni-plan.js';
 import { ingestManualSourceRecord } from '../../services/ingest-manual-source-record.js';
 import { findAccountByCode } from '../repositories/account-repository.js';
-import { type Database, getServiceModeDb } from './client.js';
 import { legalEntities } from './tables/legal-entities.js';
-import { tenants } from './tables/tenants.js';
-import { withTenantTx } from './with-tenant-tx.js';
 
 /**
  * Development data seeder.

@@ -1,5 +1,5 @@
 import { type TenantContext, runWithTenantContext } from '@bi/core';
-import { type Database, userTenantAccess } from '@bi/financial';
+import { type Database, userTenantAccess } from '@bi/db';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';

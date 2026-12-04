@@ -9,23 +9,25 @@ import type {
   TransactionId,
   TransactionLegId,
 } from '@bi/core';
-import { customType } from 'drizzle-orm/pg-core';
+import { brandedIdColumn } from '@bi/db';
 
 /**
  * Drizzle column type bridge for `LegalEntityId` (ADR 0012).
  *
  * Reads from the database type as `LegalEntityId` directly — no helper
- * call at the call site. The `as LegalEntityId` cast inside `fromDriver`
- * is one of the sanctioned `as` casts in the codebase.
+ * call at the call site. Every bridge in this file is built from
+ * `brandedIdColumn` in `@bi/db`, which holds the one `as` cast they all
+ * share.
  *
  * Sanctioned `as`-cast inventory:
  *   1. `parseOib` tail-attach (`@bi/core/values/oib.ts`).
  *   2. `parseCurrency` tail-attach (`@bi/core/values/currency.ts`).
- *   3. One `customType.fromDriver` per branded ID column type
+ *   3. The single `customType.fromDriver` cast inside `brandedIdColumn`
+ *      (`@bi/db`), from which every branded ID column type is built
  *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`,
  *      `accountIdColumn`, `bankAccountIdColumn`, `periodIdColumn`,
  *      `sourceRecordIdColumn`, `transactionIdColumn`,
- *      `transactionLegIdColumn`).
+ *      `transactionLegIdColumn`, and other modules' equivalents).
  *   4. One `parse<Entity>Id` tail-attach per branded ID type
  *      (`parseLegalEntityId`, `parsePartyId`, `parsePartyTaxIdId`,
  *      `parseAccountId`, `parseBankAccountId`, `parsePeriodId`,
@@ -49,49 +51,19 @@ import { customType } from 'drizzle-orm/pg-core';
  * escape hatch for branding strings outside these patterns is
  * `unsafe<Entity>Id` from `@bi/core`.
  */
-export const legalEntityIdColumn = customType<{ data: LegalEntityId; driverData: string }>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as LegalEntityId;
-  },
-});
+export const legalEntityIdColumn = brandedIdColumn<LegalEntityId>();
 
 /**
  * Drizzle column type bridge for `PartyId`. See `legalEntityIdColumn`
  * for the rationale; the contract is identical.
  */
-export const partyIdColumn = customType<{ data: PartyId; driverData: string }>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as PartyId;
-  },
-});
+export const partyIdColumn = brandedIdColumn<PartyId>();
 
 /**
  * Drizzle column type bridge for `PartyTaxIdId`. See `legalEntityIdColumn`
  * for the rationale; the contract is identical.
  */
-export const partyTaxIdIdColumn = customType<{ data: PartyTaxIdId; driverData: string }>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as PartyTaxIdId;
-  },
-});
+export const partyTaxIdIdColumn = brandedIdColumn<PartyTaxIdId>();
 
 /**
  * Drizzle column type bridge for `AccountId`. See `legalEntityIdColumn`
@@ -100,68 +72,25 @@ export const partyTaxIdIdColumn = customType<{ data: PartyTaxIdId; driverData: s
  * column (the latter is nullable; Drizzle's column nullability is what
  * surfaces `AccountId | null` at the call site).
  */
-export const accountIdColumn = customType<{ data: AccountId; driverData: string }>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as AccountId;
-  },
-});
+export const accountIdColumn = brandedIdColumn<AccountId>();
 
 /**
  * Drizzle column type bridge for `BankAccountId`. See `legalEntityIdColumn`
  * for the rationale; the contract is identical.
  */
-export const bankAccountIdColumn = customType<{ data: BankAccountId; driverData: string }>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as BankAccountId;
-  },
-});
+export const bankAccountIdColumn = brandedIdColumn<BankAccountId>();
 
 /**
  * Drizzle column type bridge for `PeriodId`. See `legalEntityIdColumn`
  * for the rationale; the contract is identical.
  */
-export const periodIdColumn = customType<{ data: PeriodId; driverData: string }>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as PeriodId;
-  },
-});
+export const periodIdColumn = brandedIdColumn<PeriodId>();
 
 /**
  * Drizzle column type bridge for `SourceRecordId`. See `legalEntityIdColumn`
  * for the rationale; the contract is identical.
  */
-export const sourceRecordIdColumn = customType<{
-  data: SourceRecordId;
-  driverData: string;
-}>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as SourceRecordId;
-  },
-});
+export const sourceRecordIdColumn = brandedIdColumn<SourceRecordId>();
 
 /**
  * Drizzle column type bridge for `TransactionId`. See `legalEntityIdColumn`
@@ -171,36 +100,10 @@ export const sourceRecordIdColumn = customType<{
  * `transactions.reversed_by_transaction_id` columns (the latter two are
  * nullable; Drizzle's column nullability surfaces `TransactionId | null`).
  */
-export const transactionIdColumn = customType<{
-  data: TransactionId;
-  driverData: string;
-}>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as TransactionId;
-  },
-});
+export const transactionIdColumn = brandedIdColumn<TransactionId>();
 
 /**
  * Drizzle column type bridge for `TransactionLegId`. See
  * `legalEntityIdColumn` for the rationale; the contract is identical.
  */
-export const transactionLegIdColumn = customType<{
-  data: TransactionLegId;
-  driverData: string;
-}>({
-  dataType() {
-    return 'uuid';
-  },
-  toDriver(value) {
-    return value;
-  },
-  fromDriver(value) {
-    return value as TransactionLegId;
-  },
-});
+export const transactionLegIdColumn = brandedIdColumn<TransactionLegId>();

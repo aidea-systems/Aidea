@@ -5,22 +5,12 @@
  * apps/api imports from here at the composition root to wire up the
  * module registry.
  *
+ * Database clients, the tenant-transaction helpers and the control-plane
+ * tables are not exported from here; import them from @bi/db (ADR 0018).
+ *
  * Exports will be added incrementally.
  */
 
-export {
-  type Database,
-  type DbClientOptions,
-  getUserModeDb,
-  getServiceModeDb,
-} from './infrastructure/db/client.js';
-export {
-  type TenantTx,
-  withTenantTx,
-  withExplicitTenant,
-} from './infrastructure/db/with-tenant-tx.js';
-export { userTenantAccess } from './infrastructure/db/tables/user-tenant-access.js';
-export { tenants } from './infrastructure/db/tables/tenants.js';
 export {
   legalEntities,
   type LegalEntityVatId,

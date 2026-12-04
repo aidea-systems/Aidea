@@ -1,4 +1,5 @@
 import { type Currency, type LegalEntityId, type Oib, isErr, parseOib } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { eq, sql } from 'drizzle-orm';
 import { parseCurrencyFromDb } from '../../domain/currency.js';
 import type { LegalEntity } from '../../domain/legal-entity.js';
@@ -7,7 +8,6 @@ import {
   type LegalEntityVatId,
   legalEntities,
 } from '../db/tables/legal-entities.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 
 export type LegalEntityInsertData = {
   tenantId: string;

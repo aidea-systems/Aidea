@@ -1,6 +1,6 @@
 import { isOk, match, parsePartyId } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import {
-  type Database,
   type Party,
   type PartyTaxId,
   addPartyTaxId,
@@ -12,7 +12,6 @@ import {
   reactivateParty,
   removePartyTaxId,
   updateParty,
-  withTenantTx,
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';

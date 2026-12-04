@@ -125,7 +125,6 @@ packages/<module>/src/
 │   │   ├── schema.ts           Drizzle schema root (re-exports)
 │   │   ├── tables/             one file per entity's table
 │   │   ├── migrations/         SQL files; never edit after commit
-│   │   ├── client.ts           DB client factory (user/service modes)
 │   │   └── repositories/       data access per aggregate
 │   ├── adapters/        external system adapters
 │   └── events/          outbox + event bus implementation
@@ -136,7 +135,7 @@ packages/<module>/src/
 
 Don't invent alternative structures. If something genuinely doesn't fit, ask before creating a new top-level folder.
 
-The shared database code (`client.ts`, the tenant-transaction helpers, the migration runner) currently lives in `@bi/financial`. ADR 0018 moves it to a shared `@bi/db` package; after that a module's own `infrastructure/db/` holds only its tables, migrations and repositories.
+The shared database code lives in `@bi/db` (ADR 0018): the client factories, `withTenantTx` / `withExplicitTenant`, `appSchema`, `brandedIdColumn`, `runMigrations`, and the `tenants` / `user_tenant_access` table definitions. Import those from `@bi/db` and nowhere else. A module's own `infrastructure/db/` holds only its tables, branded-ID column types, migrations, a thin migrate script and repositories.
 
 ### Naming
 
@@ -240,7 +239,7 @@ Always, in order:
   - Every table in the `app` schema gets `ENABLE ROW LEVEL SECURITY`, regardless of whether it has policies. Absence of a policy means `app_user` sees nothing; only `app_service` (via BYPASSRLS) accesses such tables. Deny-by-default is the failure mode.
   - There is no third category. A table that "logically belongs to a tenant but happens not to have `tenant_id`" is a bug — pick one classification.
 
--**Environment loading**: `pnpm db:migrate` does not auto-load `.env`. Run with `set -a; source .env; set +a; pnpm db:migrate` (or wrap in `dotenv-cli`). This is a known workflow gotcha — fixing it cleanly requires deciding whether the migration runner should depend on `.env` at all.
+-**Environment loading**: `pnpm db:migrate` does not auto-load `.env`, and since the runner moved to `@bi/db` it needs the packages built first. Run `pnpm build`, then `set -a; source .env; set +a; pnpm db:migrate` (or wrap in `dotenv-cli`). This is a known workflow gotcha — fixing it cleanly requires deciding whether the migration runner should depend on `.env` at all.
 
 
 
@@ -358,7 +357,7 @@ Conventional Commits with module scope:
 - `chore(infra): bump supabase CLI to 1.227.0`
 - `refactor(api): extract lifecycle endpoint helper`
 
-**Allowed scopes:** `core`, `financial`, `financial-api`, `inventory`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
+**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
 
 **Allowed types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `style`, `revert`.
 
@@ -461,9 +460,10 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - `MissingTenantContextError` — typed error thrown by `getCurrentTenantContext`
   - `SYSTEM_ACTOR_ID` — sentinel UUID for system-originated work
   - `isSystemActor(userId)` — checks against the sentinel
-- **DB clients (`getUserModeDb` / `getServiceModeDb` from `@bi/financial`):** implemented. service-mode is consumed by the auth middleware (cross-tenant `user_tenant_access` lookup); user-mode is wired at the composition root and consumed by request handlers via `withTenantTx`.
+- **Shared database package `@bi/db`:** implemented (extracted from `@bi/financial` on 2026-12-04, ADR 0018). Exports `getUserModeDb`, `getServiceModeDb`, `Database`, `withTenantTx`, `withExplicitTenant`, `TenantTx`, `appSchema`, `brandedIdColumn`, `runMigrations`, `tenants`, `userTenantAccess`. `@bi/financial` no longer re-exports any of them. The migration SQL files and the journal `app.__drizzle_migrations` stay in `packages/financial`; its `migrate.ts` is a thin CLI that calls `runMigrations`.
+- **DB clients (`getUserModeDb` / `getServiceModeDb` from `@bi/db`):** implemented. service-mode is consumed by the auth middleware (cross-tenant `user_tenant_access` lookup); user-mode is wired at the composition root and consumed by request handlers via `withTenantTx`.
 - **Real auth middleware (`apps/api/src/http/middleware/auth.ts`):** implemented. Callback-style `onRequest` hook that verifies the `Authorization: Bearer <jwt>` header via `jose` (HS256 with `SUPABASE_JWT_SECRET`, or JWKS at `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` when the secret is unset), looks up the user's active access rows in `app.user_tenant_access`, resolves the tenant per the four-way matrix from ADR 0010 (zero rows → 403; single row → auto; multi + valid `x-tenant-id` → matched; multi + missing/wrong header → 400 with `available_tenant_ids` / 403), and wraps the rest of the request in `runWithTenantContext`. Dev-mode bypass gated on `NODE_ENV !== 'production' && BI_DEV_AUTH_BYPASS === '1'`; the composition root refuses to boot when both gates would be misconfigured (`NODE_ENV=production && BI_DEV_AUTH_BYPASS=1`). The plugin uses `fastify-plugin` so its hook applies to the parent encapsulation scope; public routes (`/health`) are siblings of that scope and never see the hook.
-- **`withTenantTx` helper:** implemented at `packages/financial/src/infrastructure/db/with-tenant-tx.ts`. Reads the active TenantContext, opens a Drizzle transaction, sets BOTH `app.current_tenant_id` and `app.current_user_id` via `set_config(..., true)`, runs the callback. Re-exported from `@bi/financial`.
+- **`withTenantTx` helper:** implemented at `packages/db/src/with-tenant-tx.ts`. Reads the active TenantContext, opens a Drizzle transaction, sets BOTH `app.current_tenant_id` and `app.current_user_id` via `set_config(..., true)`, runs the callback. Exported from `@bi/db`.
 - **`withExplicitTenant` helper:** implemented at the same path. Takes `tenantId` and `actorId` as explicit parameters (use `SYSTEM_ACTOR_ID` for system-originated work). Direct `set_config` calls outside these helpers are forbidden.
 - **`/health` and `/whoami` routes:** wired in `apps/api`. `/health` is unauthenticated by virtue of being registered at the outer scope, before the auth-encapsulated inner scope. `/whoami` reads `getCurrentTenantContext()` and returns `{ tenantId, userId, roles }`; useful for manual verification and as an integration-test target.
 - **JWT verifier (`apps/api/src/http/auth/verify-jwt.ts`):** implemented. `createJwtVerifier({ supabaseUrl, jwtSecret? })` returns a function that resolves a verified payload (with `sub`) or a generic `InvalidJwtError`; specific failure causes are debug-logged but never returned in the HTTP response.
@@ -526,14 +526,14 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - **No services or HTTP routes in 2.1.** Those land in 2.2 (`postTransaction`, `reverseTransaction`, lookup services) and 2.3 (HTTP read endpoints + seed). The 2.2 posting service implements ADR 0016's advisory-lock strategy for `transaction_number` assignment.
 
 **Decided but not yet implemented (ADRs 0017-0019, accepted 2026-12-04):**
-- The shared `@bi/db` package, per-module migration journals, the module registry and the per-business-unit switch guard.
+- Per-module migration journals, the module registry and the per-business-unit switch guard.
 - The `org` module (business units, presets, switches, staff).
 - Ledger posting and reversal services; tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
 - The `catalog`, `till` and `table-service` modules, including the fiscalization port and its simulator.
 - `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens.
 
 Implementation order, agreed 2026-12-04:
-1. Module foundation: extract `@bi/db`, per-module migrations, module registry and switch guard, `org`.
+1. Module foundation: extract `@bi/db` (done), per-module migrations, module registry and switch guard, `org`.
 2. Ledger writes: posting and reversal, tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query.
 3. `apps/web` shell and login, with the owner's overview.
 4. `catalog` and `till` (quick sale).

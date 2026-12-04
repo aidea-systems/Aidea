@@ -1,14 +1,13 @@
 import { isOk, match, parseBankAccountId } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import {
   type BankAccount,
-  type Database,
   createBankAccount,
   deactivateBankAccount,
   findBankAccountById,
   listBankAccounts,
   reactivateBankAccount,
   updateBankAccount,
-  withTenantTx,
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';

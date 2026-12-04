@@ -1,4 +1,4 @@
-import type { Database } from '@bi/financial';
+import type { Database } from '@bi/db';
 import { sql } from 'drizzle-orm';
 
 /**

@@ -8,14 +8,13 @@ import {
   ok,
   parseOib,
 } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { Address } from '../domain/address.js';
 import type { BankAccountInfo } from '../domain/bank-account-info.js';
 import type { Contact } from '../domain/contact.js';
 import type { Party } from '../domain/party.js';
-import type { Database } from '../infrastructure/db/client.js';
 import type { PartyRelationships, PartyType } from '../infrastructure/db/tables/parties.js';
 import type { PartyTaxIdKind } from '../infrastructure/db/tables/party-tax-ids.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import { findLegalEntityById } from '../infrastructure/repositories/legal-entity-repository.js';
 import {
   findPartyById,

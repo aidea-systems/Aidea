@@ -1,11 +1,10 @@
 import { type PeriodId, type Result, err, getCurrentTenantContext, ok } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import {
   type Period,
   type PeriodStatusHistoryEntry,
   buildMetadataWithStatusHistory,
 } from '../domain/period.js';
-import type { Database } from '../infrastructure/db/client.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import {
   findContainedFinerOpenPeriods,
   findPeriodById,

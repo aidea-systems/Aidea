@@ -1,8 +1,8 @@
 import type { LegalEntityId, PeriodId } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { type Period, comparePeriodKindSpecificity, rowToPeriod } from '../../domain/period.js';
 import { PERIOD_KINDS, type PeriodKind, type PeriodStatus, periods } from '../db/tables/periods.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;

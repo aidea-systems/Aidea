@@ -1,9 +1,9 @@
 import { type AccountId, type LegalEntityId, isOk, parseOib, unsafeAccountId } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type Account,
   type AccountInsertData,
-  type Database,
   findAccountByCode,
   findAccountById,
   getAccountAncestors,
@@ -12,7 +12,6 @@ import {
   getAccountSubtree,
   insertAccount,
   listAccounts,
-  withExplicitTenant,
 } from '../src/index.js';
 import { bootstrapTestLegalEntity } from './helpers/bootstrap-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';

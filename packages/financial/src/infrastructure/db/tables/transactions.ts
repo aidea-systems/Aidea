@@ -1,8 +1,7 @@
+import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { date, integer, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { appSchema } from '../app-schema.js';
 import { legalEntityIdColumn, transactionIdColumn } from '../branded-ids.js';
-import { tenants } from './tenants.js';
 
 /**
  * Closed enum values for `transactions.status`. Single source of truth

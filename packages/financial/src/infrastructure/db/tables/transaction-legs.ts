@@ -1,6 +1,6 @@
+import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { bigint, integer, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { appSchema } from '../app-schema.js';
 import {
   accountIdColumn,
   bankAccountIdColumn,
@@ -9,7 +9,6 @@ import {
   transactionIdColumn,
   transactionLegIdColumn,
 } from '../branded-ids.js';
-import { tenants } from './tenants.js';
 
 /**
  * Closed enum values for `transaction_legs.direction`. Single source of

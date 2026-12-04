@@ -1,5 +1,5 @@
 import { SYSTEM_ACTOR_ID } from '@bi/core';
-import { type Database, tenants, userTenantAccess, withExplicitTenant } from '@bi/financial';
+import { type Database, tenants, userTenantAccess, withExplicitTenant } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

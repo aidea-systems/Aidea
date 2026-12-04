@@ -1,8 +1,8 @@
 import { isOk, parseOib } from '@bi/core';
 import { runWithTenantContext } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Database, withExplicitTenant } from '../src/index.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';
 import {

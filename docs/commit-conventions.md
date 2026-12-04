@@ -67,6 +67,7 @@ This repo uses a **fixed allow-list**. You must pick one of these values - anyth
 | Scope | Use for |
 |---|---|
 | `core` | Shared kernel - domain primitives, cross-cutting utilities |
+| `db` | Shared database code (`packages/db`): clients, tenant transactions, migration runner |
 | `financial` | The financial module (ledger, posting, accounting) |
 | `financial-api` | The financial module's public interface package |
 | `inventory` | The inventory module |

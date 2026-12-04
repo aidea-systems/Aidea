@@ -7,9 +7,9 @@ import {
   runWithTenantContext,
   unsafePartyId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Database, withExplicitTenant } from '../src/index.js';
 import { findPartyById } from '../src/infrastructure/repositories/party-repository.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';
 import { createParty } from '../src/services/create-party.js';

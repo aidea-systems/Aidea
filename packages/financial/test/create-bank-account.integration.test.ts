@@ -9,8 +9,8 @@ import {
   unsafeBankAccountId,
   unsafePartyId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Database, withExplicitTenant } from '../src/index.js';
 import { findBankAccountById } from '../src/infrastructure/repositories/bank-account-repository.js';
 import { findLegalEntityById } from '../src/infrastructure/repositories/legal-entity-repository.js';
 import { createAccount } from '../src/services/create-account.js';

@@ -9,10 +9,9 @@ import {
   ok,
   parseOib,
 } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { PartyTaxId } from '../domain/party-tax-id.js';
-import type { Database } from '../infrastructure/db/client.js';
 import type { PartyTaxIdKind } from '../infrastructure/db/tables/party-tax-ids.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import {
   findPartyById,
   insertPartyTaxId,

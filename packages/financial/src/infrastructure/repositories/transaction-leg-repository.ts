@@ -1,8 +1,8 @@
 import type { AccountId, LegalEntityId, PartyId, TransactionLegId } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { type SQL, and, asc, eq, sql } from 'drizzle-orm';
 import { type TransactionLeg, rowToTransactionLeg } from '../../domain/transaction-leg.js';
 import { transactionLegs } from '../db/tables/transaction-legs.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;

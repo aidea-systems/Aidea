@@ -1,8 +1,8 @@
 import { SYSTEM_ACTOR_ID, isOk, parseOib } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-  type Database,
   findSourceRecordByExternalId,
   findSourceRecordById,
   insertSourceRecord,
@@ -11,7 +11,6 @@ import {
   isSourceRecordSourceSystemCheckViolation,
   listSourceRecords,
   parseSourceSystem,
-  withExplicitTenant,
 } from '../src/index.js';
 import { bootstrapTestLegalEntity } from './helpers/bootstrap-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';

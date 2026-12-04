@@ -7,10 +7,9 @@ import {
   getCurrentTenantContext,
   ok,
 } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { SourceRecord } from '../domain/source-record.js';
-import type { Database } from '../infrastructure/db/client.js';
 import type { SourceSystem } from '../infrastructure/db/tables/source-records.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import { findLegalEntityById } from '../infrastructure/repositories/legal-entity-repository.js';
 import {
   insertSourceRecord,

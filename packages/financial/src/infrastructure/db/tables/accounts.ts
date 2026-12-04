@@ -1,8 +1,7 @@
+import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { boolean, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { appSchema } from '../app-schema.js';
 import { accountIdColumn, legalEntityIdColumn } from '../branded-ids.js';
-import { tenants } from './tenants.js';
 
 /**
  * Discriminator for `accounts.account_type`. Mirrors the DB CHECK

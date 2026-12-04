@@ -1,7 +1,7 @@
 import { type LegalEntityId, SYSTEM_ACTOR_ID, isOk, parseOib } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-  type Database,
   type Period,
   type PeriodInsertData,
   findContainedFinerOpenPeriods,
@@ -13,7 +13,6 @@ import {
   updatePeriodNotesField,
   updatePeriodStatusToClosed,
   updatePeriodStatusToLocked,
-  withExplicitTenant,
 } from '../src/index.js';
 import { bootstrapTestLegalEntity } from './helpers/bootstrap-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';

@@ -1,7 +1,7 @@
 import { isOk, match, parseAccountId } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import {
   type Account,
-  type Database,
   createAccount,
   deactivateAccount,
   findAccountById,
@@ -12,7 +12,6 @@ import {
   listAccounts,
   reactivateAccount,
   updateAccount,
-  withTenantTx,
 } from '@bi/financial';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../cursors.js';

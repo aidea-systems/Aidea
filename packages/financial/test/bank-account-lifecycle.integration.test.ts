@@ -1,6 +1,6 @@
 import { isErr, isOk, parseIban, parseOib, runWithTenantContext } from '@bi/core';
+import type { Database } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Database } from '../src/index.js';
 import { createBankAccount } from '../src/services/create-bank-account.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';
 import { deactivateBankAccount } from '../src/services/deactivate-bank-account.js';

@@ -1,4 +1,4 @@
-import { getServiceModeDb, getUserModeDb } from '@bi/financial';
+import { getServiceModeDb, getUserModeDb } from '@bi/db';
 import { buildApp } from './build-app.js';
 import { createJwtVerifier } from './http/auth/verify-jwt.js';
 

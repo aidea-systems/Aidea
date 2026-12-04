@@ -4,8 +4,8 @@ import {
   type TransactionId,
   unsafeTransactionId,
 } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { sql } from 'drizzle-orm';
-import type { TenantTx } from '../../src/index.js';
 
 /**
  * Test-only convenience that inserts a balanced two-leg Transaction via

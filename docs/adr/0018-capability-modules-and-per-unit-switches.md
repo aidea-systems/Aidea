@@ -65,5 +65,5 @@ Two things in the current code block a second module from existing at all:
 - Extracting `@bi/db` touches every import of the database helpers in `@bi/financial` and `apps/api`. It changes no behaviour; the existing integration suite is the proof.
 
 **Forward-looking:**
-- Nothing in this ADR is implemented yet. The order is: extract `@bi/db`, add per-module migrations, add the registry and guard, then build `org`.
+- Implementation order: extract `@bi/db`, add per-module migrations, add the registry and guard, then build `org`. `CLAUDE.md` "Current state" tracks how far that has got.
 - Licensing and billing per module are not designed. The switch table is where they would attach.

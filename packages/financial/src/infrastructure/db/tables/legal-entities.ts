@@ -1,8 +1,7 @@
+import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { boolean, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { appSchema } from '../app-schema.js';
 import { legalEntityIdColumn, partyIdColumn } from '../branded-ids.js';
-import { tenants } from './tenants.js';
 
 /** Shape of `legal_entities.vat_id` when set. The column is nullable. */
 export type LegalEntityVatId = { country: string; value: string };

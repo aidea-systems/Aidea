@@ -8,8 +8,8 @@ import {
   unsafePartyId,
   unsafePartyTaxIdId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Database, withExplicitTenant } from '../src/index.js';
 import { findPartyById } from '../src/infrastructure/repositories/party-repository.js';
 import { addPartyTaxId } from '../src/services/add-party-tax-id.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';

@@ -1,5 +1,5 @@
+import { type Database, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
-import { type Database, tenants } from '../../src/index.js';
 
 // Deterministic test tenants. Idempotent across runs (`onConflictDoNothing`).
 // UUIDs distinct from the apps/api integration test fixtures so the suites

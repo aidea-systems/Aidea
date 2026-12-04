@@ -1,6 +1,6 @@
 import { isErr, isOk, parseOib, runWithTenantContext } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Database, withExplicitTenant } from '../src/index.js';
 import {
   findLegalEntityById,
   insertLegalEntityWithGeneratedBasePartyId,
@@ -180,7 +180,7 @@ describe('createLegalEntity: atomicity', () => {
    * two inserts and verify the LegalEntity row never persists.
    */
   it('rolls back the LegalEntity insert when an error occurs after it', async () => {
-    const { withTenantTx } = await import('../src/infrastructure/db/with-tenant-tx.js');
+    const { withTenantTx } = await import('@bi/db');
 
     type LegalEntityIdMaybe = Awaited<
       ReturnType<typeof insertLegalEntityWithGeneratedBasePartyId>

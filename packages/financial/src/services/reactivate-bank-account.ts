@@ -1,11 +1,10 @@
 import { type BankAccountId, type Result, err, ok } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { BankAccount } from '../domain/bank-account.js';
 import {
   type LifecycleHistoryEntry,
   buildMetadataWithLifecycleEntry,
 } from '../domain/lifecycle-history.js';
-import type { Database } from '../infrastructure/db/client.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import {
   findBankAccountById,
   reactivateBankAccountRow,

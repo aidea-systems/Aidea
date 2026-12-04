@@ -1,4 +1,4 @@
-import { type Database, getServiceModeDb, getUserModeDb } from '@bi/financial';
+import { type Database, getServiceModeDb, getUserModeDb } from '@bi/db';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/build-app.js';
 import { createJwtVerifier } from '../../src/http/auth/verify-jwt.js';

@@ -7,12 +7,12 @@ import {
   parseOib,
   unsafeBankAccountId,
 } from '@bi/core';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type BankAccount,
   type BankAccountInsertData,
-  type Database,
   findBankAccountByIban,
   findBankAccountById,
   insertAccount,
@@ -20,7 +20,6 @@ import {
   isBankAccountIbanUniqueViolation,
   isBankAccountPartyInLegalEntityFkViolation,
   listBankAccounts,
-  withExplicitTenant,
 } from '../src/index.js';
 import { bootstrapTestLegalEntity } from './helpers/bootstrap-legal-entity.js';
 import { getTestDbClients } from './helpers/db-clients.js';

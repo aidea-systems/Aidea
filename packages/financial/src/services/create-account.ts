@@ -7,10 +7,9 @@ import {
   getCurrentTenantContext,
   ok,
 } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import { type Account, normalBalanceFor } from '../domain/account.js';
-import type { Database } from '../infrastructure/db/client.js';
 import type { AccountType } from '../infrastructure/db/tables/accounts.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import {
   findAccountById,
   insertAccount,

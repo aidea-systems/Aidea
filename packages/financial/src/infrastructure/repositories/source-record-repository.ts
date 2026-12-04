@@ -1,8 +1,8 @@
 import type { LegalEntityId, SourceRecordId } from '@bi/core';
+import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, gte, lte, sql } from 'drizzle-orm';
 import { type SourceRecord, rowToSourceRecord } from '../../domain/source-record.js';
 import { type SourceSystem, sourceRecords } from '../db/tables/source-records.js';
-import type { TenantTx } from '../db/with-tenant-tx.js';
 
 export const DEFAULT_LIST_LIMIT = 50;
 export const MAX_LIST_LIMIT = 200;

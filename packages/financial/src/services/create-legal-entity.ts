@@ -1,11 +1,10 @@
 import { type Currency, type Oib, type Result, err, getCurrentTenantContext, ok } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { LegalEntity } from '../domain/legal-entity.js';
-import type { Database } from '../infrastructure/db/client.js';
 import type {
   LegalEntityFiscalYearStart,
   LegalEntityVatId,
 } from '../infrastructure/db/tables/legal-entities.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import { insertLegalEntityWithGeneratedBasePartyId } from '../infrastructure/repositories/legal-entity-repository.js';
 import { insertParty } from '../infrastructure/repositories/party-repository.js';
 

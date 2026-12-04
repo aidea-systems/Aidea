@@ -1,7 +1,6 @@
 import { type PartyId, type Result, err, ok } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import type { Party, UpdatablePartyFields } from '../domain/party.js';
-import type { Database } from '../infrastructure/db/client.js';
-import { withTenantTx } from '../infrastructure/db/with-tenant-tx.js';
 import {
   findPartyById,
   updatePartyFields,

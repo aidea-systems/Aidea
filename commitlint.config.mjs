@@ -6,6 +6,7 @@ export default {
       'always',
       [
         'core',
+        'db',
         'financial',
         'financial-api',
         'inventory',

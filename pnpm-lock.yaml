@@ -35,6 +35,9 @@ importers:
       '@bi/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@bi/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@bi/financial':
         specifier: workspace:*
         version: link:../../packages/financial
@@ -94,11 +97,36 @@ importers:
         specifier: ^2.1.0
         version: 2.1.9(@types/node@22.19.17)
 
+  packages/db:
+    dependencies:
+      '@bi/core':
+        specifier: workspace:*
+        version: link:../core
+      drizzle-orm:
+        specifier: ^0.36.0
+        version: 0.36.4(postgres@3.4.9)
+      postgres:
+        specifier: ^3.4.0
+        version: 3.4.9
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.17
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.19.17)
+
   packages/financial:
     dependencies:
       '@bi/core':
         specifier: workspace:*
         version: link:../core
+      '@bi/db':
+        specifier: workspace:*
+        version: link:../db
       '@bi/financial-api':
         specifier: workspace:*
         version: link:../financial-api

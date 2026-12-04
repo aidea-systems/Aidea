@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "./packages/core" },
+    { "path": "./packages/db" },
     { "path": "./packages/financial-api" },
     { "path": "./packages/financial" },
     { "path": "./apps/api" }
