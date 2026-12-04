@@ -306,11 +306,6 @@ export async function reactivatePartyRow(
     .where(eq(parties.id, id));
 }
 
-// buildMetadataWithLifecycleEntry was extracted to
-// `domain/lifecycle-history.ts` in Session 1.3b once Account became the
-// second consumer. Re-exported here to preserve the existing import path.
-export { buildMetadataWithLifecycleEntry } from '../../domain/lifecycle-history.js';
-
 export async function findPartyById(tx: TenantTx, id: PartyId): Promise<Party | null> {
   const rows = await tx.select().from(parties).where(eq(parties.id, id)).limit(1);
   const row = rows[0];

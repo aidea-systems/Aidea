@@ -1,8 +1,14 @@
-import { type PartyId, type Result, err, ok } from '@bi/core';
-import { type Database, withTenantTx } from '@bi/db';
-import type { LifecycleHistoryEntry, Party } from '../domain/party.js';
 import {
+  type LifecycleHistoryEntry,
+  type PartyId,
+  type Result,
   buildMetadataWithLifecycleEntry,
+  err,
+  ok,
+} from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
+import type { Party } from '../domain/party.js';
+import {
   deactivatePartyRow,
   findPartyById,
   replacePartyMetadata,

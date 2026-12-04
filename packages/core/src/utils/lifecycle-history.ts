@@ -12,8 +12,10 @@
  * instead of metadata; this type definition then either moves to the
  * audit module or is deleted entirely.
  *
- * Extracted to this entity-neutral module in Session 1.3b once Account
- * became the second consumer alongside Party.
+ * Extracted to an entity-neutral module in Session 1.3b once Account
+ * became the second consumer alongside Party, and moved from
+ * `@bi/financial` to `@bi/core` on 2026-12-04 when the `org` module
+ * became the first consumer outside the financial module.
  */
 export type LifecycleHistoryEntry = {
   readonly event: 'deactivate' | 'reactivate';

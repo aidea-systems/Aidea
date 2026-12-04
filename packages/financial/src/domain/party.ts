@@ -70,9 +70,3 @@ export type UpdatablePartyFields = {
   relationships: PartyRelationships;
   metadata: Record<string, unknown>;
 };
-
-// LifecycleHistoryEntry was extracted to ./lifecycle-history.ts in
-// Session 1.3b once Account became the second consumer. Re-exported here
-// to preserve the existing import path for callers that imported it
-// from `@bi/financial/domain/party.js`.
-export type { LifecycleHistoryEntry } from './lifecycle-history.js';

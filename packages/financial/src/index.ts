@@ -69,8 +69,6 @@ export type { PartyTaxId } from './domain/party-tax-id.js';
 export type { Account, UpdatableAccountFields } from './domain/account.js';
 export { parseAccountType, parseNormalBalance, normalBalanceFor } from './domain/account.js';
 export type { BankAccount, UpdatableBankAccountFields } from './domain/bank-account.js';
-export type { LifecycleHistoryEntry } from './domain/lifecycle-history.js';
-export { buildMetadataWithLifecycleEntry } from './domain/lifecycle-history.js';
 export type {
   Period,
   PeriodStatusHistoryEntry,
