@@ -63,6 +63,8 @@ These are load-bearing. Violating them creates cascading problems.
 - A module's public API lives in a separate `*-api` package (types and interfaces only, no implementation).
 - Other modules import only from `*-api` packages, never from the implementation.
 - The composition root (`apps/api/src/main.ts`) is the only place that wires concrete implementations to public interfaces.
+- A module that needs something from another module calls a type from that module's `*-api` package, passing its own open tenant transaction, and receives the implementation as a `deps` argument from the composition root. `LegalEntityLookup` (`@bi/financial-api`, used by `createBusinessUnit` in `@bi/org`) is the reference example.
+- A module's integration tests may depend on another module's implementation package as a `devDependency`, to wire it the way the composition root does. Its production code may not.
 
 **Operational features are capability modules, switched per business unit.** See ADR 0018.
 - A module is named for what a business unit can do (`catalog`, `till`, `table-service`), never for a type of business. A type of business is a preset: data, not code.
@@ -359,7 +361,7 @@ Conventional Commits with module scope:
 - `chore(infra): bump supabase CLI to 1.227.0`
 - `refactor(api): extract lifecycle endpoint helper`
 
-**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
+**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `org`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
 
 **Allowed types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `style`, `revert`.
 
@@ -463,7 +465,8 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - `SYSTEM_ACTOR_ID` — sentinel UUID for system-originated work
   - `isSystemActor(userId)` — checks against the sentinel
 - **Shared database package `@bi/db`:** implemented (extracted from `@bi/financial` on 2026-12-04, ADR 0018). Exports `getUserModeDb`, `getServiceModeDb`, `Database`, `withTenantTx`, `withExplicitTenant`, `TenantTx`, `appSchema`, `brandedIdColumn`, `runAllMigrations`, `journalTableFor`, `ModuleMigrations`, `tenants`, `userTenantAccess`. `@bi/financial` no longer re-exports any of them.
-- **Per-module migrations:** implemented (2026-12-04, ADR 0018). `runAllMigrations` applies a list of `ModuleMigrations` in the order given, one journal table per module. `@bi/financial` exports `financialMigrations` (SQL files and the journal `app.__drizzle_migrations` stay in `packages/financial`). The CLI is `apps/api/src/migrate.ts`. `packages/db/test/run-all-migrations.integration.test.ts` proves the mechanism on a scratch database with fixture modules whose timestamps are deliberately out of order; no second real module exists yet.
+- **Module registry:** implemented (2026-12-04, ADR 0018). `createModuleRegistry` in `@bi/core/runtime` validates `ModuleDefinition`s (key, `alwaysOn`, `dependsOn`) and gives the dependency order; it throws `InvalidModuleRegistryError` on a malformed or duplicate key, an unknown or self dependency, an always-on module depending on a switchable one, or a cycle. Each module exports its definition from `src/module.ts`. `apps/api/src/modules.ts` is the one place that lists every module and its migrations; importing it validates the registry, so an inconsistent set of modules stops the process from booting. `ModuleDefinition` carries identity only; routes stay in `apps/api` (see the clarification in ADR 0018).
+- **Per-module migrations:** implemented (2026-12-04, ADR 0018). `runAllMigrations` applies a list of `ModuleMigrations` in the order given, one journal table per module. `@bi/financial` exports `financialMigrations` (SQL files and the journal `app.__drizzle_migrations` stay in `packages/financial`). The CLI is `apps/api/src/migrate.ts`. `packages/db/test/run-all-migrations.integration.test.ts` proves the mechanism on a scratch database with fixture modules whose timestamps are deliberately out of order. `org` is the first real second module; its journal is `app.__drizzle_migrations_org`.
 - **DB clients (`getUserModeDb` / `getServiceModeDb` from `@bi/db`):** implemented. service-mode is consumed by the auth middleware (cross-tenant `user_tenant_access` lookup); user-mode is wired at the composition root and consumed by request handlers via `withTenantTx`.
 - **Real auth middleware (`apps/api/src/http/middleware/auth.ts`):** implemented. Callback-style `onRequest` hook that verifies the `Authorization: Bearer <jwt>` header via `jose` (HS256 with `SUPABASE_JWT_SECRET`, or JWKS at `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` when the secret is unset), looks up the user's active access rows in `app.user_tenant_access`, resolves the tenant per the four-way matrix from ADR 0010 (zero rows → 403; single row → auto; multi + valid `x-tenant-id` → matched; multi + missing/wrong header → 400 with `available_tenant_ids` / 403), and wraps the rest of the request in `runWithTenantContext`. Dev-mode bypass gated on `NODE_ENV !== 'production' && BI_DEV_AUTH_BYPASS === '1'`; the composition root refuses to boot when both gates would be misconfigured (`NODE_ENV=production && BI_DEV_AUTH_BYPASS=1`). The plugin uses `fastify-plugin` so its hook applies to the parent encapsulation scope; public routes (`/health`) are siblings of that scope and never see the hook.
 - **`withTenantTx` helper:** implemented at `packages/db/src/with-tenant-tx.ts`. Reads the active TenantContext, opens a Drizzle transaction, sets BOTH `app.current_tenant_id` and `app.current_user_id` via `set_config(..., true)`, runs the callback. Exported from `@bi/db`.
@@ -528,15 +531,20 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - **Test counts (Session 2.1 deltas):** `@bi/core` 236 → 268 tests (+32 for the two new branded IDs). `@bi/financial` 384 → 428 tests (+35 domain parser tests, +10 transaction-repo integration tests, +5 leg-repo integration tests including the deferred-trigger test pair, +9 schema-invariants tests for migration 0015 constraints).
   - **No services or HTTP routes in 2.1.** Those land in 2.2 (`postTransaction`, `reverseTransaction`, lookup services) and 2.3 (HTTP read endpoints + seed). The 2.2 posting service implements ADR 0016's advisory-lock strategy for `transaction_number` assignment.
 
+**Modules other than `financial`:**
+- **`org` - BusinessUnit (full CRUD):** implemented 2026-12-04. Prose model in `docs/modules/org.md`. Package `@bi/org` (always on, depends on `financial`); there is no `@bi/org-api` yet because no other module calls `org`. Migration `0000_business_units` in `packages/org` ships `app.business_units`: FK `business_units_legal_entity_fk` to `app.legal_entities` (the first foreign key across modules), unique `(tenant_id, lower(name))` counting inactive rows, composite-target unique `(id, legal_entity_id)`, CHECKs `business_units_name_check` (trimmed, 1-120 characters, paired with `BUSINESS_UNIT_NAME_MAX_LENGTH`) and `business_units_deactivation_consistency_check`, standard tenant-isolation RLS and grants (no DELETE). `BusinessUnitId` in `@bi/core/values`. Services `createBusinessUnit(db, deps, input)`, `updateBusinessUnit`, `deactivateBusinessUnit`, `reactivateBusinessUnit`; `legalEntityId` is create-only. A legal entity that is missing, inactive or in another tenant is reported as `LegalEntityNotFound`; that lookup is also what enforces same-tenant, since the FK does not go through RLS. HTTP: `GET/POST /v1/business-units`, `GET/PATCH /v1/business-units/:id`, `POST /v1/business-units/:id/{deactivate,reactivate}`, in `apps/api/src/http/routes/org/` and `validation/org/`; the name is trimmed at the Zod stage. No seed data yet.
+- **First cross-module interface:** `LegalEntityLookup` / `LegalEntitySummary` in `@bi/financial-api`, implemented by `legalEntityLookup` in `@bi/financial/api/`. `@bi/financial-api` now depends on `@bi/db` for the `TenantTx` type.
+- **`LifecycleHistoryEntry` and `buildMetadataWithLifecycleEntry`** moved from `@bi/financial` to `@bi/core/utils` on 2026-12-04, because `org` is the first user outside the financial module. `@bi/financial` no longer exports them.
+
 **Decided but not yet implemented (ADRs 0017-0019, accepted 2026-12-04):**
-- The module registry and the per-business-unit switch guard.
-- The `org` module (business units, presets, switches, staff).
+- The per-business-unit switches, presets and the switch guard in the API.
+- Staff and PINs in the `org` module.
 - Ledger posting and reversal services; tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
 - The `catalog`, `till` and `table-service` modules, including the fiscalization port and its simulator.
 - `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens. Being built by a colleague; see the note under the implementation order.
 
 Implementation order, agreed 2026-12-04:
-1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry and switch guard, `org`.
+1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry (done), `org` business units (done), then switches, presets and the switch guard, then staff.
 2. Ledger writes: posting and reversal, tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query.
 3. The owner's overview: the API for takings per business unit and period.
 4. `catalog` and `till` (quick sale): the API.
@@ -558,6 +566,7 @@ When implementing something from these lists, remove it from the list as part of
 
 - `docs/architecture.md` - system overview.
 - `docs/domain-model.md` - financial core entities in prose. **Read before changing any financial entity.**
+- `docs/modules/<key>.md` - the prose model of each other module, written before its code. **Read before changing that module's entities.**
 - `docs/adr/` - architectural decisions.
 - `docs/runbooks/` - operational procedures.
 - `docs/backlog.md` — noticed-but-not-fixed items with triggers for when to pick them up.
