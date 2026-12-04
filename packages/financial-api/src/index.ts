@@ -12,3 +12,14 @@
  */
 
 export type { LegalEntityLookup, LegalEntitySummary } from './legal-entity-lookup.js';
+export type {
+  LedgerPosting,
+  PeriodNotOpenError,
+  PostableSourceKind,
+  PostedTransactionRef,
+  PostTransactionError,
+  PostTransactionInput,
+  PostTransactionLegInput,
+  ReverseTransactionError,
+  ReverseTransactionInput,
+} from './ledger-posting.js';
