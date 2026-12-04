@@ -18,6 +18,12 @@ The rest of this document expands on these.
 
 ---
 
+## Which parts get the full process
+
+Since December 2026 the full rhythm described below applies to the risky code only: the ledger, tax and fiscal logic, money arithmetic, tenant isolation, and every migration. Web screens, simple module data and demo data use a lighter version: a short proposal, tests for the behaviour that matters, and no ADR for choices that are cheap to reverse. The exact split is in `CLAUDE.md` under "Two working speeds". When in doubt, use the full process.
+
+---
+
 ## The two-modes workflow
 
 We use two distinct modes for working with Claude, and they have different purposes.

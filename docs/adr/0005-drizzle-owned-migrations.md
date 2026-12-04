@@ -51,3 +51,9 @@ Rules:
 
 **Neutral:**
 - Cross-module migration coordination is handled by timestamp ordering + the journal. Works but worth watching as modules grow.
+
+## Journal tables per module (added 2026-12-04, ADR 0018)
+
+The rule above that there is "a single migrations journal table" is replaced. Drizzle's migrator applies only migrations newer than the latest row in the journal table it is given, so with one shared table a module's migration that is older than another module's latest one would be skipped without an error.
+
+Each module that owns tables now has its own migrations folder and its own journal table, `app.__drizzle_migrations_<key>`, and the runner applies modules in dependency order. The existing migrations and their journal `app.__drizzle_migrations` are unchanged and belong to `financial`. The runner itself moves from `packages/financial` to the shared `@bi/db` package. See ADR 0018 for the full decision.

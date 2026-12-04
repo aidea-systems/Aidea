@@ -41,3 +41,6 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0014 - Read-side conventions (pagination, search, filtering)
 - 0015 - Period uses status, not `is_active`
 - 0016 - Transaction number generation strategy
+- 0017 - Operational modules alongside connectors
+- 0018 - Capability modules, presets, and per-unit switches
+- 0019 - One web app for all module screens

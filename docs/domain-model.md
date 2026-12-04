@@ -2,7 +2,7 @@
 
 This document is the prose source of truth for the financial module's domain. Code implements this document. When code and document disagree, one is wrong - decide which and fix it.
 
-The financial module is the canonical mirror of the customer's financial reality. It is not the legal system of record; the customer's existing ERP, POS, and Fiskalizacija provider remain authoritative. Our ledger is the unified, analytical representation that other modules (coffee shop, construction, sales, funding) consume. It must be internally correct - double-entry, immutable, balanced - but its purpose is insight, not legal compliance.
+The financial module is the single ledger for every business a customer runs on, or connects to, the platform (ADR 0017). Operational modules such as the till post to it as they work; connectors mirror external systems into it. It is a management ledger: the customer's accountant keeps the statutory books, and for a connected business the external system remains authoritative. For a sale made on our own till, the receipt we issue is the legal document; that record belongs to the till module, not to this one. The ledger must be internally correct - double-entry, immutable, balanced - because the owner's overview and every module's reporting read from it.
 
 ## Core principles
 
@@ -16,7 +16,7 @@ The financial module is the canonical mirror of the customer's financial reality
 
 **Posted entries are immutable.** Once a transaction is finalized, it is never edited. Corrections are made by posting a reversing transaction plus a new correct transaction. This matches real accounting practice, preserves audit trails, and is required by Croatian accounting law.
 
-**Tags are the bridge to other modules.** The financial core knows nothing about shops, projects, or cost centers. LOB modules attach tags to transaction legs, and query the ledger by tag. The financial module's ignorance is the feature.
+**Tags are the bridge to other modules.** The financial core knows nothing about venues, projects, or cost centers. Other modules attach tags to transaction legs, and query the ledger by tag. The financial module's ignorance is the feature.
 
 **Tenant-scoped entities don't get deleted.** Once an entity is created, it remains queryable. Lifecycle is managed via an is_active flag plus a deactivated_at timestamp (and richer state machines where needed, like Invoice). Hard delete is reserved for genuine GDPR erasure operations, which are rare and audited. See ADR 0009.
 
@@ -101,7 +101,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `bank_accounts` - array of `{ iban, swift, bank_name, currency, is_primary }`. Needed for outgoing payments and for matching incoming payments. Primary flag because most parties have one main account but may have fallbacks. Note: `Party.bank_accounts` (jsonb on this entity) is distinct from the `BankAccount` entity introduced later. `Party.bank_accounts` stores counterparty banking details for transacting with them. `BankAccount` represents *our own* bank accounts where money sits. For self-Parties, `bank_accounts` may overlap with `BankAccount` rows; the canonical representation of our accounts is the `BankAccount` entity, and `Party.bank_accounts` on the self-Party is a convenience view that mirrors them.
 - `contacts` - array of `{ name, email, phone, role }`. For communications; not used for accounting logic but essential for any workflow that reaches out (invoice reminders, document requests).
 - `relationships` - `{ is_customer, is_supplier, is_employee, is_tax_authority, is_bank, is_self }`. Booleans because a Party can play multiple roles. Used for filtering in UIs ("show me all suppliers") and for validating postings ("an invoice can only be issued to a Party with is_customer=true").
-- `metadata` - jsonb for LOB-specific data (e.g., the coffee shop module might store a loyalty ID here). Kept deliberately loose.
+- `metadata` - jsonb for module-specific data (e.g., the till module might store a loyalty ID here). Kept deliberately loose.
 - `is_active` - boolean. Deactivated parties are hidden from default queries but historical references remain valid. See ADR 0009.
 - `deactivated_at` - timestamp set when is_active flips to false; null otherwise.
 - `created_at`, `updated_at` - audit timestamps.
@@ -182,14 +182,14 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 **Purpose.** A physical till. For coffee shops, each shop typically has one or more cash registers where physical cash accumulates. Needed for reconciling daily cash takings against POS reports and for handling cash deposits to the bank.
 
-**Optional for MVP.** If the customer doesn't handle meaningful cash (most coffee shops still do in Croatia), this entity isn't strictly needed. Include the schema; seed zero records if not used.
+**Required by the till.** Every receipt issued by the `till` module names the cash register it was issued on; together with the business premises, that is the receipt's fiscal identity (ADR 0017). This section predates that decision and describes only the cash-holding side. The fiscal fields, the business-premises entity and tax classes are added to this document before they are implemented.
 
 **Fields.**
 
 - `id` - UUID.
 - `legal_entity_id` - owner.
 - `name` - display name (e.g., "Shop A - Main till").
-- `location_tag` - jsonb tag linking this register to a LOB-specific location. The coffee shop module sets `{shop_id: "..."}` here. Keeps the financial module ignorant of what a shop is while still allowing meaningful reporting.
+- `location_tag` - jsonb tag linking this register to a business unit (`{"org.unit_id": "..."}`, see ADR 0018). A tag rather than a foreign key, because the `org` module depends on the financial module and not the other way round. Keeps the financial module ignorant of what a venue is while still allowing meaningful reporting.
 - `currency` - usually the LegalEntity's default currency.
 - `linked_account_id` - GL Account for cash in till (typically "1010 - Cash on hand" or a per-register sub-account).
 - `is_active` - closures.
@@ -224,7 +224,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `reversed_by_transaction_id` - if this Transaction has been reversed, points to the reversal. Null otherwise. Composite-self-FK enforces same-LE invariant for reversal pairs.
 - `reverses_transaction_id` - if this Transaction *is* a reversal, points to the original. Null otherwise. Composite-self-FK enforces same-LE.
 - `created_by` - user ID of whoever posted it (or the adapter ID if posted automatically). Accepts `SYSTEM_ACTOR_ID` for system-originated postings (opening-balance imports, future scheduled jobs). No FK; mirrors the Period and SourceRecord precedents.
-- `metadata` - jsonb for LOB-specific or adapter-specific context that doesn't fit elsewhere. Kept deliberately loose.
+- `metadata` - jsonb for module-specific or adapter-specific context that doesn't fit elsewhere. Kept deliberately loose.
 - `created_at`, `updated_at`.
 
 **Invariants.**
@@ -267,7 +267,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `party_id` - nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices). Composite FK MATCH SIMPLE so the FK is skipped when null.
 - `bank_account_id` - nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation. Composite FK to `bank_accounts(legal_entity_id, id)` MATCH SIMPLE.
 - `cash_register_id` - nullable, no FK. The CashRegister entity doesn't exist yet; when it lands, a future migration adds the FK. See `docs/backlog.md`.
-- `tags` - jsonb. This is the critical field for LOB module integration. The coffee shop module filters with `tags->>'shop_id' = '...'`; the construction module filters with `tags->>'project_id' = '...'`. Tag namespaces are module-owned (e.g., `coffee_shop.shop_id`) to avoid collisions. GIN-indexed.
+- `tags` - jsonb. This is the critical field for module integration. Every leg posted on behalf of a business unit carries `org.unit_id`, which is what the owner's overview groups by; modules add their own tags under their module key (e.g., `till.shift_id`) and filter the ledger with them. See *Tagging conventions* and ADR 0018. GIN-indexed.
 - `description` - optional free text for this leg specifically.
 - `created_at` - audit timestamp.
 
@@ -307,7 +307,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `reference_numbers` - jsonb: `{ model: "00", reference: "2026-1-001" }`. Croatian payment reference format. Used by the payer to identify which invoice they're paying.
 - `fiscal_data` - jsonb. For outgoing invoices after fiskalizacija: `{ jir, zki, fiscalized_at }`. Null before fiscalization or for incoming invoices.
 - `external_references` - jsonb array of `[{ system, id }]`. Links to the invoice as it exists in other systems (the customer's ERP, eRačun, the POS that generated it). Enables cross-system navigation and reconciliation.
-- `tags` - jsonb. Header-level tags; line-level tags take precedence for posting. LOB modules use these for overall invoice classification.
+- `tags` - jsonb. Header-level tags; line-level tags take precedence for posting. Other modules use these for overall invoice classification.
 - `notes` - free text for internal annotation.
 - `created_at`, `updated_at`, `issued_at`, `cancelled_at`.
 
@@ -433,7 +433,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 **Purpose.** The record of fiscal reporting to the Croatian tax authority (Porezna uprava). For outgoing invoices subject to Fiskalizacija, every issuance is reported in real time and receives a JIR (unique fiscal identifier). For e-Račun submissions, the confirmation data. Kept separate from Invoice because: (a) fiscal rules and protocols change independently of invoice logic, (b) a single invoice may have multiple fiscal submissions (retries after failures), (c) this is where external-system idempotency and error handling lives.
 
-**Note on scope.** Since we're positioning as a BI layer, not a replacement for the customer's fiskalizacija provider, this entity primarily *records* fiscal data produced by the customer's existing POS/ERP rather than generating it ourselves. The design supports both modes.
+**Note on scope.** For a business in native mode, the till generates fiscal submissions through its fiscalization port (ADR 0017). For a connected business, this entity records fiscal data produced by the customer's existing system. The design supports both. As written here FiscalDocument is tied to Invoice (`source_invoice_id`); how a till receipt's fiscal record relates to it is decided when the till's domain model is written.
 
 **Fields.**
 
@@ -493,7 +493,7 @@ Period uses a `status` enum rather than the `is_active` boolean from ADR 0009. T
 
 **Purpose.** Every piece of data that enters our system from an external source (ERP, POS, bank, fiscal provider) is preserved as a SourceRecord. The raw payload is stored verbatim, plus metadata about when it arrived, where from, and what we did with it. This is the entity that makes auditability, reprocessing, and reconciliation possible.
 
-**Why this is first-class, not a bolt-on.** Since our financial ledger is analytical rather than authoritative, tracing every record back to its source is essential. When someone asks "why does your system show this transaction?" the answer is "click here - this is the exact bank statement row / POS receipt / ERP invoice export that produced it." When our normalization logic has a bug, we can re-run it against stored raw payloads without re-fetching. When reconciling, we can show "ERP had 147 invoices, bank had 143 payments, here's the 4 unmatched."
+**Why this is first-class, not a bolt-on.** For a business in connected mode our ledger mirrors a system that remains authoritative, so tracing every record back to its source is essential. When someone asks "why does your system show this transaction?" the answer is "click here - this is the exact bank statement row / POS receipt / ERP invoice export that produced it." When our normalization logic has a bug, we can re-run it against stored raw payloads without re-fetching. When reconciling, we can show "ERP had 147 invoices, bank had 143 payments, here's the 4 unmatched."
 
 **Fields.**
 
@@ -534,11 +534,13 @@ The `superseded` status on `reconciliation_status` is the corrective path for ty
 
 ## Tagging conventions
 
-Tags are the mechanism that lets LOB modules slice the ledger without the financial core knowing anything about them.
+Tags are the mechanism that lets other modules slice the ledger without the financial core knowing anything about them.
 
 **Storage.** JSONB field on TransactionLeg, Invoice header, InvoiceLine, and CashRegister. GIN-indexed.
 
-**Namespace discipline.** Each LOB module owns a namespace prefix. Coffee shop module uses keys prefixed `coffee_shop.*` (e.g., `coffee_shop.shop_id`, `coffee_shop.shift_id`). Construction module uses `construction.*`. This prevents collisions when multiple LOB modules attach tags to the same Transaction (e.g., a shared cost allocated to both a shop and a project for some reason).
+**Namespace discipline.** Each module owns the namespace equal to its module key: the till uses `till.*` (e.g., `till.shift_id`, `till.payment_method`), a future projects module would use `projects.*`. This prevents collisions when several modules attach tags to the same Transaction.
+
+**The business-unit tag.** `org.unit_id` is owned by the `org` module and is the one tag every module must set on every leg it posts on behalf of a business unit (ADR 0018). It is what lets the owner's overview compare a cafe, a restaurant and a construction company without knowing which module posted.
 
 **Tag registry.** Each module declares the tag keys it owns and their expected value types in a tag registry. The financial core validates that unknown tag keys aren't posted (or warns, configurable). This catches typos and enforces namespacing.
 
@@ -546,9 +548,9 @@ Tags are the mechanism that lets LOB modules slice the ledger without the financ
 
 **Example tag sets.**
 
-- Coffee shop revenue transaction leg: `{ "coffee_shop.shop_id": "uuid", "coffee_shop.daypart": "morning", "coffee_shop.payment_method": "card" }`
-- Construction material purchase leg: `{ "construction.project_id": "uuid", "construction.phase": "foundation", "construction.cost_center": "materials" }`
-- Shared overhead (rent across multiple shops): multiple legs, each tagged with one `coffee_shop.shop_id` and its share.
+- Till sale revenue leg: `{ "org.unit_id": "uuid", "till.shift_id": "uuid", "till.payment_method": "card" }`
+- Material purchase leg from a future projects module: `{ "org.unit_id": "uuid", "projects.project_id": "uuid", "projects.phase": "foundation" }`
+- Shared overhead (rent across several venues): multiple legs, each tagged with one `org.unit_id` and its share.
 
 ---
 

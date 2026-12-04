@@ -4,55 +4,62 @@ High-level overview of the BI Platform. Read this first; then dive into `domain-
 
 ## What this is
 
-A modular business intelligence and management platform for companies operating multiple lines of business (LOBs). The target deployment is multi-LOB SMBs - e.g., a company operating coffee shops and a construction business under common ownership.
+A modular business management platform for owners who run several lines of business - for example a cafe, a restaurant and a construction company under common ownership. The owner sees how all of them are doing in one place.
 
-The product is **additive to the customer's existing stack**, not a replacement. We read from their accounting/ERP, POS, banking, and fiscal systems; normalize into a unified canonical model; and deliver cross-LOB visibility and insights their existing tools don't provide.
+A business joins the platform in one of two modes (ADR 0017):
+
+- **Native** - it runs on our operational modules: a till, table service, later inventory and others. We are the system of record for what those modules produce, including fiscalized receipts.
+- **Connected** - it keeps its existing system, and a connector mirrors that system's data in.
+
+Both modes end in the same ledger, and the ledger is what the owner's overview reads. Native modules are built first; a connector is built when a customer needs one.
+
+**Status, December 2026.** The financial core's reference data and ledger schema exist. Operational modules, the per-unit switches, the web app and connectors are decided (ADRs 0017-0019) but not built. `CLAUDE.md` "Current state" is the detailed list.
 
 ## Three layers
 
-**1. Integration layer - adapters to external systems.**
-Each external system (Fiskalizacija, POS like Remaris, banks via PSD2, ERPs like Pantheon or Minimax) gets a dedicated adapter. Adapters are stateless: they fetch or receive data, normalize it into internal events, and hand off. Different adapters operate at different tiers of integration quality (Tier 1: REST/webhooks; Tier 2: scheduled exports; Tier 3: direct DB reads). The adapter interface hides the tier from the rest of the system.
+**1. Financial core - the ledger.**
+Double-entry bookkeeping. Transactions, tax classes, business premises and cash registers live here, along with Parties, Accounts, bank accounts, periods, and SourceRecords (verbatim external data). It is the single source of truth for financial state and the only thing the overview needs to read. It is a management ledger: the customer's accountant keeps the statutory books.
 
-**2. Financial core - the canonical ledger.**
-Double-entry bookkeeping. All transactions, invoices, payments, and fiscal records live here. Also owns Parties, Accounts, bank accounts, periods, and SourceRecords (the verbatim external data). This module is the single source of truth for financial state and the data LOB modules query.
+**2. Operational modules - capabilities.**
+Small modules, each named for something a business unit can do: `catalog`, `till`, `table-service`, later inventory, door entry, rooms, projects. Each is a separate package that owns its operational entities (articles, receipts, tables). Modules never write financial data directly - all posting goes through the financial core's posting service. A type of business is not a module: a cafe, a restaurant or a night club is a preset that switches on a set of capabilities (ADR 0018).
 
-**3. LOB modules - domain-specific features.**
-Coffee shop, construction, sales, funding, inventory. Each is a separate package. They read from the financial core's public API and subscribe to its events. They own their own operational entities (shops, projects, recipes) but never write financial data directly - all financial posting goes through the financial core.
+**3. Connectors - adapters to external systems.**
+For a business in connected mode, each external system (a POS, banks via PSD2, an ERP) gets a dedicated adapter. Adapters are stateless: they fetch or receive data, preserve it verbatim as a SourceRecord, normalize it, and hand off to the financial core. Adapters operate at different tiers of integration quality (Tier 1: REST/webhooks; Tier 2: scheduled exports; Tier 3: direct DB reads). The adapter interface hides the tier from the rest of the system.
+
+People use all of this through one web application (ADR 0019) that shows only the screens of the modules switched on for the business unit they are working in.
 
 ## How modules communicate
 
 Three patterns, each with a dedicated mechanism:
 
-- **Queries** (read, sync): direct call against a module's public API. Returns data. LOB modules read ledger data this way.
-- **Commands** (write, sync): same as queries, but the API call has side effects. Used when a module needs another module to do something and wants a result.
-- **Events** (async, broadcast): domain events emitted by a module when something meaningful happens (`financial.invoice.issued`, etc.). Delivered via an outbox-backed event bus. Any module can subscribe; the publisher doesn't know who listens.
+- **Queries** (read, sync): direct call against a module's public API. Returns data. The overview reads the ledger this way.
+- **Commands** (write, sync): the same kind of call, with side effects. Used where a write must commit together with the caller's own - the till posts each receipt to the ledger by calling the financial core's posting service inside its own database transaction.
+- **Events** (async, broadcast): domain events emitted by a module when something meaningful happens (`financial.transaction.posted`, etc.). Delivered via an outbox-backed event bus (ADR 0007, not built yet). Any module can subscribe; the publisher doesn't know who listens.
 
-The default choice is queries for reads and events for reactions. Commands are rare.
+Modules call each other only through `*-api` packages, never write each other's tables, and may hold foreign keys only toward modules they declare as dependencies (ADR 0018).
 
 ## The deployment shape
 
-One Node process, one Postgres database per environment (provided by Supabase), all modules loaded into the same binary. This is a **modular monolith**, not microservices. Rationale in ADR 0001.
+One Node process, one Postgres database per environment (provided by Supabase), all modules loaded into the same binary. This is a **modular monolith**, not microservices. Rationale in ADR 0001. The web app is a set of static files served separately and talks only to that process.
 
 Customers get logical isolation via Postgres Row-Level Security (RLS). Every tenant-scoped table filters by `tenant_id`. Middleware sets the current tenant context on each request. Customers who later require physical isolation get their own Supabase project.
 
-## Multi-tenancy
+## Multi-tenancy and structure within a tenant
 
 - **Tenant** - a customer account. One Supabase auth domain, one set of LegalEntities, one isolated slice of data.
-- **LegalEntity** - a legal company within a tenant. A tenant may have many (e.g., the coffee shop company and the construction company as two separate legal entities).
+- **LegalEntity** - a legal company within a tenant. A tenant may have many (e.g., the cafe company and the construction company as two separate legal entities).
+- **Business unit** - one operating unit of a legal entity that the owner wants to see as a line in the overview: a cafe, a restaurant, a night club. Modules are switched on and off per business unit.
 - **User** - an authenticated individual. May have access to one or more tenants with specific roles per tenant.
 
 Tenant context is propagated via AsyncLocalStorage at the TypeScript level and via `set_config('app.current_tenant_id', ...)` at the Postgres session level. Both cooperate: middleware sets both at the start of each request.
 
-## Why this is additive, not replacing
+## Native and connected
 
-Customers' accounting/ERP, POS, and fiscal providers are sticky for legal, operational, and practical reasons. Migrating them is painful and rarely justified. By reading from what they already have and providing a new layer on top, we:
+The platform started as connector-only: read from what the customer already has, never replace it. That remains the right answer for systems a customer will not give up, such as a hotel's booking system or the accountant's software. It onboards quickly and disrupts nothing.
 
-- Onboard in days, not months
-- Avoid disrupting bookkeepers and compliance
-- Become valuable without being dangerous
-- Can defensibly integrate across systems that don't otherwise talk to each other
+It is the wrong answer when the customer wants the tool itself, or has nothing worth connecting to. There we run the operation: the till issues the receipt, numbers it and fiscalizes it, and we carry the legal and operational responsibility that comes with that.
 
-Our financial ledger is a **canonical mirror**, not the legal system of record. Their ERP stays authoritative. We reconcile, flag discrepancies, and deliver cross-system insight.
+In both modes our ledger is a management ledger. Statutory bookkeeping stays with the customer's accountant; we export to it.
 
 ## Key technology choices
 
@@ -60,6 +67,7 @@ Our financial ledger is a **canonical mirror**, not the legal system of record. 
 - **Fastify.** Light, structured, TypeScript-first HTTP framework.
 - **Drizzle ORM.** Stays close to SQL (important for reporting queries), type-safe, lightweight. Owns schema migrations.
 - **Supabase.** Managed Postgres + Auth + RLS. See ADR 0003.
+- **React + Vite.** One single-page web app for all module screens. See ADR 0019.
 - **pnpm workspaces.** Monorepo management.
 - **Biome.** Linter + formatter in one fast tool.
 - **Vitest.** Test runner.
@@ -68,9 +76,10 @@ Our financial ledger is a **canonical mirror**, not the legal system of record. 
 ## What we've consciously excluded (for now)
 
 - Microservices / service mesh. See ADR 0001.
-- Separate frontend app(s). We'll add one when the backend is ready to serve a UI; for MVP pitch, seed data + dashboards backed by one simple frontend is sufficient.
+- Offline operation of the till. A production till needs it; it gets its own ADR before the first paying customer. See ADR 0017.
+- A real fiscalization client. A clearly marked simulator stands in behind the same interface. See ADR 0017.
 - Background job framework beyond Node timers + pg-based queue. Revisit when load requires it.
-- Data warehouse / OLAP. The ledger's Postgres indexes are sufficient for MVP reporting.
+- Data warehouse / OLAP. The ledger's Postgres indexes are sufficient for overview reporting.
 - Multi-region deployment. One EU region is enough for Croatian customers.
 
 ## Further reading

@@ -6,9 +6,34 @@ Read this at the start of every session. Skim section headers; re-read in full w
 
 ## What this is
 
-A modular BI and management platform for multi-LOB companies (companies running multiple lines of business like coffee shops + construction under common ownership). See `docs/architecture.md` for the big picture.
+A modular business management platform for owners who run several lines of business (for example a cafe, a restaurant and a construction company under common ownership). The owner sees how all of them are doing in one place. See `docs/architecture.md` for the big picture.
 
-**The product is additive to the customer's existing stack**, not a replacement. We read from their accounting/ERP, POS, banking, and fiscal systems via adapters, normalize into a canonical model, and deliver unified reporting and workflows. Our ledger is an analytical mirror; the customer's ERP remains the legal system of record. This shapes many decisions throughout the codebase.
+**A business joins in one of two modes** (ADR 0017). *Native*: it runs on our operational modules (till, table service, ...) and we are the system of record for what they produce, including fiscalized receipts. *Connected*: it keeps its existing system and a connector mirrors the data in via SourceRecord. Both end in the same ledger, which is what the owner's overview reads. Native modules come first; a connector is built when a customer needs one.
+
+**Operational features are small capability modules, switched on per business unit** (ADR 0018). There is no module per type of business: a cafe, a restaurant or a night club is a preset of capabilities. The current focus is cafes and restaurants; do not let that narrow names or designs.
+
+Our ledger is a management ledger; the customer's accountant keeps the statutory books. This shapes many decisions throughout the codebase.
+
+---
+
+## Two working speeds
+
+Not all code carries the same risk, so not all of it gets the same process.
+
+**Strict** - everything in "Session kickoff" and "Before writing code" applies in full: prose first, a written proposal, approval, integration tests against a real database, an ADR for structural choices. This covers:
+
+- `@bi/financial`, `@bi/core`, the shared database code, auth and tenant isolation
+- money arithmetic, tax calculation, receipt numbering, fiscalization
+- every migration in every module (RLS, `tenant_id`, grants and constraints are never light)
+
+**Light** - for web screens, simple module data with no money or tax in it (articles, categories, tables, floor areas, presets), and seed or demo data:
+
+- The proposal can be a few lines: what will be built and which files. Approval is still required before code.
+- Tests cover the behaviour that matters - the main path and the failures a user can actually hit - not every variant.
+- No ADR, backlog entry or session report for choices that are cheap to reverse.
+- Docs are updated when a module's behaviour changes, not per commit.
+
+The architecture rules below and "What not to do" apply at both speeds. When it is unclear which speed applies, it is strict.
 
 ---
 
@@ -39,10 +64,17 @@ These are load-bearing. Violating them creates cascading problems.
 - Other modules import only from `*-api` packages, never from the implementation.
 - The composition root (`apps/api/src/main.ts`) is the only place that wires concrete implementations to public interfaces.
 
+**Operational features are capability modules, switched per business unit.** See ADR 0018.
+- A module is named for what a business unit can do (`catalog`, `till`, `table-service`), never for a type of business. A type of business is a preset: data, not code.
+- `financial` and `org` are always on; every operational capability is switchable per business unit, and the API enforces the switch.
+- No module writes another module's tables. Foreign keys may point from a module to a module it declares as a dependency, never the other way.
+- Every ledger leg posted on behalf of a business unit carries the tag `org.unit_id`.
+
 **Financial core is the canonical ledger.**
-- LOB modules read ledger data via the financial module's public API.
-- LOB modules subscribe to financial events via the event bus.
-- LOB modules **never write financial data directly**. All financial posting goes through the financial module's posting service. No exceptions.
+- Other modules read ledger data via the financial module's public API.
+- Other modules subscribe to financial events via the event bus.
+- Other modules **never write financial data directly**. All financial posting goes through the financial module's posting service. No exceptions.
+- The till posts every receipt when it is issued, by calling the posting service inside the same database transaction that stores the receipt (ADR 0017).
 
 **Double-entry bookkeeping is the law.**
 - Every Transaction has ≥2 TransactionLegs.
@@ -62,6 +94,7 @@ These are load-bearing. Violating them creates cascading problems.
 - Drizzle: use `appSchema.table(...)` not `pgTable(...)`. See ADR 0006.
 
 **Every external record is preserved as a SourceRecord.**
+- This is the rule for connected mode: data that arrives from a system we do not run.
 - Adapters write `SourceRecord` first, then normalize.
 - Raw payload is stored verbatim, never discarded.
 - `(source_system, external_id)` is a unique key for idempotency.
@@ -102,6 +135,8 @@ packages/<module>/src/
 ```
 
 Don't invent alternative structures. If something genuinely doesn't fit, ask before creating a new top-level folder.
+
+The shared database code (`client.ts`, the tenant-transaction helpers, the migration runner) currently lives in `@bi/financial`. ADR 0018 moves it to a shared `@bi/db` package; after that a module's own `infrastructure/db/` holds only its tables, migrations and repositories.
 
 ### Naming
 
@@ -274,6 +309,8 @@ Always, in order:
 - Don't suggest Prisma, TypeORM, or other ORMs. We use Drizzle.
 - Don't suggest Express, Koa, NestJS. We use Fastify.
 - Don't suggest Jest. We use Vitest.
+- Don't suggest another frontend framework or a second web app. One React + Vite app holds every module's screens. See ADR 0019.
+- Don't create a module for a type of business ("cafe", "hospitality", "night club"). Modules are capabilities; a type of business is a preset. See ADR 0018.
 
 ### Coding
 
@@ -355,6 +392,9 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0014 | Read-side conventions (pagination, search, filtering) |
 | 0015 | Period uses status, not `is_active` |
 | 0016 | Transaction number generation strategy |
+| 0017 | Operational modules alongside connectors (native and connected modes) |
+| 0018 | Capability modules, presets, and per-unit switches |
+| 0019 | One web app for all module screens |
 
 ---
 
@@ -485,7 +525,23 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - **Test counts (Session 2.1 deltas):** `@bi/core` 236 → 268 tests (+32 for the two new branded IDs). `@bi/financial` 384 → 428 tests (+35 domain parser tests, +10 transaction-repo integration tests, +5 leg-repo integration tests including the deferred-trigger test pair, +9 schema-invariants tests for migration 0015 constraints).
   - **No services or HTTP routes in 2.1.** Those land in 2.2 (`postTransaction`, `reverseTransaction`, lookup services) and 2.3 (HTTP read endpoints + seed). The 2.2 posting service implements ADR 0016's advisory-lock strategy for `transaction_number` assignment.
 
-Remaining implementation order: Transaction/TransactionLeg services + HTTP (Sessions 2.2, 2.3) → Invoice → Payment.
+**Decided but not yet implemented (ADRs 0017-0019, accepted 2026-12-04):**
+- The shared `@bi/db` package, per-module migration journals, the module registry and the per-business-unit switch guard.
+- The `org` module (business units, presets, switches, staff).
+- Ledger posting and reversal services; tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
+- The `catalog`, `till` and `table-service` modules, including the fiscalization port and its simulator.
+- `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens.
+
+Implementation order, agreed 2026-12-04:
+1. Module foundation: extract `@bi/db`, per-module migrations, module registry and switch guard, `org`.
+2. Ledger writes: posting and reversal, tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query.
+3. `apps/web` shell and login, with the owner's overview.
+4. `catalog` and `till` (quick sale).
+5. `table-service`.
+6. Back office screens, including switching modules per business unit.
+7. Demo environment and data.
+
+Invoice, Payment, connectors and multi-currency are parked until a customer needs them (ADR 0017).
 
 **Event bus:** not yet implemented. Outbox-backed implementation in `@bi/financial/infrastructure/events` when added.
 
