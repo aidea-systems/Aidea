@@ -11,6 +11,7 @@
  * Exports will be added incrementally.
  */
 
+export { financialModule } from './module.js';
 export { financialMigrations } from './infrastructure/db/module-migrations.js';
 export {
   legalEntities,

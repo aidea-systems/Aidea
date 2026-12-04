@@ -1,3 +1,4 @@
+import { type ModuleRegistry, isModuleKey } from '@bi/core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
@@ -6,7 +7,8 @@ import postgres from 'postgres';
  * One module's migrations, as the runner needs to see them (ADR 0018).
  *
  * Each module that owns tables exports one of these. The composition root
- * (`apps/api/src/migrate.ts`) lists them in dependency order.
+ * collects them and `orderModuleMigrations` sorts them by the module
+ * registry's dependency order.
  */
 export type ModuleMigrations = {
   /** The module's key, e.g. `financial` or `table-service`. */
@@ -38,8 +40,6 @@ export type RunAllMigrationsOptions = {
   onModuleStart?: (module: ModuleMigrations) => void;
 };
 
-const MODULE_KEY_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
-
 /**
  * The journal table name for a module: `__drizzle_migrations_<key>`, with
  * the key's hyphens turned into underscores.
@@ -48,10 +48,43 @@ const MODULE_KEY_PATTERN = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
  * programming error, and the result is used as a SQL identifier.
  */
 export function journalTableFor(moduleKey: string): string {
-  if (!MODULE_KEY_PATTERN.test(moduleKey)) {
+  if (!isModuleKey(moduleKey)) {
     throw new Error(`Invalid module key "${moduleKey}": expected lower-case kebab-case`);
   }
   return `__drizzle_migrations_${moduleKey.replaceAll('-', '_')}`;
+}
+
+/**
+ * Sorts modules' migrations into the registry's dependency order, so a
+ * module's tables are created after the tables they reference.
+ *
+ * Modules without tables simply have no entry. Throws when a set names a
+ * module that is not registered, or when a module appears twice; both are
+ * wiring mistakes in the composition root.
+ */
+export function orderModuleMigrations(
+  registry: ModuleRegistry,
+  migrations: readonly ModuleMigrations[],
+): ModuleMigrations[] {
+  const byKey = new Map<string, ModuleMigrations>();
+  for (const set of migrations) {
+    if (registry.get(set.moduleKey) === undefined) {
+      throw new Error(
+        `Migrations are declared for "${set.moduleKey}", which is not a registered module`,
+      );
+    }
+    if (byKey.has(set.moduleKey)) {
+      throw new Error(`Module "${set.moduleKey}" declares its migrations more than once`);
+    }
+    byKey.set(set.moduleKey, set);
+  }
+
+  const ordered: ModuleMigrations[] = [];
+  for (const definition of registry.ordered) {
+    const set = byKey.get(definition.key);
+    if (set !== undefined) ordered.push(set);
+  }
+  return ordered;
 }
 
 /**

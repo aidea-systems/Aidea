@@ -1,6 +1,7 @@
 import { getServiceModeDb, getUserModeDb } from '@bi/db';
 import { buildApp } from './build-app.js';
 import { createJwtVerifier } from './http/auth/verify-jwt.js';
+import { moduleRegistry } from './modules.js';
 
 /**
  * API bootstrap.
@@ -56,6 +57,9 @@ async function main() {
     },
   });
 
+  // Importing ./modules.js already validated the registry; an inconsistent
+  // set of modules throws before this point and the process never listens.
+  app.log.info({ modules: moduleRegistry.ordered.map((m) => m.key) }, 'modules registered');
   app.log.info('user-mode DB connected');
   app.log.info('service-mode DB connected');
   app.log.info(jwtSecret ? 'JWT verifier configured (HS256)' : 'JWT verifier configured (JWKS)');

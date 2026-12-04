@@ -21,6 +21,7 @@ export {
   type ModuleMigrations,
   type RunAllMigrationsOptions,
   journalTableFor,
+  orderModuleMigrations,
   runAllMigrations,
 } from './migrate.js';
 export { tenants } from './tables/tenants.js';
