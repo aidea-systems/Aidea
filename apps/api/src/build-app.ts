@@ -1,4 +1,5 @@
 import type { Database } from '@bi/db';
+import { legalEntityLookup } from '@bi/financial';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
@@ -6,6 +7,7 @@ import { accountsRoutes } from './http/routes/accounts.js';
 import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
+import { businessUnitsRoutes } from './http/routes/org/business-units.js';
 import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
@@ -47,6 +49,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(bankAccountsRoutes, { userDb: opts.userDb });
     await protectedScope.register(periodsRoutes, { userDb: opts.userDb });
     await protectedScope.register(sourceRecordsRoutes, { userDb: opts.userDb });
+    // org module. Its calls into the financial module go through the
+    // interface in @bi/financial-api; the implementation is handed over here.
+    await protectedScope.register(businessUnitsRoutes, {
+      userDb: opts.userDb,
+      deps: { legalEntities: legalEntityLookup },
+    });
   });
 
   return app;
