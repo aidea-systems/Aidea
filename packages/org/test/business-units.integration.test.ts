@@ -7,7 +7,7 @@ import {
   unsafeBusinessUnitId,
   unsafeLegalEntityId,
 } from '@bi/core';
-import { type Database, getUserModeDb, withExplicitTenant } from '@bi/db';
+import { type Database, withExplicitTenant } from '@bi/db';
 import { createLegalEntity, legalEntityLookup } from '@bi/financial';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -212,21 +212,14 @@ describe('tenant isolation (RLS)', () => {
     expect(untouched).toMatchObject({ name: 'Noćni klub Aurora', isActive: true, metadata: {} });
   });
 
-  it('shows no rows to a connection that never set a tenant', async () => {
+  it('shows no rows outside a tenant transaction, even on a connection that has run one', async () => {
     const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
     await unit(asA, le, 'Caffe bar Centar');
 
-    // A fresh single connection, so the tenant GUC has never been set on
-    // it and reads as NULL. A pooled connection that has already run a
-    // tenant transaction reads it as '' instead, and the policy's uuid
-    // cast then raises rather than returning no rows - still no leak, but
-    // not what ADR 0010 describes. Tracked in docs/backlog.md ("RLS
-    // policies raise instead of returning no rows on a reused connection").
-    const userDbUrl = process.env.SUPABASE_USER_MODE_DB_URL;
-    if (!userDbUrl) throw new Error('SUPABASE_USER_MODE_DB_URL is required');
-    const freshDb = getUserModeDb({ databaseUrl: userDbUrl, maxConnections: 1 });
-
-    const rows = await freshDb.execute(sql`select id from app.business_units`);
+    // The fixtures above ran tenant transactions on this pool, so its
+    // connections now read the tenant GUC as '' rather than NULL. The
+    // policy must treat that as "no tenant" and match nothing, not raise.
+    const rows = await userDb.execute(sql`select id from app.business_units`);
     expect(rows).toHaveLength(0);
   });
 });

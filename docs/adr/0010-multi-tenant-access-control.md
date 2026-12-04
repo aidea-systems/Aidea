@@ -137,3 +137,13 @@ A dev-mode bypass exists for local development. It is gated on both `NODE_ENV !=
 **Neutral:**
 - Future control-plane tables (billing, operator audit logs, feature flags) follow the same classification step. The ADR establishes the category; per-table RLS shape is decided when the table is added.
 - ADR-004 (RLS for tenancy) and this ADR together fully specify the multi-tenant access model. ADR-004 covers the principle; this one covers the mechanism.
+
+## Policy expression: nullif before the cast (added 2026-12-04)
+
+The policy form above casts the GUC straight to uuid. That returns no rows only on a connection that has never set the GUC. `set_config(name, value, true)` is transaction-local, and when the transaction ends Postgres leaves the GUC reading as the empty string on that connection rather than NULL. `''::uuid` raises `invalid input syntax for type uuid`, so on a pooled connection a query outside a tenant transaction failed instead of matching nothing. No rows were exposed, but "a user with no context sees nothing" was not what happened.
+
+Every policy now uses
+
+    tenant_id = nullif(current_setting('app.current_tenant_id', true), '')::uuid
+
+and the `user_tenant_access` policy the same with `app.current_user_id`. Existing policies were converted by migration `0016_rls_policies_tolerate_empty_guc` (financial) and `0001_rls_policy_tolerates_empty_guc` (org). `apps/api/test/rls-policies.integration.test.ts` checks every policy in the `app` schema, across modules, and checks that a reused connection sees no rows outside a tenant transaction.

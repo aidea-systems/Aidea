@@ -8,6 +8,13 @@
       "when": 1796382000000,
       "tag": "0000_business_units",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796385602000,
+      "tag": "0001_rls_policy_tolerates_empty_guc",
+      "breakpoints": true
     }
   ]
 }

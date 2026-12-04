@@ -113,6 +113,13 @@
       "when": 1779148900000,
       "tag": "0015_transactions_and_transaction_legs",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796385602000,
+      "tag": "0016_rls_policies_tolerate_empty_guc",
+      "breakpoints": true
     }
   ]
 }

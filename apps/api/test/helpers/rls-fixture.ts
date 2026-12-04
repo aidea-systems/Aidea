@@ -9,10 +9,12 @@ import { sql } from 'drizzle-orm';
  * isolation, and drops it in teardown. Not a committed migration — kept
  * inside the test boundary on purpose.
  *
- * Mirrors the policy shape every business table will use: USING clause
- * filters on tenant_id = current_setting('app.current_tenant_id', true)::uuid
- * (two-argument form so an unset GUC returns NULL, not an error — see
- * migration 0003).
+ * Mirrors the policy shape every business table uses: USING clause
+ * filters on
+ * tenant_id = nullif(current_setting('app.current_tenant_id', true), '')::uuid
+ * (two-argument form so an unset GUC returns NULL, and nullif so the ''
+ * it reads as after a tenant transaction is NULL too — see migrations
+ * 0003 and 0016).
  *
  * DDL (create table / policy / grant) requires CREATE on schema `app`.
  * `app_service` only has USAGE per migration 0002, so the fixture takes a
@@ -38,8 +40,8 @@ export async function createTestFixtureTable(superuserDb: Database): Promise<voi
     sql.raw(`
     create policy tenant_isolation on ${TEST_FIXTURE_TABLE}
       for all to app_user
-      using (tenant_id = current_setting('app.current_tenant_id', true)::uuid)
-      with check (tenant_id = current_setting('app.current_tenant_id', true)::uuid)
+      using (tenant_id = nullif(current_setting('app.current_tenant_id', true), '')::uuid)
+      with check (tenant_id = nullif(current_setting('app.current_tenant_id', true), '')::uuid)
   `),
   );
   await superuserDb.execute(

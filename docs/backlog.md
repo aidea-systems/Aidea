@@ -621,18 +621,6 @@ The audit trail belongs in `Transaction.metadata` regardless of mechanism (`over
 
 ---
 
-### RLS policies raise instead of returning no rows on a reused connection
-
-**Why it's here.** Found on 2026-12-04 while testing `app.business_units`. Every tenant policy casts `current_setting('app.current_tenant_id', true)::uuid`. On a connection that has never set that GUC it reads as NULL and the policy returns no rows, which is what ADR 0010 and CLAUDE.md describe. But once any transaction on the connection has set it with `set_config(..., true)`, it reads as `''` after the transaction ends, and `''::uuid` raises `invalid input syntax for type uuid`. With pooling that is every connection after its first use. Reproduced in psql. The same applies to `app.current_user_id` in the `user_tenant_access` policy.
-
-**What it'd take.** A migration in each module that recreates its policies with `nullif(current_setting('app.current_tenant_id', true), '')::uuid` (eleven policies today: ten in `financial`, one in `org`). Update "Required RLS" in CLAUDE.md, ADR 0010 and the RLS fixture in `apps/api/test/helpers/rls-fixture.ts` to the same form. Add a test that queries outside a tenant transaction on a connection that has already run one.
-
-**Cost of not fixing.** No data is exposed: the query fails. But code that queries outside `withTenantTx`, which is already forbidden, fails with a confusing uuid error instead of returning nothing, and the documented behaviour ("a user with no context sees nothing, not an error") is not what happens.
-
-**Trigger.** The next time RLS policies are touched for any reason, or the first time that error costs someone debugging time.
-
----
-
 ## Decisions explicitly not tracked
 
 ### Service-layer lifecycle helpers extraction (not extracted by design)
@@ -670,6 +658,8 @@ The audit trail belongs in `Transaction.metadata` regardless of mechanism (`over
 ---
 
 ## Recently closed
+
+- `RLS policies raise instead of returning no rows on a reused connection` — found and closed 2026-12-04. Every policy now wraps the GUC in `nullif(..., '')` before the uuid cast (migration 0016 in `financial`, 0001 in `org`); see the 2026-12-04 section of ADR 0010. `apps/api/test/rls-policies.integration.test.ts` guards the form for every module.
 
 - `Decide whether app should remain in PostgREST's [api] schemas` — closed 2026-12-04 by removing `app` from `[api] schemas` in `supabase/config.toml`. The trigger fired: with Supabase CLI 2.95.5 on a fresh database, PostgREST cannot load its schema cache before migrations create the `app` schema, its health check returns 503, and `supabase start` aborts and stops every container. That blocked first-time local setup and the CI "Start Supabase" step. Nothing in the codebase calls PostgREST or `supabase-js`; the API reaches Postgres directly through Drizzle.
 
