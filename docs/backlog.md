@@ -51,18 +51,6 @@ If an item has been here for more than ~5 sessions without being picked up, that
 
 ---
 
-### Decide whether `app` should remain in PostgREST's `[api] schemas`
-
-**Why it's here.** Surfaced in Session 0.5 Part 1's report. `supabase/config.toml` has `schemas = ["public", "app", "graphql_public"]`. On a truly fresh stack, PostgREST retries the schema cache until our migrations create the `app` schema. CLAUDE.md states PostgREST is not our primary API surface.
-
-**What it'd take.** Decision: do we use PostgREST for anything? If no, remove `app` from `[api] schemas` (and possibly the whole array). If yes, document what for and why. Either outcome is small; the question is what the answer is.
-
-**Cost of not fixing.** Cold-boot ordering quirks; a small mental tax for anyone reading the config and wondering why `app` is there.
-
-**Trigger.** Before the first session that touches anything PostgREST-related, or when fresh-stack boot ordering causes a real problem.
-
----
-
 ### Drizzle-kit auto-generation broken
 
 **Why it's here.** Surfaced in Session 0.5 Part 1's report; documented as a workaround in CLAUDE.md. drizzle-kit 0.28's loader fails on NodeNext `.js` relative imports in our schema files, so `pnpm db:generate` doesn't work. Migrations and journal entries are hand-written.
@@ -670,6 +658,8 @@ The audit trail belongs in `Transaction.metadata` regardless of mechanism (`over
 ---
 
 ## Recently closed
+
+- `Decide whether app should remain in PostgREST's [api] schemas` — closed 2026-12-04 by removing `app` from `[api] schemas` in `supabase/config.toml`. The trigger fired: with Supabase CLI 2.95.5 on a fresh database, PostgREST cannot load its schema cache before migrations create the `app` schema, its health check returns 503, and `supabase start` aborts and stops every container. That blocked first-time local setup and the CI "Start Supabase" step. Nothing in the codebase calls PostgREST or `supabase-js`; the API reaches Postgres directly through Drizzle.
 
 - `Automated DB-level invariant tests` — closed by Session 1.3b commit 6: `packages/financial/test/schema-invariants.integration.test.ts` exercises five DB-layer constraints directly via service-mode raw SQL (cross-field coupling both directions, cross-LE parent composite FK, currency CHECK, party_tax_ids self-Party CHECK).
 
