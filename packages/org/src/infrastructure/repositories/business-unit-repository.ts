@@ -53,6 +53,27 @@ export async function findBusinessUnitById(
   return row ? rowToBusinessUnit(row) : null;
 }
 
+/**
+ * Like `findBusinessUnitById`, but takes a row lock (`FOR UPDATE`) that is
+ * held until the transaction ends. Operations that read a unit's state
+ * and then write something that depends on it - the module switches -
+ * start with this so that two of them on the same unit run one after the
+ * other.
+ */
+export async function lockBusinessUnitById(
+  tx: TenantTx,
+  id: BusinessUnitId,
+): Promise<BusinessUnit | null> {
+  const rows = await tx
+    .select()
+    .from(businessUnits)
+    .where(eq(businessUnits.id, id))
+    .limit(1)
+    .for('update');
+  const row = rows[0];
+  return row ? rowToBusinessUnit(row) : null;
+}
+
 /** Partial update over the mutable fields (ADR 0013). Empty input issues no UPDATE. */
 export async function updateBusinessUnitFields(
   tx: TenantTx,

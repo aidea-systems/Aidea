@@ -34,7 +34,7 @@ import {
  *   POST  /v1/business-units/:id/reactivate   (via registerLifecycleRoutes)
  *
  * Domain errors map to:
- *   400 - validation failures (body, query, ids, cursor)
+ *   400 - validation failures (body, query, ids, cursor), unknown preset
  *   404 - not found, or in another tenant (RLS hides it); also a legal
  *         entity that is missing, inactive or in another tenant
  *   409 - name already used in the tenant, or editing an inactive unit
@@ -102,6 +102,12 @@ export const businessUnitsRoutes: FastifyPluginAsync<BusinessUnitsRoutesOptions>
             return reply.code(404).send({ error: 'legal_entity_not_found', ...e });
           case 'BusinessUnitNameAlreadyExists':
             return reply.code(409).send({ error: e.kind, ...e });
+          case 'UnknownPreset':
+            return reply.code(400).send({
+              error: 'unknown_preset',
+              presetKey: e.presetKey,
+              available: opts.deps.presets.map((p) => p.key),
+            });
         }
       },
     });

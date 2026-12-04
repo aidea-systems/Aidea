@@ -25,7 +25,8 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * Removes every row the org test tenants own. Runs as the superuser
  * because the application roles have no DELETE (ADR 0009).
  *
- * `business_units` goes first: it references `legal_entities`. The
+ * `business_unit_modules` goes first, then `business_units`: each
+ * references the next, and `business_units` references `legal_entities`. The
  * legal-entity fixtures these tests create through the financial module
  * (a legal entity plus its self-Party) are then removed in the same
  * transaction, so the deferred FKs between `parties` and `legal_entities`
@@ -34,7 +35,13 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
 export async function cleanupOrgTestData(superuserDb: Database): Promise<void> {
   const tenantList = `('${ORG_TENANT_A}', '${ORG_TENANT_B}')`;
   await superuserDb.transaction(async (tx) => {
-    for (const table of ['business_units', 'party_tax_ids', 'parties', 'legal_entities']) {
+    for (const table of [
+      'business_unit_modules',
+      'business_units',
+      'party_tax_ids',
+      'parties',
+      'legal_entities',
+    ]) {
       await tx.execute(sql.raw(`delete from app.${table} where tenant_id in ${tenantList}`));
     }
   });

@@ -41,8 +41,14 @@ let tokenB: string;
 async function cleanupTestData(db: Database): Promise<void> {
   const tenantList = `('${TENANT_A}', '${TENANT_B}')`;
   await db.transaction(async (tx) => {
-    // business_units references legal_entities, so it goes first.
-    for (const table of ['business_units', 'party_tax_ids', 'parties', 'legal_entities']) {
+    // Children before parents: switches, then units, then legal entities.
+    for (const table of [
+      'business_unit_modules',
+      'business_units',
+      'party_tax_ids',
+      'parties',
+      'legal_entities',
+    ]) {
       await tx.execute(sql.raw(`delete from app.${table} where tenant_id in ${tenantList}`));
     }
   });
@@ -150,7 +156,7 @@ describe('POST /v1/business-units', () => {
   it.each([
     ['a blank name', { name: '   ' }],
     ['a name over the limit', { name: 'x'.repeat(121) }],
-    ['an unknown field', { name: 'Caffe', preset: 'cafe' }],
+    ['an unknown field', { name: 'Caffe', venueType: 'cafe' }],
     ['a missing name', {}],
   ])('answers 400 invalid_body for %s', async (_label, overrides) => {
     const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
@@ -359,5 +365,32 @@ describe('tenant isolation over HTTP', () => {
 
     const untouched = await send<UnitBody>('GET', tokenA, url);
     expect(untouched.body).toMatchObject({ name: 'Noćni klub Aurora', isActive: true });
+  });
+});
+
+describe('modules and presets with the real registry', () => {
+  // This suite runs on the real module list, unlike
+  // module-switches.integration.test.ts. It pins what is true today: two
+  // always-on modules, nothing to switch, and no presets.
+  it('reports only the always-on modules for a unit', async () => {
+    const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
+    const created = await unit(tokenA, le, 'Caffe bar Centar');
+
+    const res = await send<{ modules: { key: string; alwaysOn: boolean; enabled: boolean }[] }>(
+      'GET',
+      tokenA,
+      `/v1/business-units/${created.id}/modules`,
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.modules).toMatchObject([
+      { key: 'financial', alwaysOn: true, enabled: true },
+      { key: 'org', alwaysOn: true, enabled: true },
+    ]);
+  });
+
+  it('has no presets yet', async () => {
+    const res = await send<{ presets: unknown[] }>('GET', tokenA, '/v1/presets');
+    expect(res.status).toBe(200);
+    expect(res.body.presets).toEqual([]);
   });
 });

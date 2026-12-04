@@ -1,5 +1,7 @@
+import type { ModuleRegistry } from '@bi/core';
 import type { Database } from '@bi/db';
 import { legalEntityLookup } from '@bi/financial';
+import type { Preset } from '@bi/org';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
@@ -8,10 +10,12 @@ import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
+import { moduleSwitchesRoutes } from './http/routes/org/module-switches.js';
 import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
 import { whoamiRoutes } from './http/routes/whoami.js';
+import { moduleRegistry, presets } from './modules.js';
 
 /**
  * Composition root extracted as a factory so production startup and
@@ -26,10 +30,17 @@ export interface BuildAppOptions {
   userDb: Database;
   jwtVerifier: JwtVerifier;
   fastify?: FastifyServerOptions;
+  /**
+   * The module registry and preset list. Defaults to the real ones from
+   * `./modules.ts`; tests pass their own to exercise switchable modules
+   * before any exists.
+   */
+  modules?: { registry: ModuleRegistry; presets: readonly Preset[] };
 }
 
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify(opts.fastify ?? { logger: false });
+  const modules = opts.modules ?? { registry: moduleRegistry, presets };
 
   // Encapsulation is the gating mechanism for unauthenticated routes.
   // Public routes (healthRoutes) register at the outer scope; everything
@@ -53,7 +64,16 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     // interface in @bi/financial-api; the implementation is handed over here.
     await protectedScope.register(businessUnitsRoutes, {
       userDb: opts.userDb,
-      deps: { legalEntities: legalEntityLookup },
+      deps: {
+        legalEntities: legalEntityLookup,
+        modules: modules.registry,
+        presets: modules.presets,
+      },
+    });
+    await protectedScope.register(moduleSwitchesRoutes, {
+      userDb: opts.userDb,
+      deps: { modules: modules.registry },
+      presets: modules.presets,
     });
   });
 

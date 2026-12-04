@@ -1,7 +1,17 @@
-import { type LegalEntityId, type Result, err, getCurrentTenantContext, ok } from '@bi/core';
+import {
+  type LegalEntityId,
+  type ModuleRegistry,
+  type Result,
+  err,
+  getCurrentTenantContext,
+  ok,
+} from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import type { LegalEntityLookup } from '@bi/financial-api';
 import type { BusinessUnit } from '../domain/business-unit.js';
+import { type SwitchHistoryEntry, buildMetadataWithSwitchEntry } from '../domain/module-switch.js';
+import { type Preset, presetModulesInOrder } from '../domain/preset.js';
+import { writeModuleSwitch } from '../infrastructure/repositories/business-unit-module-repository.js';
 import {
   insertBusinessUnit,
   isBusinessUnitLegalEntityFkViolation,
@@ -9,24 +19,35 @@ import {
 } from '../infrastructure/repositories/business-unit-repository.js';
 
 /**
- * What `createBusinessUnit` needs from other modules. The composition
- * root supplies the financial module's implementation; this module only
- * knows the interface from `@bi/financial-api` (ADR 0018).
+ * What `createBusinessUnit` needs from outside this module, supplied by
+ * the composition root (ADR 0018):
+ *   - `legalEntities`: the financial module's implementation of the
+ *     interface from `@bi/financial-api`;
+ *   - `modules`: the registry of every module;
+ *   - `presets`: the preset list, already checked with `validatePresets`.
  */
 export type CreateBusinessUnitDeps = {
   legalEntities: LegalEntityLookup;
+  modules: ModuleRegistry;
+  presets: readonly Preset[];
 };
 
-/** `name` must already be trimmed; `metadata` defaults to `{}`. */
+/**
+ * `name` must already be trimmed; `metadata` defaults to `{}`.
+ * `presetKey`, when given, switches that preset's modules on for the new
+ * unit.
+ */
 export type CreateBusinessUnitInput = {
   legalEntityId: LegalEntityId;
   name: string;
   metadata?: Record<string, unknown>;
+  presetKey?: string;
 };
 
 export type CreateBusinessUnitError =
   | { kind: 'LegalEntityNotFound'; legalEntityId: LegalEntityId }
-  | { kind: 'BusinessUnitNameAlreadyExists'; name: string };
+  | { kind: 'BusinessUnitNameAlreadyExists'; name: string }
+  | { kind: 'UnknownPreset'; presetKey: string };
 
 /**
  * Sole sanctioned entry point for creating business units. The flow:
@@ -40,6 +61,11 @@ export type CreateBusinessUnitError =
  *   2. Insert the row. A name already used in this tenant (ignoring
  *      letter case, counting deactivated units) surfaces as
  *      `BusinessUnitNameAlreadyExists`.
+ *   3. If a preset was named, switch its modules on, in dependency
+ *      order, in this same transaction. The list was validated at
+ *      startup, so this cannot fail on a dependency; the unit and its
+ *      switches are created together or not at all. The unit does not
+ *      remember the preset afterwards.
  *
  * Tenant context required.
  */
@@ -53,6 +79,14 @@ export async function createBusinessUnit(
     return await withTenantTx(db, async (tx): Promise<Outcome> => {
       const ctx = getCurrentTenantContext();
 
+      let preset: Preset | undefined;
+      if (input.presetKey !== undefined) {
+        preset = deps.presets.find((p) => p.key === input.presetKey);
+        if (preset === undefined) {
+          return err({ kind: 'UnknownPreset', presetKey: input.presetKey });
+        }
+      }
+
       const legalEntity = await deps.legalEntities.findLegalEntity(tx, input.legalEntityId);
       if (legalEntity === null || !legalEntity.isActive) {
         return err({ kind: 'LegalEntityNotFound', legalEntityId: input.legalEntityId });
@@ -64,6 +98,24 @@ export async function createBusinessUnit(
         name: input.name,
         metadata: input.metadata ?? {},
       });
+
+      if (preset !== undefined) {
+        const entry: SwitchHistoryEntry = {
+          event: 'enable',
+          reason: `preset:${preset.key}`,
+          by: ctx.userId,
+          occurredAt: new Date().toISOString(),
+        };
+        for (const moduleKey of presetModulesInOrder(deps.modules, preset)) {
+          await writeModuleSwitch(tx, {
+            tenantId: ctx.tenantId,
+            businessUnitId: businessUnit.id,
+            moduleKey,
+            isEnabled: true,
+            metadata: buildMetadataWithSwitchEntry({}, entry),
+          });
+        }
+      }
       return ok(businessUnit);
     });
   } catch (e: unknown) {

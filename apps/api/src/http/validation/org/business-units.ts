@@ -132,6 +132,7 @@ const createBusinessUnitBodySchema = z
     legalEntityId: z.string(),
     name: nameSchema,
     metadata: z.record(z.string(), z.unknown()).optional(),
+    preset: z.string().min(1).optional(),
   })
   .strict();
 
@@ -158,6 +159,7 @@ export function parseCreateBusinessUnitBody(
     name: body.name,
   };
   if (body.metadata !== undefined) input.metadata = body.metadata;
+  if (body.preset !== undefined) input.presetKey = body.preset;
   return ok(input);
 }
 

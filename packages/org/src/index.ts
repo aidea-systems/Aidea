@@ -9,6 +9,7 @@
 export { orgModule } from './module.js';
 export { orgMigrations } from './infrastructure/db/module-migrations.js';
 export { businessUnits } from './infrastructure/db/tables/business-units.js';
+export { businessUnitModules } from './infrastructure/db/tables/business-unit-modules.js';
 
 export {
   BUSINESS_UNIT_NAME_MAX_LENGTH,
@@ -44,3 +45,14 @@ export {
   type ReactivateBusinessUnitError,
   reactivateBusinessUnit,
 } from './services/reactivate-business-unit.js';
+
+export type { ModuleState, SwitchHistoryEntry } from './domain/module-switch.js';
+export { InvalidPresetError, type Preset, validatePresets } from './domain/preset.js';
+export {
+  type GetModuleStatesError,
+  type ModuleSwitchDeps,
+  getModuleStates,
+} from './services/get-module-states.js';
+export { type EnableModuleError, enableModule } from './services/enable-module.js';
+export { type DisableModuleError, disableModule } from './services/disable-module.js';
+export { type ModuleAccessError, checkModuleAccess } from './services/check-module-access.js';

@@ -21,6 +21,7 @@ import {
   updateBusinessUnit,
 } from '../src/index.js';
 import { getTestDbClients } from './helpers/db-clients.js';
+import { fixturePresets, fixtureRegistry } from './helpers/fixture-modules.js';
 import {
   ORG_TENANT_A,
   ORG_TENANT_B,
@@ -45,7 +46,11 @@ const OIB_1 = '18683136487';
 const OIB_2 = '12345678903';
 const OIB_3 = '98765432106';
 
-const deps = { legalEntities: legalEntityLookup };
+const deps = {
+  legalEntities: legalEntityLookup,
+  modules: fixtureRegistry,
+  presets: fixturePresets,
+};
 const UNKNOWN_ID = '00000000-0000-0000-0000-000000099999';
 
 let userDb: Database;
