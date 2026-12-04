@@ -21,7 +21,7 @@
     "supabase:status": "supabase status",
     "supabase:reset": "supabase db reset",
     "supabase:studio": "open http://localhost:54323",
-    "db:migrate": "pnpm --filter @bi/financial run db:migrate",
+    "db:migrate": "pnpm --filter @bi/api run db:migrate",
     "db:generate": "pnpm --filter @bi/financial run db:generate",
     "db:seed": "pnpm --filter @bi/financial run db:seed",
     "prepare": "husky"

@@ -11,6 +11,7 @@
  * Exports will be added incrementally.
  */
 
+export { financialMigrations } from './infrastructure/db/module-migrations.js';
 export {
   legalEntities,
   type LegalEntityVatId,

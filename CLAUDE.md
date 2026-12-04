@@ -135,7 +135,7 @@ packages/<module>/src/
 
 Don't invent alternative structures. If something genuinely doesn't fit, ask before creating a new top-level folder.
 
-The shared database code lives in `@bi/db` (ADR 0018): the client factories, `withTenantTx` / `withExplicitTenant`, `appSchema`, `brandedIdColumn`, `runMigrations`, and the `tenants` / `user_tenant_access` table definitions. Import those from `@bi/db` and nowhere else. A module's own `infrastructure/db/` holds only its tables, branded-ID column types, migrations, a thin migrate script and repositories.
+The shared database code lives in `@bi/db` (ADR 0018): the client factories, `withTenantTx` / `withExplicitTenant`, `appSchema`, `brandedIdColumn`, `runAllMigrations`, and the `tenants` / `user_tenant_access` table definitions. Import those from `@bi/db` and nowhere else. A module's own `infrastructure/db/` holds only its tables, branded-ID column types, migrations, its `ModuleMigrations` export and repositories.
 
 ### Naming
 
@@ -223,6 +223,8 @@ Always, in order:
 ## Database and migrations
 
 - Drizzle owns migrations for the `app` schema. Supabase CLI handles `auth`, `storage`, etc. See ADR 0005.
+- **Migrations are per module** (ADR 0018). Each module that owns tables has its own migrations folder and its own journal table, `app.__drizzle_migrations_<key>` (from `journalTableFor(key)` in `@bi/db`), and exports a `ModuleMigrations`. `apps/api/src/migrate.ts` lists the modules in dependency order, and `pnpm db:migrate` applies them through `runAllMigrations`. `financial` keeps the historical journal name `app.__drizzle_migrations`; its folder also creates the `app` schema and the control-plane tables, so it is always first.
+- **Never point two modules at one journal table.** Drizzle applies only migrations newer than the latest row in the journal it is given, so the module with the older timestamp would be skipped without an error. `runAllMigrations` rejects a shared journal table before running anything.
 - Generate migrations: `pnpm db:generate` - produces SQL in `packages/financial/src/infrastructure/db/migrations/`.
 - **Never commit a migration without reading the generated SQL.** Drizzle sometimes emits destructive operations that weren't intended.
 - Once a migration is committed (merged to main), it's immutable. Corrections are forward-only via a new migration.
@@ -460,7 +462,8 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - `MissingTenantContextError` — typed error thrown by `getCurrentTenantContext`
   - `SYSTEM_ACTOR_ID` — sentinel UUID for system-originated work
   - `isSystemActor(userId)` — checks against the sentinel
-- **Shared database package `@bi/db`:** implemented (extracted from `@bi/financial` on 2026-12-04, ADR 0018). Exports `getUserModeDb`, `getServiceModeDb`, `Database`, `withTenantTx`, `withExplicitTenant`, `TenantTx`, `appSchema`, `brandedIdColumn`, `runMigrations`, `tenants`, `userTenantAccess`. `@bi/financial` no longer re-exports any of them. The migration SQL files and the journal `app.__drizzle_migrations` stay in `packages/financial`; its `migrate.ts` is a thin CLI that calls `runMigrations`.
+- **Shared database package `@bi/db`:** implemented (extracted from `@bi/financial` on 2026-12-04, ADR 0018). Exports `getUserModeDb`, `getServiceModeDb`, `Database`, `withTenantTx`, `withExplicitTenant`, `TenantTx`, `appSchema`, `brandedIdColumn`, `runAllMigrations`, `journalTableFor`, `ModuleMigrations`, `tenants`, `userTenantAccess`. `@bi/financial` no longer re-exports any of them.
+- **Per-module migrations:** implemented (2026-12-04, ADR 0018). `runAllMigrations` applies a list of `ModuleMigrations` in the order given, one journal table per module. `@bi/financial` exports `financialMigrations` (SQL files and the journal `app.__drizzle_migrations` stay in `packages/financial`). The CLI is `apps/api/src/migrate.ts`. `packages/db/test/run-all-migrations.integration.test.ts` proves the mechanism on a scratch database with fixture modules whose timestamps are deliberately out of order; no second real module exists yet.
 - **DB clients (`getUserModeDb` / `getServiceModeDb` from `@bi/db`):** implemented. service-mode is consumed by the auth middleware (cross-tenant `user_tenant_access` lookup); user-mode is wired at the composition root and consumed by request handlers via `withTenantTx`.
 - **Real auth middleware (`apps/api/src/http/middleware/auth.ts`):** implemented. Callback-style `onRequest` hook that verifies the `Authorization: Bearer <jwt>` header via `jose` (HS256 with `SUPABASE_JWT_SECRET`, or JWKS at `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` when the secret is unset), looks up the user's active access rows in `app.user_tenant_access`, resolves the tenant per the four-way matrix from ADR 0010 (zero rows → 403; single row → auto; multi + valid `x-tenant-id` → matched; multi + missing/wrong header → 400 with `available_tenant_ids` / 403), and wraps the rest of the request in `runWithTenantContext`. Dev-mode bypass gated on `NODE_ENV !== 'production' && BI_DEV_AUTH_BYPASS === '1'`; the composition root refuses to boot when both gates would be misconfigured (`NODE_ENV=production && BI_DEV_AUTH_BYPASS=1`). The plugin uses `fastify-plugin` so its hook applies to the parent encapsulation scope; public routes (`/health`) are siblings of that scope and never see the hook.
 - **`withTenantTx` helper:** implemented at `packages/db/src/with-tenant-tx.ts`. Reads the active TenantContext, opens a Drizzle transaction, sets BOTH `app.current_tenant_id` and `app.current_user_id` via `set_config(..., true)`, runs the callback. Exported from `@bi/db`.
@@ -526,14 +529,14 @@ Most business entities follow a shared shape. Treat these as the default; deviat
   - **No services or HTTP routes in 2.1.** Those land in 2.2 (`postTransaction`, `reverseTransaction`, lookup services) and 2.3 (HTTP read endpoints + seed). The 2.2 posting service implements ADR 0016's advisory-lock strategy for `transaction_number` assignment.
 
 **Decided but not yet implemented (ADRs 0017-0019, accepted 2026-12-04):**
-- Per-module migration journals, the module registry and the per-business-unit switch guard.
+- The module registry and the per-business-unit switch guard.
 - The `org` module (business units, presets, switches, staff).
 - Ledger posting and reversal services; tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
 - The `catalog`, `till` and `table-service` modules, including the fiscalization port and its simulator.
 - `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens.
 
 Implementation order, agreed 2026-12-04:
-1. Module foundation: extract `@bi/db` (done), per-module migrations, module registry and switch guard, `org`.
+1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry and switch guard, `org`.
 2. Ledger writes: posting and reversal, tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query.
 3. `apps/web` shell and login, with the owner's overview.
 4. `catalog` and `till` (quick sale).

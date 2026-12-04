@@ -17,7 +17,12 @@ export {
   getServiceModeDb,
   getUserModeDb,
 } from './client.js';
-export { type RunMigrationsOptions, runMigrations } from './migrate.js';
+export {
+  type ModuleMigrations,
+  type RunAllMigrationsOptions,
+  journalTableFor,
+  runAllMigrations,
+} from './migrate.js';
 export { tenants } from './tables/tenants.js';
 export { userTenantAccess } from './tables/user-tenant-access.js';
 export {
