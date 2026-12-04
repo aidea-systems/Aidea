@@ -22,6 +22,7 @@ import {
 } from '@bi/financial';
 import { z } from 'zod';
 import { type InvalidCursorError, decodeCursor } from '../cursors.js';
+import { isoDateString } from './iso-date.js';
 
 /**
  * Two-stage validation for the period endpoints. Zod validates surface
@@ -35,33 +36,14 @@ import { type InvalidCursorError, decodeCursor } from '../cursors.js';
  * convention (Zod's `.uuid()` is RFC-strict and rejects sentinel-shaped
  * UUIDs).
  *
- * Date fields on the wire are `YYYY-MM-DD` strings (no time component).
- * `parseIsoDateString` constructs a UTC-midnight `Date` so the value
- * round-trips cleanly through Drizzle's `date(..., { mode: 'date' })`
- * driver back to the same calendar date.
+ * Date fields on the wire are `YYYY-MM-DD` strings (no time component),
+ * parsed by `isoDateString` in `./iso-date.ts`.
  */
 
 // Derive Zod enums from the const arrays so adding a new value doesn't
 // silently leave the API behind.
 const periodKindEnum = z.enum(PERIOD_KINDS);
 const periodStatusEnum = z.enum(PERIOD_STATUSES);
-
-/**
- * `YYYY-MM-DD` calendar date on the wire. Parsed to a JS `Date` at UTC
- * midnight. Leap-day / month-length validation is enforced (Feb 30
- * fails) by re-formatting the constructed Date and comparing back.
- */
-const isoDateString = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/u, 'date must be YYYY-MM-DD')
-  .transform((s, ctx) => {
-    const d = new Date(`${s}T00:00:00.000Z`);
-    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) {
-      ctx.addIssue({ code: 'custom', message: `invalid calendar date: ${s}` });
-      return z.NEVER;
-    }
-    return d;
-  });
 
 /**
  * Multi-value `?status` query convention: comma-separated string lifted
