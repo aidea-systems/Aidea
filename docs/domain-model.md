@@ -35,6 +35,7 @@ The financial core contains the following entities:
 - **Account** - a bucket in the chart of accounts (e.g., "Cash", "Revenue from coffee sales")
 - **BankAccount** - an actual bank account where money sits
 - **CashRegister** - an actual till where physical cash sits
+- **TaxClass** - a named combination of tax rates that a price can be sold under
 - **Transaction** - an atomic, balanced posting to the ledger
 - **TransactionLeg** - one side of a transaction (a debit or credit to one account)
 - **Invoice** - a commercial document; generates transactions when posted
@@ -182,7 +183,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 **Purpose.** A physical till. For coffee shops, each shop typically has one or more cash registers where physical cash accumulates. Needed for reconciling daily cash takings against POS reports and for handling cash deposits to the bank.
 
-**Required by the till.** Every receipt issued by the `till` module names the cash register it was issued on; together with the business premises, that is the receipt's fiscal identity (ADR 0017). This section predates that decision and describes only the cash-holding side. The fiscal fields, the business-premises entity and tax classes are added to this document before they are implemented.
+**Required by the till.** Every receipt issued by the `till` module names the cash register it was issued on; together with the business premises, that is the receipt's fiscal identity (ADR 0017). This section predates that decision and describes only the cash-holding side. The fiscal fields and the business-premises entity are added to this document before they are implemented. Tax classes have their own section below.
 
 **Fields.**
 
@@ -198,6 +199,57 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 **Invariants.**
 
 - Same as BankAccount regarding currency and linked account.
+
+---
+
+## TaxClass
+
+**Purpose.** A named combination of the tax rates that can sit inside a selling price: "Drinks", "Food", "Not taxed". Whatever is sold through the till carries a tax class, and the class says how a price that includes tax is split into the net amount and the taxes (ADR 0020).
+
+**Why it is data.** VAT rates are set by law and change. Consumption tax is set by each town and applies only to drinks served in hospitality venues. A company's accountant knows which rates it charges; the code must not.
+
+**Why it lives in the financial core.** The split of a price decides what is posted to the ledger and what is reported to the tax authority. Operational modules refer to a tax class; they do not define rates of their own.
+
+**Fields.**
+
+- `id` - UUID. `TaxClassId` in `@bi/core`.
+- `tenant_id` - tenant scope.
+- `legal_entity_id` - the company whose rates these are. Set at creation and never changed.
+- `name` - display name, e.g. "Piće" or "Hrana". Stored trimmed, 1 to 120 characters.
+- `vat_rate_bp` - the VAT rate in basis points (2500 is 25%). 0 to 10000.
+- `consumption_tax_rate_bp` - the consumption tax rate in basis points (300 is 3%). 0 to 10000. 0 when the tax does not apply, which is the default.
+- `is_active`, `deactivated_at` - lifecycle per ADR 0009.
+- `metadata` - jsonb. Holds `lifecycle_history` (ADR 0013) and `rate_history`; otherwise free for callers.
+- `created_at`, `updated_at`.
+
+**Invariants.**
+
+- A tax class belongs to exactly one legal entity, in the same tenant.
+- `name` is unique within the legal entity, ignoring letter case, and counting deactivated classes. Two companies of one owner may each have a class called "Piće".
+- `name` has no leading or trailing whitespace. The database rejects one that does; callers trim.
+- Both rates are whole numbers of basis points between 0 and 10000.
+- A tax class is never deleted. It is deactivated, and can be reactivated.
+- A deactivated tax class cannot be edited. Reactivate it first.
+
+**One class is one combination of rates.** Consumption tax is part of the class, not a setting of a venue. A company with venues in two towns that charge different local rates has two classes for drinks, one per town.
+
+**Rates can be edited.** Changing a rate takes effect for everything calculated afterwards. It never changes a document that was already issued: whoever issues a document stores the rates and the amounts it used (ADR 0020). Each change of a rate is recorded in `metadata.rate_history` with the old and new values, who made it and when. Scheduling a change for a future date is not supported yet.
+
+**A rate of 0** means the tax is not charged. The difference between zero-rated, exempt and not subject to tax, which the fiscal message needs, is added with fiscalization.
+
+**How a price is split.** `splitTaxInclusive` in `@bi/core` takes a price that includes tax and the two rates. Each tax is its exact share of the price, rounded half away from zero; the net amount is what is left, so the parts always add up to the price. For a price of 10,00 at 25% VAT and 3% consumption tax: VAT 1,95, consumption tax 0,23, net 7,82. The rule and the reasons are in ADR 0020.
+
+**Operations.**
+
+- `createTaxClass` - requires an existing, active legal entity in the caller's tenant. An inactive or foreign legal entity is reported as not found.
+- `updateTaxClass` - changes `name`, either rate, and/or `metadata`. An empty change is a no-op that returns the current state.
+- `deactivateTaxClass`, `reactivateTaxClass` - idempotent, with an optional reason appended to `metadata.lifecycle_history`.
+
+**Deferred.**
+
+- Which ledger accounts receive the VAT and the consumption tax of a class. Decided with the till's posting rules.
+- What deactivating a class means for things that refer to it. Nothing refers to a tax class yet; the module that first does (the catalog) defines it.
+- A lookup interface in `@bi/financial-api` for other modules. Added with its first user.
 
 ---
 

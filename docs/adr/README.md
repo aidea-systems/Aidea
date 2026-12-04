@@ -44,3 +44,4 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0017 - Operational modules alongside connectors
 - 0018 - Capability modules, presets, and per-unit switches
 - 0019 - One web app for all module screens
+- 0020 - Tax rates in basis points, and how tax is taken out of a price

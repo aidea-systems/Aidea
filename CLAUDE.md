@@ -398,6 +398,7 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0017 | Operational modules alongside connectors (native and connected modes) |
 | 0018 | Capability modules, presets, and per-unit switches |
 | 0019 | One web app for all module screens |
+| 0020 | Tax rates in basis points; splitting a tax-inclusive price |
 
 ---
 
