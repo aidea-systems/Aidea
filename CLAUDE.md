@@ -533,16 +533,18 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 - The `org` module (business units, presets, switches, staff).
 - Ledger posting and reversal services; tax classes, business premises and cash registers in the financial core; VAT extraction from gross prices in `Money`.
 - The `catalog`, `till` and `table-service` modules, including the fiscalization port and its simulator.
-- `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens.
+- `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens. Being built by a colleague; see the note under the implementation order.
 
 Implementation order, agreed 2026-12-04:
 1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry and switch guard, `org`.
 2. Ledger writes: posting and reversal, tax classes, business premises, cash registers, gross-price VAT maths, the extra chart-of-accounts entries, a takings-per-business-unit query.
-3. `apps/web` shell and login, with the owner's overview.
-4. `catalog` and `till` (quick sale).
-5. `table-service`.
-6. Back office screens, including switching modules per business unit.
+3. The owner's overview: the API for takings per business unit and period.
+4. `catalog` and `till` (quick sale): the API.
+5. `table-service`: the API.
+6. Back office: the API for managing articles, staff and module switches per business unit.
 7. Demo environment and data.
+
+**Screens are being built by a colleague in parallel** (instruction of 2026-12-04). Work in this repository is the API and everything behind it. Build only the minimum UI needed to exercise an endpoint, do not design or polish screens, and expect to adapt to the colleague's frontend when it is handed over. ADR 0019 stands until that work shows otherwise.
 
 Invoice, Payment, connectors and multi-currency are parked until a customer needs them (ADR 0017).
 
