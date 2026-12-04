@@ -269,7 +269,7 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 **Cost of not fixing.** Until then, BankAccount opening balances exist as a column but aren't reflected in account balances. Reporting that aggregates over Account postings will under-count by the sum of opening balances.
 
-**Trigger.** 2.2 services session begins (Phase 2.1 ships the schema; the posting service that this depends on lands in 2.2).
+**Trigger.** The posting service exists as of 2026-12-04, so nothing blocks this any more. Pick it up when a report first needs bank balances from the ledger (bank accounts are not part of the first demo).
 
 ---
 
@@ -567,45 +567,51 @@ adapter.
 
 ---
 
-### Override-flag mechanism for posting into closed Periods
+### Override for posting into closed Periods
 
-**Why it's here.** Surfaced in Session 2.1. `docs/domain-model.md:470` and ADR 0015 both name a "special authorization" pathway that allows posting a Transaction whose `effective_date` falls in a closed (but not locked) Period. The mechanism is undefined: HTTP header, service argument, role check, approval workflow, or some combination. The 2.1 schema doesn't depend on the answer; the 2.2 `postTransaction` service does.
+**Why it's here.** Surfaced in Session 2.1, decided for now on 2026-12-04. `postTransaction` and `reverseTransaction` refuse any effective date inside a closed or locked Period (`PeriodNotOpen`). `docs/domain-model.md` and ADR 0015 describe a "special authorization" that would let a closed (not locked) Period accept a posting; that path does not exist.
 
-**What it'd take.** Decide the mechanism. Options:
-- **HTTP header (`X-Override-Period: <reason>`)** — operator-driven, stateless, easy to log. Requires the override to flow into the service layer as an explicit argument.
-- **Service argument (`postTransaction({..., overridePeriod: { reason: '...' }})`)** — explicit at every call site. Forces callers to think about it.
-- **Role-based gating** — only roles with a specific permission may use the override. Couples to the future role/authorization layer (currently backlogged).
-- **Approval workflow** — a separate "request override" entity that another user approves. Heavyweight; probably not needed at MVP scale.
+**What it'd take.** Decide the mechanism: an explicit service argument (`overridePeriod: { reason }`), a role check once roles are enforced, or both. Record each use in the Transaction's metadata (`{ reason, by, occurredAt, periodId }`). Locked Periods stay closed to everything.
 
-The audit trail belongs in `Transaction.metadata` regardless of mechanism (`override_history: [{ reason, by, occurredAt, period_id }]`). The decision lands in 2.2 alongside the posting service; this entry tracks the gap.
+**Cost of not fixing.** A correction to a closed month has to be dated in an open one, which is also what most accountants do. It becomes a real limit only when someone needs the entry to carry the old date.
 
-**Cost of not fixing.** Until the mechanism exists, posting into a closed Period is impossible. Real customers will hit this within months of going live (a January correction surfacing in March, after January closed). Bounded only because there are no real customers yet.
-
-**Trigger.** 2.2 services session, when the posting service must implement the gate.
+**Trigger.** First customer or accountant who needs an entry dated inside a closed Period.
 
 ---
 
 ### Outbox event emission for `financial.transaction.posted`
 
-**Why it's here.** Surfaced in Session 2.1. ADR 0007 specifies the outbox-backed event bus, but no outbox table exists yet and no events are emitted. `financial.transaction.posted` is the first event a Phase 2 service will need to emit (LOB modules subscribe for tag-based filtering of Transactions touching their domain).
+**Why it's here.** Surfaced in Session 2.1. ADR 0007 specifies the outbox-backed event bus, but no outbox table exists and no events are emitted. When the posting service was built (2026-12-04) the event was deliberately left out: nothing subscribes, and the owner's overview reads the ledger directly.
 
-**What it'd take.** Migration for `app.outbox_events` per ADR 0007 (event_id, event_name, payload jsonb, tenant_id, occurred_at, processed_at, etc.). Per-module subscriber registry. The `postTransaction` service writes the Transaction rows AND the outbox row in the same DB transaction (atomicity is the whole point of the outbox pattern). Background dispatcher polls or LISTEN/NOTIFY to deliver to subscribers.
+**What it'd take.** Migration for `app.outbox_events` per ADR 0007 (event_id, event_name, payload jsonb, tenant_id, occurred_at, processed_at, etc.). Per-module subscriber registry. `postTransaction` and `reverseTransaction` write the outbox row in the same DB transaction as the Transaction (atomicity is the whole point of the outbox pattern). Background dispatcher polls or uses LISTEN/NOTIFY to deliver to subscribers.
 
-**Cost of not fixing.** Until then, LOB modules can't react to financial postings. The coffee shop dashboard can't show "today's revenue" derived from the ledger; the construction module can't reconcile project costs against postings. Bounded while LOB modules are stubs; binds the moment any module needs ledger-driven reactivity.
+**Cost of not fixing.** Modules cannot react to postings; they can only read the ledger when asked. Fine while every consumer is a query.
 
-**Trigger.** 2.2 services session, alongside the posting service. The outbox table and emitter ship in the same change set as the first event-producing service.
+**Trigger.** First module that must react to a posting rather than read the ledger (a notification, a cache, a connector that pushes data out).
 
 ---
 
-### Reversal-of-reversal guard
+### ID parsers keep the letter case of a UUID
 
-**Why it's here.** Surfaced in Session 2.1. `Transaction.source_kind = 'reversal'` paired with `reverses_transaction_id` is the supported correction mechanism. There's no DB-level prohibition on reversing a reversal — the schema allows `reversal_of_reversal.reverses_transaction_id → original_reversal.id`. Conceptually, reversing a reversal is a re-instatement of the original posting, which makes the original's `reversed_by_transaction_id` stale (it now points to a Transaction that was itself reversed). The cleaner mental model is "if you reversed by mistake, post the original's content again as a new ad-hoc Transaction" — not "reverse the reversal."
+**Why it's here.** Noticed 2026-12-04 while building the posting service. `parse<Entity>Id` accepts an upper-case UUID and returns it unchanged, while Postgres always hands ids back in lower case. Services compare the two as strings (`account.legalEntityId !== input.legalEntityId`), so a client that sends an id in upper case can be told that a row "belongs to another legal entity" or was "not found" when it exists. This affects `createBankAccount`, `createAccount`, `postTransaction` and every other service that compares a caller's id with a stored one. Database lookups themselves are unaffected, because Postgres compares uuids, not text. The number lock in `insertTransactionWithLegs` already normalises through `::uuid::text` for this reason.
 
-**What it'd take.** Service-layer guard in 2.2's `reverseTransaction`: if `target.source_kind === 'reversal'`, refuse with a typed error like `CannotReverseAReversal`. Documented inline; not a new DB constraint (a CHECK can't enforce it without a self-join, and the guard is cheap at the application layer). Inline JSDoc on the service explains the reasoning.
+**What it'd take.** Lower-case the value in the shared UUID check in `@bi/core/values/uuid-id.ts` so every `parse<Entity>Id` returns the canonical form, and one test per parser. Check that nothing relies on the raw input being echoed back (the error keeps it).
 
-**Cost of not fixing.** Operator confusion if the path is open: a chain of reversals leaves `reversed_by_transaction_id` pointers incoherent. Bounded — the operational mistake is recoverable (post a fresh Transaction with the original's content) but messy.
+**Cost of not fixing.** A confusing 404 or 409 for a client that upper-cases ids. No wrong data: the refusal happens before anything is written.
 
-**Trigger.** 2.2 services session, when `reverseTransaction` lands.
+**Trigger.** First client that sends upper-case ids, or the next change to the id parsers.
+
+---
+
+### Source kind for postings made by operational modules
+
+**Why it's here.** Noticed 2026-12-04 while building the posting service. `transactions.source_kind` is a closed set built around Invoice and Payment. The kinds a caller can use today are `adjustment`, `opening_balance` and `system`; none of them says "a till receipt caused this", and `source_id` is not accepted because no reachable kind gives it a meaning.
+
+**What it'd take.** Decide the value(s) when the till is designed: one generic kind for every module (with the module named in `metadata`), or one kind per cause (`sale`, ...). Then a migration that recreates `transactions_source_kind_check`, the matching change to `SOURCE_KINDS`, and `sourceId` on `PostTransactionInput` in `@bi/financial-api` so a receipt can be found from its Transaction and back.
+
+**Cost of not fixing.** None until a module posts. The till cannot be finished without it.
+
+**Trigger.** The till slice (`catalog` and `till`), before its first posting.
 
 ---
 
@@ -658,6 +664,8 @@ The audit trail belongs in `Transaction.metadata` regardless of mechanism (`over
 ---
 
 ## Recently closed
+
+- `Reversal-of-reversal guard` — closed 2026-12-04. `reverseTransaction` refuses a Transaction whose `source_kind` is `reversal` (`CannotReverseAReversal`) and one that is already reversed (`TransactionAlreadyReversed`); the rule is written down in `docs/domain-model.md`, Transaction, *Reversal*.
 
 - `RLS policies raise instead of returning no rows on a reused connection` — found and closed 2026-12-04. Every policy now wraps the GUC in `nullif(..., '')` before the uuid cast (migration 0016 in `financial`, 0001 in `org`); see the 2026-12-04 section of ADR 0010. `apps/api/test/rls-policies.integration.test.ts` guards the form for every module.
 

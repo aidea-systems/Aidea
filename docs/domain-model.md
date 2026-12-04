@@ -231,11 +231,41 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 - Sum of debits equals sum of credits across the Transaction's legs (single currency in Phase 2). Enforced by a `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `transaction_legs` that fires at COMMIT.
 - A posted Transaction has at least two legs (transitive consequence of the balance invariant: a single positive leg can't sum to zero).
-- A posted Transaction cannot be edited; any update attempt must fail. The exception is `reversed_by_transaction_id`, which is mutated when a reversal is posted against the original.
-- A Transaction's `effective_date` must fall in an open Period for its LegalEntity (posting to closed periods requires special authorization).
+- A posted Transaction cannot be edited; any update attempt must fail. The exception is the pair `status` and `reversed_by_transaction_id`, which change once, when a reversal is posted against the original.
+- A Transaction's `effective_date` must not fall inside a closed or locked Period of its LegalEntity. A date that no Period covers is accepted. See *Posting* below and the Period section.
 - `reverses_transaction_id` and `reversed_by_transaction_id` are mutually exclusive - a Transaction is either an original or a reversal, never both. Enforced by `transactions_reversal_mutual_exclusion_check`.
 - `source_kind = 'reversal'` if and only if `reverses_transaction_id IS NOT NULL`. Enforced by `transactions_reversal_source_kind_consistency_check` (cross-field CHECK).
 - `transaction_number` is unique within `(legal_entity_id, year_of_effective_date)`. Backed by the index of the same name; advisory-lock strategy in ADR 0016.
+
+**Posting (`postTransaction`).** The only way a Transaction is written. It runs inside the caller's open tenant transaction and does not open its own, so a module can store its own record (a till receipt) and post it in one atomic step (ADR 0017). Other modules reach it through `LedgerPosting` in `@bi/financial-api`.
+
+The caller gives the legal entity, the effective date, a description, the source kind, optional metadata and the legs. Each leg carries its amount as `Money`; the Transaction's currency is the currency the legs share.
+
+Every rule is checked before anything is written. A refused posting therefore leaves no rows behind and does not disturb the caller's transaction:
+
+- The legal entity exists and is active.
+- There are at least two legs, every amount is positive, all legs are in one currency, and debits equal credits. The balance trigger stays as the database's own check of the last rule.
+- Every leg's Account exists in that legal entity, is active and postable, and, if the Account is pinned to a currency, that currency is the Transaction's.
+- A leg's Party or BankAccount, if given, exists in that legal entity. Neither has to be active: money still moves with a customer we no longer trade with.
+- The effective date does not fall inside a closed or locked Period.
+- The effective date is a calendar date (UTC midnight). Anything else is a programming error and throws, because a timestamp would silently land on the wrong business day.
+
+Then the number is assigned (ADR 0016) and the header and legs are inserted. Legs are numbered from 1 in the order given, and errors about a leg name that number.
+
+Because the number lock is held until the caller's transaction ends, a caller that does other work in the same transaction should post last.
+
+The source kinds a caller may use today are `adjustment`, `opening_balance` and `system`. `reversal` is set only by `reverseTransaction`. The kind an operational module uses for its own postings is added together with the first such module (the till). The remaining kinds wait for Invoice and Payment.
+
+**Reversal (`reverseTransaction`).** The only correction mechanism. It also runs inside the caller's transaction.
+
+- The reversal is a new Transaction with the original's legs, each with its direction flipped. Accounts, parties, bank accounts, amounts and tags are copied unchanged, so every total sliced by account or by tag nets to zero.
+- Its effective date is the original's, unless the caller gives another. The Period rule applies to that date: to reverse an entry whose Period has since been closed, give a date in an open one.
+- The original becomes `reversed` and points to the reversal; the reversal has `source_kind = 'reversal'` and points back.
+- A Transaction can be reversed once. A reversal cannot itself be reversed: reversing a reversal would leave the original pointing at a cancelled cancellation. To undo a reversal made by mistake, post the original's content again.
+- Accounts are not re-checked. A correction must stay possible after an Account has been deactivated.
+- An optional reason is stored in the reversal's `metadata.reversal_reason`.
+
+**Not done at posting yet.** No event is published (the outbox does not exist; see *Event contracts*), and tag keys are not checked against a registry.
 
 **Schema notes.**
 
@@ -276,7 +306,9 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `amount > 0` always.
 - `direction` is strictly `debit` or `credit`.
 - `line_number > 0` always.
-- `account_id` must reference an Account where `is_postable = true` and `is_active = true`.
+- `account_id` must reference an Account where `is_postable = true` and `is_active = true` at the time of posting. The legs of a reversal are exempt (see Transaction, *Reversal*).
+- If the Account is pinned to a currency, the leg is in that currency.
+- `cash_register_id` is not accepted by the posting service until the CashRegister entity exists.
 
 **Deferred (Phase 3).** Leg-level `currency`, `fx_rate`, and `amount_in_base_currency` columns reintroduced for multi-currency Transactions. The Transaction header carries the currency in Phase 2; Phase 3's reintroduction of leg-level currency is paired with FX rate ingestion, functional-currency declaration on LegalEntity, and revaluation workflows. See the Transaction section's Deferred subsection and `docs/backlog.md`.
 
@@ -481,7 +513,9 @@ Period uses a `status` enum rather than the `is_active` boolean from ADR 0009. T
 **Invariants.**
 
 - Periods do not overlap within the same `(legal_entity_id, period_kind)`. Different-kind periods overlap by design (a year contains its quarters and months).
-- A Transaction with `effective_date` in a closed period cannot be posted without an override flag.
+- A Transaction cannot be posted with an `effective_date` inside a closed or locked Period. Every Period covering the date counts (its month, quarter and year), not only the most specific one. There is no override for closed Periods yet; it is added when a customer needs to correct a closed month (see `docs/backlog.md`).
+- A Transaction whose `effective_date` no Period covers is accepted. Periods exist to stop changes to months that are finished; a sale must never be refused because nobody created next month's Period.
+- Posting holds a shared lock on the Periods covering its date until its transaction ends. Closing a Period therefore waits for postings in flight, and no posting can arrive in a Period after it has been closed.
 - Periods transition monotonically: open → closed → locked. Never backwards in Phase 1.
 - A Period cannot be closed while any contained finer-kind Period (months and quarters inside a year; months inside a quarter) is still `open`. Operators must close children explicitly before closing the parent. Closing the parent does NOT auto-close children.
 
@@ -579,6 +613,8 @@ The pattern for all of these:
 ## Event contracts
 
 The financial module emits events that other modules subscribe to. Each event carries IDs and tags; subscribers query back for detail. Events are stored in the outbox table for reliable delivery.
+
+**Status: none of these is emitted yet.** The outbox table does not exist, and `postTransaction` publishes nothing (decided 2026-12-04: nothing subscribes, and the owner's overview reads the ledger directly). The contracts below are the design for when the first subscriber appears.
 
 **Core events (v1).**
 
