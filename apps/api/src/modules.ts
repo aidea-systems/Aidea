@@ -1,6 +1,7 @@
 import { createModuleRegistry } from '@bi/core';
 import { type ModuleMigrations, orderModuleMigrations } from '@bi/db';
 import { financialMigrations, financialModule } from '@bi/financial';
+import { orgMigrations, orgModule } from '@bi/org';
 
 /**
  * The one place that lists every module in the system (ADR 0018).
@@ -11,9 +12,10 @@ import { financialMigrations, financialModule } from '@bi/financial';
  * throws at import time, so the process refuses to boot, if they are
  * missing, circular or otherwise inconsistent.
  */
-export const moduleRegistry = createModuleRegistry([financialModule]);
+export const moduleRegistry = createModuleRegistry([financialModule, orgModule]);
 
 /** Every module's migrations, in dependency order, for `pnpm db:migrate`. */
 export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigrations(moduleRegistry, [
   financialMigrations,
+  orgMigrations,
 ]);

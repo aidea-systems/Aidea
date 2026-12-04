@@ -10,6 +10,7 @@
     { "path": "../../packages/core" },
     { "path": "../../packages/db" },
     { "path": "../../packages/financial-api" },
-    { "path": "../../packages/financial" }
+    { "path": "../../packages/financial" },
+    { "path": "../../packages/org" }
   ]
 }

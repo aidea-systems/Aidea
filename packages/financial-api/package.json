@@ -18,7 +18,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@bi/core": "workspace:*"
+    "@bi/core": "workspace:*",
+    "@bi/db": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

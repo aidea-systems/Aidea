@@ -12,6 +12,7 @@
  */
 
 export { financialModule } from './module.js';
+export { legalEntityLookup } from './api/legal-entity-lookup.js';
 export { financialMigrations } from './infrastructure/db/module-migrations.js';
 export {
   legalEntities,
