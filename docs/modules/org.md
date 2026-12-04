@@ -11,7 +11,8 @@ The prose model for the `org` module. Code implements this document; when they d
 ## Entity overview
 
 - **BusinessUnit** - one operating unit of a legal entity. Implemented.
-- **Module switches and presets** - which capabilities are on for a business unit. Not implemented yet.
+- **Module switch** - whether a switchable module is on for a business unit. Implemented.
+- **Preset** - a named set of modules to switch on when a business unit is created. Implemented as a mechanism; the list is empty until switchable modules exist.
 - **Staff** - people who work at a business unit, with PINs. Not implemented yet.
 
 ---
@@ -47,7 +48,62 @@ The prose model for the `org` module. Code implements this document; when they d
 - `updateBusinessUnit` - changes `name` and/or `metadata`. An empty change is a no-op that returns the current state.
 - `deactivateBusinessUnit`, `reactivateBusinessUnit` - idempotent, with an optional reason appended to `metadata.lifecycle_history`.
 
-**Deferred.** Deactivating a unit does not yet affect anything else. Once switches and the till exist, a deactivated unit must stop accepting new activity; that rule is written when those slices are.
+**Deferred.** Deactivating a unit does not switch its modules off and does not block reads of its history. Once the till exists, a deactivated unit must stop accepting new activity; that rule belongs to each module's write operations and is written with them.
+
+---
+
+## Module switch
+
+**Purpose.** Records whether a switchable module (ADR 0018) is on for a business unit. This is what makes "the cafe has the till, the restaurant has the till and table service" a matter of data. Always-on modules (`financial`, `org`) are on for every unit and have no switch.
+
+**Fields** (`app.business_unit_modules`, one row per business unit and module once that module has ever been switched for the unit).
+
+- `id` - UUID. Internal; a switch is addressed by business unit and module key.
+- `tenant_id` - tenant scope.
+- `business_unit_id` - the business unit.
+- `module_key` - the module's key from the module registry, e.g. `till`. The database checks only its shape (lower-case kebab-case); which keys exist is decided by code, so the service checks the key against the registry.
+- `is_enabled` - whether the module is on. A missing row means off.
+- `metadata` - jsonb. Holds `switch_history`: one entry per change with `event` (`enable` or `disable`), `reason`, `by` (the acting user) and `occurredAt`.
+- `created_at`, `updated_at`.
+
+**Why no `is_active`.** `is_enabled` is this row's whole lifecycle. A second flag meaning "this switch row is retired" would have no business meaning. Like Period (ADR 0015), this is a deliberate carve-out from ADR 0009's column set; the no-delete rule itself still applies.
+
+**Invariants.**
+
+- At most one row per business unit and module.
+- A module can be switched on only if every switchable module it depends on is already on for that unit.
+- A module can be switched off only if no module that depends on it is on for that unit.
+- An always-on module cannot be switched, in either direction.
+- A module can be switched on only for an active business unit. Switching off is allowed for an inactive one.
+- Switch rows are never deleted. Switching off keeps the row and every other module's data.
+
+**Operations.**
+
+- `getModuleStates` - every registered module with whether it is on for the unit. Always-on modules are reported as on.
+- `enableModule`, `disableModule` - idempotent, with an optional reason. Repeating without a reason changes nothing; repeating with one records it. Both lock the business unit row first, so two changes to the same unit's switches cannot interleave and break the dependency rules.
+- `checkModuleAccess` - used by the API guard: the business unit must exist in the caller's tenant and the module must be on for it.
+
+**What switching off does.** The API guard refuses every route of that module for that unit, reads included, and the unit's module list tells clients not to show its screens. Nothing is deleted. It does not stop a module that is mid-operation; a module with in-flight state (an open shift, an open tab) must define what switching off means for it when it is built.
+
+---
+
+## Preset
+
+**Purpose.** A named starting set of modules for a type of business, so that creating "a restaurant" switches on what a restaurant needs in one step. A type of business is only ever a preset, never a module (ADR 0018).
+
+**Shape.** `key` (lower-case kebab-case, e.g. `cafe-bar`), `name` for display, and `modules`, the keys to switch on.
+
+**Where the list lives.** In the composition root (`apps/api/src/modules.ts`), next to the list of modules, and handed to `org` as a dependency. `org` must not name the modules a preset contains: `catalog` and `till` depend on `org`, not the other way round. `org` owns the type and the validation.
+
+**Invariants** (checked once at startup; a violation stops the process from booting).
+
+- Preset keys are unique and well-formed.
+- Every module in a preset is registered and switchable.
+- A preset contains every switchable module that its modules depend on, so applying it can never fail on a dependency.
+
+**Behaviour.** `createBusinessUnit` accepts an optional preset key and switches the preset's modules on in the same transaction that creates the unit. After that the preset plays no part: the unit's switches change independently, and the unit does not remember which preset it came from.
+
+**Current list.** Empty. No switchable module exists yet, so there is nothing a preset could contain. `cafe-bar` and `restaurant` are added together with `catalog` and `till`.
 
 ---
 
@@ -66,3 +122,11 @@ Routes live in `apps/api`, like every other module's.
 - `PATCH /v1/business-units/:id`
 - `POST /v1/business-units/:id/deactivate`
 - `POST /v1/business-units/:id/reactivate`
+- `GET /v1/business-units/:id/modules` - every module and whether it is on for the unit.
+- `POST /v1/business-units/:id/modules/:moduleKey/enable`
+- `POST /v1/business-units/:id/modules/:moduleKey/disable`
+- `GET /v1/presets`
+
+`POST /v1/business-units` accepts an optional `preset`.
+
+**The module guard.** Routes of a switchable module sit under `/v1/business-units/:unitId/<module>/...` and are registered with the guard for that module. Before the handler runs, the guard answers `404 business_unit_not_found` when the unit does not exist in the caller's tenant and `403 module_not_enabled` when the module is off for it; otherwise it attaches the business unit to the request. The check runs in its own short transaction ahead of the handler's, so a switch flipped in between is not seen until the next request.
