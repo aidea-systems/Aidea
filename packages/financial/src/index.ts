@@ -13,6 +13,7 @@
 
 export { financialModule } from './module.js';
 export { legalEntityLookup } from './api/legal-entity-lookup.js';
+export { ledgerPosting } from './api/ledger-posting.js';
 export { financialMigrations } from './infrastructure/db/module-migrations.js';
 export {
   legalEntities,
@@ -88,6 +89,7 @@ export {
   parseTransactionStatus,
   parseSourceKind,
   rowToTransaction,
+  formatTransactionNumber,
 } from './domain/transaction.js';
 export type { TransactionLeg } from './domain/transaction-leg.js';
 export { parseLegDirection, rowToTransactionLeg } from './domain/transaction-leg.js';
@@ -134,6 +136,7 @@ export {
   type UpdatableAccountRowFields,
   insertAccount,
   findAccountById,
+  findAccountsByIdsIncludingInactive,
   findAccountByCode,
   listAccounts,
   isAccountCodeUniqueViolation,
@@ -174,6 +177,7 @@ export {
   insertPeriod,
   findPeriodById,
   findGoverningPeriod,
+  lockPeriodsCoveringDate,
   findContainedFinerOpenPeriods,
   listPeriods,
   updatePeriodStatusToClosed,
@@ -298,6 +302,23 @@ export {
   type UpdatePeriodNotesError,
   updatePeriodNotes,
 } from './services/update-period-notes.js';
+
+// Ledger writes. These two take the caller's open TenantTx, not a
+// Database: see the JSDoc on postTransaction.
+export { type PostedTransaction, postTransaction } from './services/post-transaction.js';
+export { reverseTransaction } from './services/reverse-transaction.js';
+// Their input and error types are defined in @bi/financial-api, where
+// other modules read them. Re-exported for the composition root, which
+// imports this package and not the -api one.
+export type {
+  PeriodNotOpenError,
+  PostableSourceKind,
+  PostTransactionError,
+  PostTransactionInput,
+  PostTransactionLegInput,
+  ReverseTransactionError,
+  ReverseTransactionInput,
+} from '@bi/financial-api';
 
 export {
   type IngestManualSourceRecordInput,

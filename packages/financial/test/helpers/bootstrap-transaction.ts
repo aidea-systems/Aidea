@@ -8,11 +8,13 @@ import type { TenantTx } from '@bi/db';
 import { sql } from 'drizzle-orm';
 
 /**
- * Test-only convenience that inserts a balanced two-leg Transaction via
- * raw SQL. Used by repository read-side tests in 2.1 (no `postTransaction`
- * service exists yet — that lands in 2.2). The balance trigger fires at
- * COMMIT and validates the legs sum balances; this helper inserts both
- * legs inside the active transaction so the commit succeeds.
+ * Test-only convenience that inserts a Transaction and its legs via raw
+ * SQL, bypassing `postTransaction`. Used by the repository read-side and
+ * schema tests, which need rows the service would refuse or would
+ * number itself (a chosen transaction number, a pre-set status, legs
+ * that do not balance). Tests of posting behaviour call the service.
+ * The balance trigger fires at COMMIT; this helper inserts every leg
+ * inside the active transaction so a balanced set commits.
  *
  * Returns the inserted Transaction's id.
  */

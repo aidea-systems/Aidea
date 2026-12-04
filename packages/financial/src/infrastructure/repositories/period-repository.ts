@@ -64,10 +64,11 @@ export async function findPeriodById(tx: TenantTx, id: PeriodId): Promise<Period
  * month simultaneously; the month is the canonical answer because it's
  * the tightest container.
  *
- * "Any status" — caller inspects `.status`. Transaction posting will use
- * this to find the period it would post into and decide whether the
- * status permits the posting (open: yes; closed: requires authorization;
- * locked: never).
+ * "Any status" — caller inspects `.status`.
+ *
+ * Posting does NOT use this. Its rule looks at every Period covering
+ * the date, not only the most specific one, and it needs them locked;
+ * see `lockPeriodsCoveringDate` and `checkPostingPeriod`.
  *
  * Specificity-aware ORDER BY uses an inline CASE so the database does
  * the ranking; no application-side sorting needed.
@@ -97,6 +98,43 @@ export async function findGoverningPeriod(
     .limit(1);
   const row = rows[0];
   return row ? rowToPeriod(row) : null;
+}
+
+/**
+ * Every Period (any status) of the legal entity that contains `date`,
+ * most specific first, each locked `FOR SHARE` until the surrounding
+ * transaction ends.
+ *
+ * Used by posting. The shared lock is what makes "nothing is posted
+ * into a closed Period" hold under concurrency: closing or locking a
+ * Period updates its row and so waits for every posting in flight, and
+ * a posting that arrives while a close is committing waits and then
+ * reads the new status. Postings do not block each other on it.
+ */
+export async function lockPeriodsCoveringDate(
+  tx: TenantTx,
+  legalEntityId: LegalEntityId,
+  date: Date,
+): Promise<readonly Period[]> {
+  const rows = await tx
+    .select()
+    .from(periods)
+    .where(
+      and(
+        eq(periods.legalEntityId, legalEntityId),
+        lte(periods.startDate, date),
+        gte(periods.endDate, date),
+      ),
+    )
+    .orderBy(
+      sql`case ${periods.periodKind}
+        when 'month' then 0
+        when 'quarter' then 1
+        when 'year' then 2
+      end`,
+    )
+    .for('share');
+  return rows.map(rowToPeriod);
 }
 
 /**

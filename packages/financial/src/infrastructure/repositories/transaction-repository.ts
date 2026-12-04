@@ -1,9 +1,16 @@
-import type { LegalEntityId, TransactionId } from '@bi/core';
+import type {
+  AccountId,
+  BankAccountId,
+  Currency,
+  LegalEntityId,
+  PartyId,
+  TransactionId,
+} from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import { type SQL, and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { type TransactionLeg, rowToTransactionLeg } from '../../domain/transaction-leg.js';
 import { type Transaction, rowToTransaction } from '../../domain/transaction.js';
-import { transactionLegs } from '../db/tables/transaction-legs.js';
+import { type LegDirection, transactionLegs } from '../db/tables/transaction-legs.js';
 import {
   type SourceKind,
   type TransactionStatus,
@@ -56,6 +63,171 @@ export type TransactionPage = {
   transactions: readonly Transaction[];
   nextCursor: TransactionCursor | null;
 };
+
+/**
+ * One leg as the repository writes it. `lineNumber` is not here: legs
+ * are numbered from 1 in array order by `insertTransactionWithLegs`.
+ *
+ * `cashRegisterId` exists so a reversal can copy it from the original.
+ * The posting service does not accept it from callers until the
+ * CashRegister entity exists.
+ */
+export type TransactionLegInsertData = {
+  accountId: AccountId;
+  direction: LegDirection;
+  amount: bigint;
+  partyId: PartyId | null;
+  bankAccountId: BankAccountId | null;
+  cashRegisterId: string | null;
+  tags: Record<string, unknown>;
+  description: string | null;
+};
+
+/**
+ * A Transaction as the repository writes it. The number, `posted_at`,
+ * `status` and the generated year are not here: the number is assigned
+ * inside `insertTransactionWithLegs`, the rest by the database.
+ */
+export type TransactionInsertData = {
+  tenantId: string;
+  legalEntityId: LegalEntityId;
+  effectiveDate: Date;
+  currency: Currency;
+  description: string | null;
+  sourceKind: SourceKind;
+  reversesTransactionId: TransactionId | null;
+  metadata: Record<string, unknown>;
+  createdBy: string;
+  legs: readonly TransactionLegInsertData[];
+};
+
+/**
+ * Assign the next `transaction_number` for `(legalEntityId, year)` per
+ * ADR 0016: take the advisory transaction lock for that pair, then read
+ * the highest number used so far.
+ *
+ * The lock is released when the surrounding transaction ends, so two
+ * posters for the same legal entity and year run one after the other
+ * and the second one sees the first one's row. The two statements must
+ * stay separate: under READ COMMITTED each statement takes a fresh
+ * snapshot, and the `max()` has to be taken after the wait.
+ *
+ * The id is cast through `uuid` before hashing so that the key does not
+ * depend on how the caller spelled it (letter case).
+ */
+async function allocateTransactionNumber(
+  tx: TenantTx,
+  legalEntityId: LegalEntityId,
+  year: number,
+): Promise<number> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${legalEntityId}::uuid::text || ':' || ${String(year)}::text, 0))`,
+  );
+  const rows = await tx
+    .select({ highest: sql<number | null>`max(${transactions.transactionNumber})` })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.legalEntityId, legalEntityId),
+        eq(transactions.yearOfEffectiveDate, year),
+      ),
+    );
+  return (rows[0]?.highest ?? 0) + 1;
+}
+
+/**
+ * Write a Transaction and its legs: assign the number, insert the
+ * header, insert the legs numbered from 1 in the order given.
+ *
+ * Mechanical. Every rule (balance, accounts, periods) is the calling
+ * service's job, and `postTransaction` / `reverseTransaction` are the
+ * only callers. The database still holds the backstops: the balance
+ * trigger at COMMIT, the composite foreign keys, the unique number.
+ *
+ * `effectiveDate` must be a calendar date at UTC midnight (the services
+ * assert it); the year is taken from it in UTC, matching the generated
+ * column `year_of_effective_date` (ADR 0016).
+ */
+export async function insertTransactionWithLegs(
+  tx: TenantTx,
+  data: TransactionInsertData,
+): Promise<{ transaction: Transaction; legs: readonly TransactionLeg[] }> {
+  const year = data.effectiveDate.getUTCFullYear();
+  const transactionNumber = await allocateTransactionNumber(tx, data.legalEntityId, year);
+
+  const insertedHeaders = await tx
+    .insert(transactions)
+    .values({
+      tenantId: data.tenantId,
+      legalEntityId: data.legalEntityId,
+      transactionNumber,
+      effectiveDate: data.effectiveDate,
+      currency: data.currency,
+      description: data.description,
+      sourceKind: data.sourceKind,
+      reversesTransactionId: data.reversesTransactionId,
+      metadata: data.metadata,
+      createdBy: data.createdBy,
+    })
+    .returning();
+  const header = insertedHeaders[0];
+  if (!header) {
+    throw new Error('insertTransactionWithLegs: header insert returned no row');
+  }
+
+  const insertedLegs = await tx
+    .insert(transactionLegs)
+    .values(
+      data.legs.map((leg, index) => ({
+        tenantId: data.tenantId,
+        legalEntityId: data.legalEntityId,
+        transactionId: header.id,
+        lineNumber: index + 1,
+        accountId: leg.accountId,
+        direction: leg.direction,
+        amount: leg.amount,
+        partyId: leg.partyId,
+        bankAccountId: leg.bankAccountId,
+        cashRegisterId: leg.cashRegisterId,
+        tags: leg.tags,
+        description: leg.description,
+      })),
+    )
+    .returning();
+
+  const legs = insertedLegs.map(rowToTransactionLeg).sort((a, b) => a.lineNumber - b.lineNumber);
+  return { transaction: rowToTransaction(header), legs };
+}
+
+/**
+ * Fetch a Transaction and lock its row until the surrounding
+ * transaction ends (`FOR UPDATE`). Used by `reverseTransaction`, so
+ * that two reversals of the same Transaction cannot both find it
+ * unreversed.
+ */
+export async function lockTransactionById(
+  tx: TenantTx,
+  id: TransactionId,
+): Promise<Transaction | null> {
+  const rows = await tx.select().from(transactions).where(eq(transactions.id, id)).for('update');
+  const row = rows[0];
+  return row ? rowToTransaction(row) : null;
+}
+
+/**
+ * Mark a Transaction as reversed by `reversedById`. The one sanctioned
+ * change to a posted Transaction (see docs/domain-model.md).
+ */
+export async function markTransactionReversed(
+  tx: TenantTx,
+  id: TransactionId,
+  reversedById: TransactionId,
+): Promise<void> {
+  await tx
+    .update(transactions)
+    .set({ status: 'reversed', reversedByTransactionId: reversedById, updatedAt: sql`now()` })
+    .where(eq(transactions.id, id));
+}
 
 /**
  * Fetch a Transaction by primary key under the active tenant context.

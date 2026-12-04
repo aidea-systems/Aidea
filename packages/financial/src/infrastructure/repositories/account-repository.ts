@@ -6,7 +6,7 @@ import {
   unsafeLegalEntityId,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { type SQL, and, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import { type SQL, and, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 import { type Account, parseAccountType, parseNormalBalance } from '../../domain/account.js';
 import { parseCurrencyFromDb } from '../../domain/currency.js';
 import { type AccountType, type NormalBalance, accounts } from '../db/tables/accounts.js';
@@ -178,6 +178,24 @@ export async function findAccountById(tx: TenantTx, id: AccountId): Promise<Acco
   const rows = await tx.select().from(accounts).where(eq(accounts.id, id)).limit(1);
   const row = rows[0];
   return row ? rowToAccount(row) : null;
+}
+
+/**
+ * The Accounts with these ids that are visible to the tenant, active or
+ * not, in no particular order. Ids that match nothing are simply absent
+ * from the result. Used by posting to check all of a Transaction's
+ * accounts in one query.
+ */
+export async function findAccountsByIdsIncludingInactive(
+  tx: TenantTx,
+  ids: readonly AccountId[],
+): Promise<readonly Account[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .select()
+    .from(accounts)
+    .where(inArray(accounts.id, [...ids]));
+  return rows.map(rowToAccount);
 }
 
 /**

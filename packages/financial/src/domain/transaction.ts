@@ -47,9 +47,9 @@ export type { SourceKind, TransactionStatus };
  * `reversesTransactionId` and `reversedByTransactionId` are
  * mutually-exclusive nullable self-references; the cross-field CHECK
  * `transactions_reversal_source_kind_consistency_check` ties
- * `reversesTransactionId` to `sourceKind = 'reversal'` (iff). The
- * domain-level reversal-of-reversal guard is a service-layer rule
- * (see backlog).
+ * `reversesTransactionId` to `sourceKind = 'reversal'` (iff). That a
+ * reversal cannot itself be reversed is a service-layer rule, enforced
+ * by `reverseTransaction`.
  *
  * `createdBy` accepts `SYSTEM_ACTOR_ID` for system-originated postings
  * (opening-balance imports, future scheduled jobs). Mirrors the Period
@@ -101,6 +101,41 @@ export function parseSourceKind(raw: unknown): SourceKind {
     );
   }
   return raw as SourceKind;
+}
+
+/**
+ * The human-readable identifier of a Transaction: the year of its
+ * effective date and its number within that year, e.g. `2026-000042`.
+ * Six digits, zero-padded; a longer number is printed in full.
+ */
+export function formatTransactionNumber(year: number, transactionNumber: number): string {
+  return `${year}-${String(transactionNumber).padStart(6, '0')}`;
+}
+
+/**
+ * Guard for the calendar-date convention: an effective date is a `Date`
+ * at UTC midnight. Throws otherwise.
+ *
+ * A timestamp here is a programming error, not a user error, and a
+ * dangerous one: the database keeps only the date part in UTC, so a
+ * sale rung up at 00:30 in Zagreb and passed as "now" would be booked
+ * on the previous day without any failure. Callers decide the business
+ * day and build the date from it.
+ */
+export function assertCalendarDate(date: Date, context: string): void {
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`${context}: effective date is not a valid date`);
+  }
+  if (
+    date.getUTCHours() !== 0 ||
+    date.getUTCMinutes() !== 0 ||
+    date.getUTCSeconds() !== 0 ||
+    date.getUTCMilliseconds() !== 0
+  ) {
+    throw new Error(
+      `${context}: effective date must be a calendar date at UTC midnight, got ${date.toISOString()}`,
+    );
+  }
 }
 
 /**
