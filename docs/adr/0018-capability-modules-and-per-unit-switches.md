@@ -18,7 +18,7 @@ Two things in the current code block a second module from existing at all:
 
 1. **A module is a capability**, named for what a business unit can do: `catalog`, `till`, `table-service`. It is two packages, `packages/<key>` (`@bi/<key>`) and `packages/<key>-api` (`@bi/<key>-api`), like `financial` and `financial-api`. ADR 0001's boundary rules apply unchanged.
 2. **Modules are always-on or switchable.** `financial` and `org` are always on. Every operational capability is switchable.
-3. **Each module exports a `ModuleDefinition`**: its key, whether it is always on, the module keys it depends on, how to register its routes, and where its migrations are. The composition root in `apps/api` registers every module and refuses to boot when a dependency is missing or circular.
+3. **Each module exports a `ModuleDefinition`**: its key, whether it is always on, and the module keys it depends on. A module that owns tables also exports its migrations (folder and journal table). The composition root in `apps/api` registers every module and refuses to boot when a dependency is missing or circular. See the clarification at the end about routes.
 
 ### Business units, switches and presets
 
@@ -67,3 +67,9 @@ Two things in the current code block a second module from existing at all:
 **Forward-looking:**
 - Implementation order: extract `@bi/db`, add per-module migrations, add the registry and guard, then build `org`. `CLAUDE.md` "Current state" tracks how far that has got.
 - Licensing and billing per module are not designed. The switch table is where they would attach.
+
+## Clarification on routes (added 2026-12-04)
+
+As first written, item 3 said a module's definition also says how to register its routes. That is not how it is built. HTTP routes stay in `apps/api`, grouped per module, where every module's routes already live and share the validation, pagination and serialization helpers. Moving HTTP code into each module would first require extracting those helpers into a shared package, which nothing needs yet.
+
+So `ModuleDefinition` (in `@bi/core`) carries identity only: key, always-on flag and dependencies. Migrations are a separate export per module. The composition root pairs a module's key with its routes, and that is where the switch guard from item 7 will be applied. Revisit if `apps/api` grows unwieldy.
