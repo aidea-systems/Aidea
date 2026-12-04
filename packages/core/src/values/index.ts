@@ -17,6 +17,12 @@ export {
 } from './money.js';
 export type { CurrencyMismatchError, Money } from './money.js';
 
+export { BASIS_POINTS_MAX, parseBasisPoints } from './basis-points.js';
+export type { BasisPoints, InvalidBasisPointsError } from './basis-points.js';
+
+export { splitTaxInclusive } from './included-tax.js';
+export type { InclusiveTaxRates, TaxBreakdown } from './included-tax.js';
+
 export { parseOib } from './oib.js';
 export type { Oib, OibError } from './oib.js';
 
@@ -52,5 +58,8 @@ export type { TransactionLegId } from './transaction-leg-id.js';
 
 export { parseBusinessUnitId, unsafeBusinessUnitId } from './business-unit-id.js';
 export type { BusinessUnitId } from './business-unit-id.js';
+
+export { parseTaxClassId, unsafeTaxClassId } from './tax-class-id.js';
+export type { TaxClassId } from './tax-class-id.js';
 
 export type { InvalidIdError } from './uuid-id.js';
