@@ -9,8 +9,6 @@
   "references": [
     { "path": "../../packages/core" },
     { "path": "../../packages/financial-api" },
-    { "path": "../../packages/financial" },
-    { "path": "../../packages/module-coffee-shop" },
-    { "path": "../../packages/module-construction" }
+    { "path": "../../packages/financial" }
   ]
 }

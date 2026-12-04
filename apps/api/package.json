@@ -14,8 +14,6 @@
   "dependencies": {
     "@bi/core": "workspace:*",
     "@bi/financial": "workspace:*",
-    "@bi/module-coffee-shop": "workspace:*",
-    "@bi/module-construction": "workspace:*",
     "@fastify/cors": "^10.0.0",
     "@supabase/supabase-js": "^2.45.0",
     "drizzle-orm": "^0.36.0",

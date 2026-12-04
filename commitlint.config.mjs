@@ -7,8 +7,7 @@ export default {
       [
         'core',
         'financial',
-        'coffee-shop',
-        'construction',
+        'financial-api',
         'inventory',
         'api',
         'docs',

@@ -356,9 +356,9 @@ Conventional Commits with module scope:
 - `fix(core): handle money serialization for zero values`
 - `docs(financial): update posting rules in domain-model.md`
 - `chore(infra): bump supabase CLI to 1.227.0`
-- `refactor(coffee-shop): extract shift state machine`
+- `refactor(api): extract lifecycle endpoint helper`
 
-**Allowed scopes:** `core`, `financial`, `financial-api`, `coffee-shop`, `construction`, `inventory`, `api`, `docs`, `infra`, `deps`, `release`.
+**Allowed scopes:** `core`, `financial`, `financial-api`, `inventory`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
 
 **Allowed types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `style`, `revert`.
 

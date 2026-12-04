@@ -38,12 +38,6 @@ importers:
       '@bi/financial':
         specifier: workspace:*
         version: link:../../packages/financial
-      '@bi/module-coffee-shop':
-        specifier: workspace:*
-        version: link:../../packages/module-coffee-shop
-      '@bi/module-construction':
-        specifier: workspace:*
-        version: link:../../packages/module-construction
       '@fastify/cors':
         specifier: ^10.0.0
         version: 10.1.0
@@ -136,44 +130,6 @@ importers:
       '@bi/core':
         specifier: workspace:*
         version: link:../core
-    devDependencies:
-      '@types/node':
-        specifier: ^22.0.0
-        version: 22.19.17
-      typescript:
-        specifier: ^5.7.0
-        version: 5.9.3
-      vitest:
-        specifier: ^2.1.0
-        version: 2.1.9(@types/node@22.19.17)
-
-  packages/module-coffee-shop:
-    dependencies:
-      '@bi/core':
-        specifier: workspace:*
-        version: link:../core
-      '@bi/financial-api':
-        specifier: workspace:*
-        version: link:../financial-api
-    devDependencies:
-      '@types/node':
-        specifier: ^22.0.0
-        version: 22.19.17
-      typescript:
-        specifier: ^5.7.0
-        version: 5.9.3
-      vitest:
-        specifier: ^2.1.0
-        version: 2.1.9(@types/node@22.19.17)
-
-  packages/module-construction:
-    dependencies:
-      '@bi/core':
-        specifier: workspace:*
-        version: link:../core
-      '@bi/financial-api':
-        specifier: workspace:*
-        version: link:../financial-api
     devDependencies:
       '@types/node':
         specifier: ^22.0.0

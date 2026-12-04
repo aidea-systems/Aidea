@@ -68,8 +68,7 @@ This repo uses a **fixed allow-list**. You must pick one of these values - anyth
 |---|---|
 | `core` | Shared kernel - domain primitives, cross-cutting utilities |
 | `financial` | The financial module (ledger, posting, accounting) |
-| `coffee-shop` | The coffee-shop line-of-business module |
-| `construction` | The construction line-of-business module |
+| `financial-api` | The financial module's public interface package |
 | `inventory` | The inventory module |
 | `api` | The Fastify API app (`apps/api`) |
 | `docs` | Documentation, ADRs, READMEs |
@@ -77,7 +76,7 @@ This repo uses a **fixed allow-list**. You must pick one of these values - anyth
 | `deps` | Dependency bumps and lockfile changes |
 | `release` | Release commits, version tags, changelogs |
 
-If you think a new scope is warranted, open a PR adding it to `commitlint.config.js` first - don't reach for a scope that doesn't fit.
+A new module's scope is added here and to `commitlint.config.mjs` in the commit that creates its package. For anything else, propose the scope first - don't reach for a scope that doesn't fit.
 
 ### `subject` - the summary
 

@@ -127,8 +127,7 @@ pnpm db:seed
 - `packages/core` - shared primitives (Money, Result, tenant context, event bus, Supabase client).
 - `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.
 - `packages/financial-api` - public interface of the financial module (types only).
-- `packages/module-coffee-shop` - coffee shop LOB module.
-- `packages/module-construction` - construction LOB module.
+- Operational modules (`catalog`, `till`, `table-service`, ...) and the web app are decided but not built yet. See `docs/adr/0017`-`0019`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
 
