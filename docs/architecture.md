@@ -13,7 +13,7 @@ A business joins the platform in one of two modes (ADR 0017):
 
 Both modes end in the same ledger, and the ledger is what the owner's overview reads. Native modules are built first; a connector is built when a customer needs one.
 
-**Status, December 2026.** The financial core's reference data and ledger schema exist. Operational modules, the per-unit switches, the web app and connectors are decided (ADRs 0017-0019) but not built. `CLAUDE.md` "Current state" is the detailed list.
+**Status, December 2026.** The financial core can post and reverse, and holds tax classes, business premises and cash registers. Business units with per-unit switches and the overview endpoint exist. The operational modules (catalog, till, table service), the web app and connectors are decided (ADRs 0017-0019) but not built. `CLAUDE.md` "Current state" is the detailed list.
 
 ## Three layers
 
@@ -37,6 +37,16 @@ Three patterns, each with a dedicated mechanism:
 - **Events** (async, broadcast): domain events emitted by a module when something meaningful happens (`financial.transaction.posted`, etc.). Delivered via an outbox-backed event bus (ADR 0007, not built yet). Any module can subscribe; the publisher doesn't know who listens.
 
 Modules call each other only through `*-api` packages, never write each other's tables, and may hold foreign keys only toward modules they declare as dependencies (ADR 0018).
+
+## The owner's overview
+
+The overview is the point of the product: every business an owner runs, side by side. It is one endpoint, `GET /v1/overview`, and it belongs to no module. The API app asks `org` for the tenant's business units and the financial core for revenue and expenses grouped by the tag `org.unit_id` (see `domain-model.md`, "Revenue and expenses by tag"), and joins the two.
+
+- Every active business unit appears, with zeros if nothing was posted. A deactivated one appears only if it has figures in the range.
+- Ledger entries that name no business unit, or name one that does not belong to the entry's legal entity, are reported per legal entity as unassigned. The lines of a legal entity therefore always add up to its total.
+- Figures are revenue and expenses without tax, per currency, per day or month. What was sold and at what time of day is not in the ledger; those views come from the selling module.
+
+Because it reads only the ledger, anything that posts appears in it: a till today, a connector or another module later, with no change to the overview.
 
 ## The deployment shape
 

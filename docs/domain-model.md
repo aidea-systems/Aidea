@@ -704,6 +704,34 @@ Tags are the mechanism that lets other modules slice the ledger without the fina
 
 ---
 
+## Revenue and expenses by tag
+
+The first summary read from the ledger, and what the owner's overview is built on.
+
+**What it answers.** For a date range: how much revenue and how much expense, per value of one tag key, per day or per month. Asked with the key `org.unit_id` it is "how is each business unit doing". The financial core does not know what the tag means; it groups by whatever key the caller names.
+
+**Definitions.**
+
+- **Revenue** is credits minus debits on legs whose Account has `account_type = 'revenue'`.
+- **Expenses** is debits minus credits on legs whose Account has `account_type = 'expense'`.
+- A leg belongs to the period that contains its Transaction's `effective_date`. Both ends of the range are inclusive.
+- Legs on asset, liability and equity accounts are not counted. This is what keeps tax out: the VAT and consumption tax inside a sale are posted to liability accounts, so revenue is the amount without tax, provided the sale was posted that way.
+- A reversal counts like any other Transaction, on its own effective date. A sale and its reversal on the same day net to zero; a reversal dated in a later month lowers that month.
+- Amounts are never added across currencies. Every row is for one currency.
+- Either figure can be negative (a month with more reversals than sales).
+
+**Grouping.**
+
+- By legal entity, always. One Transaction belongs to one legal entity.
+- By the value of the tag key on the leg. Legs without the key form their own group, reported with no value. Nothing is dropped, so the groups of a legal entity always add up to the legal entity's total.
+- By period: `day` (the effective date) or `month` (the first day of the effective date's month). With `month`, the first and last period of a range that starts or ends mid-month are partial.
+
+**What it is not.** It is not gross takings (what guests paid, tax included), and it knows nothing about what was sold or at what time of day. Those come from the selling module's own records. It is not a statutory profit and loss either: this is a management ledger.
+
+**Operation.** `summarizeRevenueAndExpenses`, a read on the caller's tenant transaction. It is not behind `@bi/financial-api`: its only caller is the overview endpoint in the composition root. An interface is added when a module needs it.
+
+---
+
 ## Identifiers and validation
 
 A handful of identifier types appear repeatedly across entities. They have specific validation rules and are represented as branded types in `@bi/core`. Always parse at the boundary; never accept raw strings downstream where a branded type exists.
