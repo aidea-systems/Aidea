@@ -86,4 +86,7 @@ export type { ArticleGroupId } from './article-group-id.js';
 export { parseArticleId, unsafeArticleId } from './article-id.js';
 export type { ArticleId } from './article-id.js';
 
+export { parseStaffMemberId, unsafeStaffMemberId } from './staff-member-id.js';
+export type { StaffMemberId } from './staff-member-id.js';
+
 export type { InvalidIdError } from './uuid-id.js';
