@@ -67,6 +67,8 @@ export type Ledger = {
   rollup: AccountId;
   /** Asset, postable, pinned to USD. */
   usdCash: AccountId;
+  /** Expense, postable, any currency. */
+  expense: AccountId;
 };
 
 export async function setupLedger(
@@ -82,7 +84,7 @@ export async function setupLedger(
 
     const account = async (
       code: string,
-      accountType: 'asset' | 'liability' | 'revenue',
+      accountType: 'asset' | 'liability' | 'revenue' | 'expense',
       extra: { isPostable?: boolean; currency?: 'USD' } = {},
     ): Promise<AccountId> => {
       const r = await createAccount(userDb, {
@@ -104,6 +106,7 @@ export async function setupLedger(
       vat: await account('2400', 'liability'),
       rollup: await account('1', 'asset', { isPostable: false }),
       usdCash: await account('1001', 'asset', { currency: 'USD' }),
+      expense: await account('4000', 'expense'),
     };
   });
 }

@@ -271,6 +271,14 @@ export {
   listCashRegisters,
 } from './infrastructure/repositories/cash-register-repository.js';
 
+export {
+  LEDGER_SUMMARY_GRANULARITIES,
+  type LedgerSummaryGranularity,
+  type RevenueAndExpensesQuery,
+  type RevenueAndExpensesRow,
+  summarizeRevenueAndExpenses,
+} from './infrastructure/repositories/ledger-summary-repository.js';
+
 // Services.
 export {
   type CreateLegalEntityInput,
