@@ -80,4 +80,10 @@ export type { BusinessPremisesId } from './business-premises-id.js';
 export { parseCashRegisterId, unsafeCashRegisterId } from './cash-register-id.js';
 export type { CashRegisterId } from './cash-register-id.js';
 
+export { parseArticleGroupId, unsafeArticleGroupId } from './article-group-id.js';
+export type { ArticleGroupId } from './article-group-id.js';
+
+export { parseArticleId, unsafeArticleId } from './article-id.js';
+export type { ArticleId } from './article-id.js';
+
 export type { InvalidIdError } from './uuid-id.js';
