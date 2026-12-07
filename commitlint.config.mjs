@@ -12,6 +12,7 @@ export default {
         'inventory',
         'org',
         'org-api',
+        'catalog',
         'api',
         'docs',
         'infra',

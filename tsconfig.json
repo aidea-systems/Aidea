@@ -20,6 +20,9 @@
       "path": "./packages/org"
     },
     {
+      "path": "./packages/catalog"
+    },
+    {
       "path": "./apps/api"
     }
   ]

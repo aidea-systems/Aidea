@@ -73,6 +73,7 @@ This repo uses a **fixed allow-list**. You must pick one of these values - anyth
 | `inventory` | The inventory module |
 | `org` | The org module (`packages/org`): business units, module switches, later staff |
 | `org-api` | The org module's public interface package |
+| `catalog` | The catalog module (`packages/catalog`): article groups and articles |
 | `api` | The Fastify API app (`apps/api`) |
 | `docs` | Documentation, ADRs, READMEs |
 | `infra` | Workspace config, Docker, Supabase config, environment setup |
