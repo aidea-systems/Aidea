@@ -12,7 +12,7 @@ The prose model for the `org` module. Code implements this document; when they d
 
 - **BusinessUnit** - one operating unit of a legal entity. Implemented.
 - **Module switch** - whether a switchable module is on for a business unit. Implemented.
-- **Preset** - a named set of modules to switch on when a business unit is created. Implemented as a mechanism; the list is empty until switchable modules exist.
+- **Preset** - one per industry: the modules switched on when a business unit of that industry is created. Implemented.
 - **StaffMember** - a person who works at one or more business units and identifies themselves with a PIN. Implemented.
 
 ---
@@ -199,9 +199,18 @@ Routes live in `apps/api`, like every other module's.
 - `POST /v1/business-units/:id/modules/:moduleKey/disable`
 - `GET /v1/presets`
 
-`POST /v1/business-units` requires `industry` and accepts `parentUnitId`, `city`, `address` and `businessDayStartHour`. It no longer takes a `preset`: the industry decides it.
+`POST /v1/business-units` requires `industry` and accepts `parentUnitId`, `city`, `address` and `businessDayStartHour`. It no longer takes a `preset`: the industry decides it. A parent that is missing or in another tenant answers `404 parent_unit_not_found`; one that exists but cannot take the outlet (inactive, in another legal entity, itself an outlet) answers `409`.
 
-- `GET /v1/organization` - the whole organization in one answer, for the frontend's context switcher and its Administration screen: the group (the tenant), the companies (legal entities) and every business unit, each outlet directly after the unit it is inside. This route belongs to no module: it reads the tenant's name, the legal entities from `financial` and the business units from `org`, which only the composition root may do.
+`PATCH /v1/business-units/:id` accepts `name`, `industry`, `city`, `address`, `businessDayStartHour` and `metadata`; `city` and `address` take `null` to clear them. `legalEntityId` and `parentUnitId` are refused.
+
+Name, city and address are trimmed at this boundary. A city or address that is empty after trimming is refused, not stored as empty.
+
+- `GET /v1/organization` - the whole organization in one answer, for the frontend's context switcher and its Administration screen. This route belongs to no module: it reads the tenant's name, the legal entities from `financial` and the business units from `org`, which only the composition root may do. It takes no parameters and is not paged. The answer has three parts:
+  - `group` - the tenant, `{ id, name }`. The top of the tree.
+  - `legalEntities` - the companies, sorted by name: `id`, `name`, `oib`, `isActive`.
+  - `businessUnits` - in tree order: legal entity by legal entity, each top-level unit by name, and directly after it its outlets by name. Each has `id`, `legalEntityId`, `parentUnitId`, `name`, `industry`, `city`, `address`, `businessDayStartHour`, `isActive`.
+
+  Everything active is listed. Something inactive is listed only where a listed node refers to it: a closed unit that still has an open outlet, a legal entity that still has a listed unit. So every `legalEntityId` and `parentUnitId` in the answer names a node that is also in it. Deactivated units are otherwise found with `GET /v1/business-units?includeInactive=true`.
 
 Staff:
 

@@ -603,6 +603,30 @@ adapter.
 
 ---
 
+### Time zone, closing hour and trading hours of a business unit
+
+**Why it's here.** Surfaced on 2026-12-07 with the organization fields (org migration 0004). A business unit stores only the hour its business day starts, "in the venue's local time", and nothing says which time zone that is. The frontend's organization screen also shows the hour the business day ends, trading hours and departments; none of those is stored, so the screen cannot show them from real data yet.
+
+**What it'd take.** A `time_zone` column on `app.business_units` (IANA name, validated against a list), and a function that turns a moment into a business date for a unit, with tests around midnight, the start hour and both daylight-saving changes. Closing hour and trading hours are plain columns once it is decided whether they are one pair or one per weekday. Departments belong with staff, not with the unit.
+
+**Cost of not fixing.** None until something stamps a sale or a shift with a business date. From then on a wrong or missing time zone puts late-night sales on the wrong day in every report.
+
+**Trigger.** The till's first-sale slice, where "which day does this sale belong to" is answered; or moving the Administration organization screen into `apps/web`, whichever comes first.
+
+---
+
+### Deactivating a business unit leaves its outlets open
+
+**Why it's here.** Surfaced on 2026-12-07. `deactivateBusinessUnit` does not cascade, like every other deactivation in the codebase, so a hotel can be closed while its restaurant stays open. `GET /v1/organization` then still lists the closed hotel, because an open outlet is inside it.
+
+**What it'd take.** A decision: refuse to deactivate a unit that has active outlets, cascade, or leave it. Then a rule in the service and a test.
+
+**Cost of not fixing.** A closed parent stays visible in the organization tree until its outlets are closed too. Nothing is wrong in the data.
+
+**Trigger.** The first time an owner closes a unit that has outlets and asks why it is still shown, or the Administration screen gaining a "close venue" action.
+
+---
+
 ### Multi-currency support (Phase 3)
 
 **Why it's here.** Surfaced in Session 1.5 alongside the Transaction/TransactionLeg domain-model.md update. Phase 2's Transaction will carry currency on the header (single-currency-per-Transaction); the TransactionLeg `currency`, `fx_rate`, and `amount_in_base_currency` columns are removed from the domain prose and deferred to Phase 3. Real Croatian businesses do have multi-currency transactions (EUR invoices from EU suppliers, HRK cash register, etc.), so this isn't a permanent gap.

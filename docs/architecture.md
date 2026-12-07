@@ -43,6 +43,7 @@ Modules call each other only through `*-api` packages, never write each other's 
 The overview is the point of the product: every business an owner runs, side by side. It is one endpoint, `GET /v1/overview`, and it belongs to no module. The API app asks `org` for the tenant's business units and the financial core for revenue and expenses grouped by the tag `org.unit_id` (see `domain-model.md`, "Revenue and expenses by tag"), and joins the two.
 
 - Every active business unit appears, with zeros if nothing was posted. A deactivated one appears only if it has figures in the range.
+- An outlet (a hotel's restaurant or bar) is a line of its own and names the unit it is inside. Its figures are not added to that unit's line; a reader that wants "the hotel with everything in it" adds them up.
 - Ledger entries that name no business unit, or name one that does not belong to the entry's legal entity, are reported per legal entity as unassigned. The lines of a legal entity therefore always add up to its total.
 - Figures are revenue and expenses without tax, per currency, per day or month. What was sold and at what time of day is not in the ledger; those views come from the selling module.
 
@@ -58,7 +59,7 @@ Customers get logical isolation via Postgres Row-Level Security (RLS). Every ten
 
 - **Tenant** - a customer account. One Supabase auth domain, one set of LegalEntities, one isolated slice of data.
 - **LegalEntity** - a legal company within a tenant. A tenant may have many (e.g., the cafe company and the construction company as two separate legal entities).
-- **Business unit** - one operating unit of a legal entity that the owner wants to see as a line in the overview: a cafe, a restaurant, a night club. Modules are switched on and off per business unit.
+- **Business unit** - one operating unit of a legal entity that the owner wants to see as a line in the overview: a cafe, a restaurant, a night club. Modules are switched on and off per business unit. Each has an industry, which decides the screens the frontend opens for it, and may be an outlet inside another unit of the same legal entity. `GET /v1/organization` returns tenant, legal entities and business units as one tree (see `docs/modules/org.md`).
 - **User** - an authenticated individual. May have access to one or more tenants with specific roles per tenant.
 
 Tenant context is propagated via AsyncLocalStorage at the TypeScript level and via `set_config('app.current_tenant_id', ...)` at the Postgres session level. Both cooperate: middleware sets both at the start of each request.
