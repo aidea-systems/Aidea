@@ -314,8 +314,8 @@ Always, in order:
 - Don't suggest Prisma, TypeORM, or other ORMs. We use Drizzle.
 - Don't suggest Express, Koa, NestJS. We use Fastify.
 - Don't suggest Jest. We use Vitest.
-- Don't suggest another frontend framework or a second web app. One React + Vite app holds every module's screens. See ADR 0019.
-- Don't create a module for a type of business ("cafe", "hospitality", "night club"). Modules are capabilities; a type of business is a preset. See ADR 0018.
+- Don't suggest another frontend framework. The screens are a React + Vite app that arrives in `apps/web` piece by piece from a separate repository; the till is one separate tablet app. No other web apps. See ADRs 0019 and 0021.
+- Don't create a module for a type of business ("cafe", "hospitality", "night club"). Modules are capabilities; a type of business is the `industry` field on a business unit plus a preset. See ADR 0018 and its amendment.
 
 ### Coding
 
@@ -401,6 +401,7 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0018 | Capability modules, presets, and per-unit switches |
 | 0019 | One web app for all module screens |
 | 0020 | Tax rates in basis points; splitting a tax-inclusive price |
+| 0021 | The frontend arrives piece by piece; the till is its own app |
 
 ---
 
@@ -584,21 +585,25 @@ Most business entities follow a shared shape. Treat these as the default; deviat
 - **First cross-module interface:** `LegalEntityLookup` / `LegalEntitySummary` in `@bi/financial-api`, implemented by `legalEntityLookup` in `@bi/financial/api/`. `@bi/financial-api` now depends on `@bi/db` for the `TenantTx` type.
 - **`LifecycleHistoryEntry` and `buildMetadataWithLifecycleEntry`** moved from `@bi/financial` to `@bi/core/utils` on 2026-12-04, because `org` is the first user outside the financial module. `@bi/financial` no longer exports them.
 
-**Decided but not yet implemented (ADRs 0017-0019, accepted 2026-12-04):**
-- The `cafe-bar` and `restaurant` presets exist with `catalog` only; `till` and `table-service` are added to them when built.
-- The `till` and `table-service` modules, including the fiscalization port and its simulator.
-- `apps/web` (React + Vite) with the owner's overview, till, table service and back office screens. Being built by a colleague; see the note under the implementation order.
+**The frontend and the plan from here (ADR 0021, agreed 2026-12-07).**
 
-Implementation order, agreed 2026-12-04:
-1. Module foundation: extract `@bi/db` (done), per-module migrations (done), module registry (done), `org` business units (done), switches, presets and the switch guard (done). Staff moved to step 4.
-2. Ledger writes: posting and reversal (done), tax classes and the tax-inclusive price split (done), business premises and cash registers (done), the revenue-and-expenses summary (done). Staff and PINs (from step 1) and the extra chart-of-accounts entries were moved to step 4, where their requirements come from.
-3. The owner's overview: the API for revenue and expenses per business unit and period (done).
-4. `catalog` (done), staff and PINs in `org` (done), then `till` (quick sale): the API, including how a sale proves who rang it up, the chart-of-accounts entries a receipt posts to, the source kind for module postings, and receipt numbering.
-5. `table-service`: the API.
-6. Back office: the API for managing articles, staff and module switches per business unit.
-7. Demo environment and data.
+The screens exist. A colleague built them in a separate repository, `aidea-systems/AIDEA-HoReCa`: a management platform with a group view, four applications chosen by a venue's industry (hotel, cafe, restaurant, nightclub), twelve shared areas and administration, all on sample data generated in the browser. Read `docs/adr/0021-frontend-arrives-piece-by-piece.md` before touching anything related to it. In short:
 
-**Screens are being built by a colleague in parallel** (instruction of 2026-12-04). Work in this repository is the API and everything behind it. Build only the minimum UI needed to exercise an endpoint, do not design or polish screens, and expect to adapt to the colleague's frontend when it is handed over. ADR 0019 stands until that work shows otherwise.
+- **Its screens are used as built.** The backend is shaped to fit them. Change a screen only when the user asks.
+- **It moves into `apps/web` piece by piece.** A piece (screens plus the data functions behind them, in its `src/data/repositories`) moves when its backend exists here, and is then changed only here. Do not bulk-import it, restructure it or wire the original to this backend.
+- **The original repository is kept as it is**, as the complete sample demo. `apps/web` shows only what is connected; nothing in it runs on sample data.
+- **The till is a separate small tablet app**, not part of `apps/web`. The frontend forbids order entry inside it and shows a till's sales as imported figures.
+- **The interface is in English.**
+- No meeting is arranged until the till and the hotel booking system are connected. There is no date.
+
+Order of work:
+1. **Connect what already has a backend here, part by part.** The organization as the frontend sees it (outlets, industry, address, business day): backend done 2026-12-07, see the `org` entry above. Next: move the shell, the design system and sign-in into `apps/web` and show the real organization and module switches. Then whatever else already has a counterpart (menu from the catalog, the group view from the overview, employees from staff).
+2. **The till.** The first-sale slice proposed on 2026-12-07 was never approved; its six decisions are still open (how a sale proves who rang it up, receipt numbering, tax per receipt, ledger accounts per venue, simulated fiscalization, which day a sale belongs to; the last is now answered by the business day). Then the tablet app, then the cafe screens on real sales, then tables and shifts.
+3. **The hotel booking system**, then the hotel screens. Roles (receptionist, housekeeper) arrive here. Guest registration with eVisitor and the tourist tax are simulated, like fiscalization.
+4. **The group view on real figures**, a walkthrough, then the meeting.
+5. The remaining areas one at a time, each built here and followed by its screens.
+
+Not built yet: `apps/web`, the till module and its app, table service, the hotel booking system, the fiscalization port and its simulator, server-side permissions, connectors.
 
 Invoice, Payment, connectors and multi-currency are parked until a customer needs them (ADR 0017).
 

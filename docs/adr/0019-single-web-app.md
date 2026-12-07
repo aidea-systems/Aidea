@@ -1,6 +1,6 @@
 # ADR 0019: One web app for all module screens
 
-**Status:** Accepted
+**Status:** Accepted, amended by ADR 0021 (2026-12-07): the frontend arrives piece by piece from a separate repository, the till is its own tablet app, and the interface language is English.
 **Date:** 2026-12-04
 
 ## Context

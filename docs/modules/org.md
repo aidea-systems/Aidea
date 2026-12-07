@@ -29,6 +29,10 @@ The prose model for the `org` module. Code implements this document; when they d
 - `tenant_id` - tenant scope. Standard for tenant-scoped tables.
 - `legal_entity_id` - the legal entity this unit belongs to. Set at creation and never changed.
 - `name` - display name, e.g. "Caffe bar Centar". Stored trimmed, 1 to 120 characters.
+- `industry` - what kind of business the unit is: `hotel`, `cafe`, `restaurant` or `nightclub`. It decides which screens the frontend opens and which preset applies at creation (ADR 0018, amendment of 2026-12-07). It is data, not a module.
+- `parent_unit_id` - nullable. Set for an **outlet**: a business unit inside another one, such as a hotel's restaurant or bar. Set at creation and never changed.
+- `city`, `address` - nullable. Where the venue is, as free text; the address is the street and number. Stored trimmed.
+- `business_day_start_hour` - the hour, 0 to 23, at which the unit's business day starts, in the venue's local time. 0 by default. A night club's is 18: a sale at 02:00 belongs to the night that began the evening before.
 - `is_active`, `deactivated_at` - lifecycle per ADR 0009.
 - `metadata` - jsonb. Holds `lifecycle_history` per ADR 0013; otherwise free for callers.
 - `created_at`, `updated_at`.
@@ -41,14 +45,22 @@ The prose model for the `org` module. Code implements this document; when they d
 - `name` has no leading or trailing whitespace. The database rejects one that does; callers trim.
 - A business unit is never deleted. It is deactivated, and can be reactivated.
 - A deactivated business unit cannot be edited. Reactivate it first.
+- Every business unit has an industry from the fixed list.
+- An outlet belongs to the same legal entity as the unit it is inside. The database enforces this with a composite foreign key.
+- Outlets are one level deep: the parent of an outlet is never itself an outlet. A hotel's restaurant run by a different company, or a bar inside that restaurant, is entered as a business unit of its own.
+- `parent_unit_id` is immutable, which is what keeps the one-level rule true without further checks: a unit created without a parent can never gain one, so it can always be a parent.
+
+**An outlet is a full business unit.** It has its own industry, its own module switches, its own staff and its own figures. Being an outlet says only where it appears: under its parent in the organization tree. Whether its figures are also counted in its parent's totals is the reader's decision, not stored here.
+
+**The business day.** Hospitality does not end at midnight. Each unit says at which hour its day starts, and whatever turns a moment into a date for that unit (a sale, a shift) uses it. The time zone a unit's local time is in is added with the first module that needs to do that conversion.
 
 **Operations.**
 
-- `createBusinessUnit` - requires an existing, active legal entity in the caller's tenant. An inactive or foreign legal entity is reported as not found, so the response does not reveal that it exists.
-- `updateBusinessUnit` - changes `name` and/or `metadata`. An empty change is a no-op that returns the current state.
+- `createBusinessUnit` - requires an existing, active legal entity in the caller's tenant, and an industry. An inactive or foreign legal entity is reported as not found, so the response does not reveal that it exists. If a parent is named, it must be an active business unit of the same legal entity that is not itself an outlet. The modules of the industry's preset are switched on in the same transaction.
+- `updateBusinessUnit` - changes `name`, `industry`, `city`, `address`, `business_day_start_hour` and/or `metadata`. An empty change is a no-op that returns the current state. Changing the industry changes which screens open; it does not touch the unit's module switches.
 - `deactivateBusinessUnit`, `reactivateBusinessUnit` - idempotent, with an optional reason appended to `metadata.lifecycle_history`.
 
-**Deferred.** Deactivating a unit does not switch its modules off and does not block reads of its history. Once the till exists, a deactivated unit must stop accepting new activity; that rule belongs to each module's write operations and is written with them.
+**Deferred.** Deactivating a unit does not deactivate its outlets, does not switch its modules off and does not block reads of its history. Once the till exists, a deactivated unit must stop accepting new activity; that rule belongs to each module's write operations and is written with them.
 
 ---
 
@@ -89,21 +101,21 @@ The prose model for the `org` module. Code implements this document; when they d
 
 ## Preset
 
-**Purpose.** A named starting set of modules for a type of business, so that creating "a restaurant" switches on what a restaurant needs in one step. A type of business is only ever a preset, never a module (ADR 0018).
+**Purpose.** The starting set of modules for an industry, so that creating a restaurant switches on what a restaurant needs in one step. A type of business is never a module (ADR 0018); it is the `industry` field on the business unit plus this list.
 
-**Shape.** `key` (lower-case kebab-case, e.g. `cafe-bar`), `name` for display, and `modules`, the keys to switch on.
+**Shape.** `key` (one of the industries), `name` for display, and `modules`, the keys to switch on.
 
-**Where the list lives.** In the composition root (`apps/api/src/modules.ts`), next to the list of modules, and handed to `org` as a dependency. `org` must not name the modules a preset contains: `catalog` and `till` depend on `org`, not the other way round. `org` owns the type and the validation.
+**Where the list lives.** In the composition root (`apps/api/src/modules.ts`), next to the list of modules, and handed to `org` as a dependency. `org` must not name the modules a preset contains: `catalog` and `till` depend on `org`, not the other way round. `org` owns the type, the list of industries and the validation.
 
 **Invariants** (checked once at startup; a violation stops the process from booting).
 
-- Preset keys are unique and well-formed.
+- There is exactly one preset per industry, and no preset for anything else.
 - Every module in a preset is registered and switchable.
 - A preset contains every switchable module that its modules depend on, so applying it can never fail on a dependency.
 
-**Behaviour.** `createBusinessUnit` accepts an optional preset key and switches the preset's modules on in the same transaction that creates the unit. After that the preset plays no part: the unit's switches change independently, and the unit does not remember which preset it came from.
+**Behaviour.** `createBusinessUnit` switches on the modules of the preset of the unit's industry, in the same transaction that creates the unit. There is no separate choice of preset. After that the preset plays no part: the unit's switches change independently.
 
-**Current list.** `cafe-bar` and `restaurant`, each containing `catalog`, the only switchable module so far. Both grow as `till` and `table-service` are built; a unit created from a preset before then does not gain the new modules by itself, they are switched on for it.
+**Current list.** `cafe`, `restaurant` and `nightclub` each contain `catalog`, the only switchable module so far; `hotel` is empty. All grow as modules are built. A unit created before a module was added to its preset does not gain it by itself; it is switched on for that unit.
 
 ---
 
@@ -187,7 +199,9 @@ Routes live in `apps/api`, like every other module's.
 - `POST /v1/business-units/:id/modules/:moduleKey/disable`
 - `GET /v1/presets`
 
-`POST /v1/business-units` accepts an optional `preset`.
+`POST /v1/business-units` requires `industry` and accepts `parentUnitId`, `city`, `address` and `businessDayStartHour`. It no longer takes a `preset`: the industry decides it.
+
+- `GET /v1/organization` - the whole organization in one answer, for the frontend's context switcher and its Administration screen: the group (the tenant), the companies (legal entities) and every business unit, each outlet directly after the unit it is inside. This route belongs to no module: it reads the tenant's name, the legal entities from `financial` and the business units from `org`, which only the composition root may do.
 
 Staff:
 

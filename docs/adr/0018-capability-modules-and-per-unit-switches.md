@@ -73,3 +73,16 @@ Two things in the current code block a second module from existing at all:
 As first written, item 3 said a module's definition also says how to register its routes. That is not how it is built. HTTP routes stay in `apps/api`, grouped per module, where every module's routes already live and share the validation, pagination and serialization helpers. Moving HTTP code into each module would first require extracting those helpers into a shared package, which nothing needs yet.
 
 So `ModuleDefinition` (in `@bi/core`) carries identity only: key, always-on flag and dependencies. Migrations are a separate export per module. The composition root pairs a module's key with its routes, and that is where the switch guard from item 7 will be applied. Revisit if `apps/api` grows unwieldy.
+
+## Amendment: a business unit has an industry (added 2026-12-07)
+
+The frontend that arrived on 2026-12-07 (ADR 0021) opens a different set of screens for a hotel, a cafe, a restaurant and a night club. It has to be told which one a business unit is, so the business unit now records it.
+
+This does not bring back a module per type of business. The rule above stands: modules are capabilities, and a type of business is data.
+
+- **`industry` is a field on the business unit**, one of `hotel`, `cafe`, `restaurant`, `nightclub`. It says which screens the frontend opens and which preset applies. No module, table or route is named after an industry.
+- **There is exactly one preset per industry**, with the industry as its key. Creating a business unit switches on its industry's preset; there is no separate choice of preset. The check that runs at startup now also refuses to boot when an industry has no preset.
+- **The business unit remembers its industry.** As first written, a unit did not remember which preset it came from. It still does not depend on the preset afterwards: its switches change independently, and changing a unit's industry later changes which screens open, not which modules are on.
+- **Adding an industry** means a new value in the list, a migration for the database check, a preset, and a set of screens in the frontend.
+
+A business unit can also be an **outlet** of another business unit (a hotel's restaurant or bar): it has a parent, of the same legal entity, one level deep. An outlet is a full business unit in every other respect, with its own industry, switches and figures.
