@@ -627,6 +627,66 @@ adapter.
 
 ---
 
+### Web app: an account in more than one organization cannot choose
+
+**Why it's here.** Surfaced on 2026-12-07 with the first piece of `apps/web`. The API answers `400 tenant_required` with the list of tenants when a user has access to several and sends no `x-tenant-id`. The web app sends no such header and has no screen to choose with, so such a user sees "This account belongs to more than one organization" and can only sign out.
+
+**What it'd take.** A place to choose (the original frontend has none, so it is a new screen and needs the user's say), remembering the choice per browser, and the header on every request in `src/data/api/http.ts`.
+
+**Cost of not fixing.** None while every account belongs to one tenant, which is every account today.
+
+**Trigger.** The first person who needs access to two tenants, for example an accountant serving two owners.
+
+---
+
+### Web app: closed companies and venues look open
+
+**Why it's here.** Surfaced on 2026-12-07. `GET /v1/organization` can list an inactive unit (while an open outlet is inside it) or an inactive legal entity, and marks them with `isActive`. The screens' view shapes have no such flag, so the web app shows them like any other.
+
+**What it'd take.** An optional flag on the node and unit views, and a "Closed" chip in the context switcher and on Administration > Organization. A change to screens, so it needs the user's say.
+
+**Cost of not fixing.** A closed hotel with an open restaurant looks open in the tree. Nothing can be done to it from the web app either way.
+
+**Trigger.** With the entry "Deactivating a business unit leaves its outlets open", or the first time a venue is closed in a demo.
+
+---
+
+### Web app: API answer types are written by hand
+
+**Why it's here.** Surfaced on 2026-12-07 (ADR 0021, "Settled with the first piece"). `apps/web/src/data/api/types.ts` repeats the shape of each answer the app reads. Nothing checks it against the route that produces the answer.
+
+**What it'd take.** Either the API's serializers and the web app sharing types through a small package, or response schemas on the routes with types generated from them. The web app compiles with a different TypeScript version, which the choice has to survive.
+
+**Cost of not fixing.** A route can change its answer and the web app finds out at run time. With three endpoints read, that is easy to keep in one's head.
+
+**Trigger.** The first bug of that kind, or about ten endpoints read by the web app.
+
+---
+
+### Web app: no test opens it in a browser
+
+**Why it's here.** Surfaced on 2026-12-07. The original frontend has Playwright tests; they depend on its sample data and did not move. The first piece was checked in a headless browser by hand (sign-in, organization, a module switch, sign-out), and CI runs only its unit tests, typecheck, lint and build.
+
+**What it'd take.** Playwright in `apps/web`, a CI job that starts Supabase, the API and the built app, seeds an account, and runs the sign-in flow and one screen per piece.
+
+**Cost of not fixing.** A change that breaks sign-in or routing in the browser passes CI.
+
+**Trigger.** The second piece that moves, or anyone other than the author changing `apps/web`.
+
+---
+
+### Web app: decisions to make before it is hosted
+
+**Why it's here.** Surfaced on 2026-12-07. Hosting is undecided (ADR 0021). Until it is, three things are in their development form: the sign-in session is kept in the browser's local storage (the Supabase client's default), the page is served without a content security policy, and `/v1` reaches the API through the dev server's proxy.
+
+**What it'd take.** Choosing where the app is served from; then one origin for page and API or CORS rules on the API, security headers, and a decision on whether local storage is acceptable for the session or a server-side session is wanted.
+
+**Cost of not fixing.** None in development. It must not go to a public address as it is.
+
+**Trigger.** Choosing hosting, or the first address someone outside can open.
+
+---
+
 ### Multi-currency support (Phase 3)
 
 **Why it's here.** Surfaced in Session 1.5 alongside the Transaction/TransactionLeg domain-model.md update. Phase 2's Transaction will carry currency on the header (single-currency-per-Transaction); the TransactionLeg `currency`, `fx_rate`, and `amount_in_base_currency` columns are removed from the domain prose and deferred to Phase 3. Real Croatian businesses do have multi-currency transactions (EUR invoices from EU suppliers, HRK cash register, etc.), so this isn't a permanent gap.

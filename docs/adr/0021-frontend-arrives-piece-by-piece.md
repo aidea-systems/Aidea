@@ -39,9 +39,22 @@ Almost none of what it shows has a backend yet. Of its 150 data functions, this 
 
 ## What this does not decide
 
-- Tooling inside `apps/web` (package manager lockfile, linter, TypeScript version), how its design system is shared with the till app, and how API response shapes are kept in step between the two sides. These are settled in the proposal for the first piece that moves.
+- Tooling inside `apps/web` (package manager lockfile, linter, TypeScript version), how its design system is shared with the till app, and how API response shapes are kept in step between the two sides. These are settled in the proposal for the first piece that moves. (Tooling and API shapes were; see "Settled with the first piece" below.)
 - Hosting of either app.
 - How permissions are enforced on the server. The frontend simulates "a role at a place" in the browser; a real version arrives with the first area where different people must see different things.
+
+## Settled with the first piece (added 2026-12-07)
+
+The first piece moved on 2026-12-07: sign-in, the shell, and Administration > Organization and > Modules, taken from the original at commit `a878006`. It settled what the section above left open.
+
+- **Tooling.** `apps/web` is a package of this workspace (`@bi/web`), installed by pnpm with the one lockfile. Inside its folder it keeps the tools the screens were built with: TypeScript 7, Vitest 5, oxlint and the original's formatting. Biome skips the folder. The reason is the rule in point 2: a file can only "move unchanged" if nothing here reformats it or compiles it differently. The price is two toolchains in one repository; the root `lint`, `typecheck`, `test` and `build` run both. Of the roughly 150 files in the first piece, 113 are identical to the original; `apps/web/README.md` lists the rest and why each differs.
+- **"Only what is connected", in code.** One file, `src/core/connected`, lists the screens that have arrived. The access rules refuse everything else, so a screen that is not there is in no menu and behind no address, whatever a role would allow. A repository function exists only when its backend does.
+- **Sign-in.** Email and password against Supabase Auth, with the public key only; the API verifies the token as before. The original's list of demo personas did not move. Until the server has roles, every signed-in user is treated as the Owner at the group; this is the one place where the browser assumes more than the server has checked, and it is harmless only because the server does not distinguish users of a tenant yet either.
+- **Modules.** The screens name modules by what a person opens ("menu", "inventory"); the backend switches capabilities ("catalog"). A small table maps one to the other. A screen module without a line in it has no switch on the server and is shown as planned.
+- **API shapes.** The answers the app reads are typed by hand in `src/data/api/types.ts`, from the routes in `apps/api`. No shared package and no generation yet; the backlog says when to revisit.
+- **Development.** The dev server passes `/v1` on to the API, so the browser sees one origin and the API has no CORS rules.
+
+Still open: hosting of either app, and how the design system is shared with the till app.
 
 ## Alternatives considered
 

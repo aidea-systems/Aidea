@@ -43,7 +43,14 @@ pnpm db:migrate
 # 8. Seed development data
 pnpm db:seed
 
-# 9. Start the API
+# 9. For the web app: its two public settings, then venues and an account
+#    to sign in with. Set BI_DEV_USER_EMAIL and BI_DEV_USER_PASSWORD in .env
+#    first. See apps/web/README.md.
+cp apps/web/.env.example apps/web/.env.local   # fill in the anon key
+set -a; source .env; set +a
+pnpm db:seed:organization
+
+# 10. Start the API (:3000) and the web app (:5173)
 pnpm dev
 ```
 
@@ -113,7 +120,7 @@ Supabase Studio (DB browser) runs on http://localhost:54323.
 
 ```bash
 pnpm supabase:start   # if not already running
-pnpm dev              # start the API with hot reload
+pnpm dev              # start the API (:3000) and the web app (:5173) with hot reload
 ```
 
 To reset the local database (drops everything, re-runs migrations and seeds):
@@ -127,6 +134,7 @@ pnpm db:seed
 ## Repository structure
 
 - `apps/api` - the deployable API process (Fastify).
+- `apps/web` - the web app (React and Vite). Its screens arrive piece by piece from a separate repository; it keeps its own TypeScript, test and lint tools. See `apps/web/README.md` and `docs/adr/0021`.
 - `packages/core` - shared primitives (Money, Result, tenant context, event bus, Supabase client).
 - `packages/db` - shared database code: connection factories, tenant-scoped transactions, migration runner.
 - `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.
@@ -134,7 +142,7 @@ pnpm db:seed
 - `packages/org` - org module: business units (venues) under a legal entity, and the per-unit module switches. See `docs/modules/org.md`.
 - `packages/org-api` - the org module's public interface for other modules.
 - `packages/catalog` - catalog module: what a business unit sells and at what price. Switchable per business unit. See `docs/modules/catalog.md`.
-- Operational modules (`catalog`, `till`, `table-service`, ...) and the web app are decided but not built yet. See `docs/adr/0017`-`0019`.
+- Further operational modules (`till`, `table-service`, ...) and the till's tablet app are decided but not built yet. See `docs/adr/0017`-`0021`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
 
@@ -158,13 +166,14 @@ Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-sh
 - `pnpm dev` - watch mode for all packages.
 - `pnpm test` - run all tests.
 - `pnpm typecheck` - TypeScript checks across all packages.
-- `pnpm lint` - Biome linting.
+- `pnpm lint` - Biome linting, and oxlint for `apps/web`.
 - `pnpm lint:fix` - auto-fix.
 - `pnpm supabase:start` / `supabase:stop` / `supabase:status` - manage local Supabase.
 - `pnpm supabase:reset` - wipe local DB and re-run migrations.
 - `pnpm db:migrate` - run Drizzle migrations.
 - `pnpm db:generate` - generate new migration from schema changes.
 - `pnpm db:seed` - seed development data.
+- `pnpm db:seed:organization` - venues and a sign-in account for the web app. Local stack only; run after `pnpm db:seed`.
 
 ## Commits
 
