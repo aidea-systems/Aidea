@@ -131,7 +131,9 @@ pnpm db:seed
 - `packages/db` - shared database code: connection factories, tenant-scoped transactions, migration runner.
 - `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.
 - `packages/financial-api` - public interface of the financial module (types only).
-- `packages/org` - org module: business units (venues) under a legal entity. See `docs/modules/org.md`.
+- `packages/org` - org module: business units (venues) under a legal entity, and the per-unit module switches. See `docs/modules/org.md`.
+- `packages/org-api` - the org module's public interface for other modules.
+- `packages/catalog` - catalog module: what a business unit sells and at what price. Switchable per business unit. See `docs/modules/catalog.md`.
 - Operational modules (`catalog`, `till`, `table-service`, ...) and the web app are decided but not built yet. See `docs/adr/0017`-`0019`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
