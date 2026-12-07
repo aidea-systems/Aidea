@@ -9,6 +9,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "node dist/main.js",
     "db:migrate": "tsx src/migrate.ts",
+    "db:seed:organization": "tsx src/seed-organization.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },

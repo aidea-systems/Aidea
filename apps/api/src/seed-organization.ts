@@ -1,0 +1,208 @@
+import {
+  type BusinessUnitId,
+  type LegalEntityId,
+  SYSTEM_ACTOR_ID,
+  isOk,
+  runWithTenantContext,
+} from '@bi/core';
+import {
+  type Database,
+  getServiceModeDb,
+  getUserModeDb,
+  tenants,
+  userTenantAccess,
+  withExplicitTenant,
+} from '@bi/db';
+import { legalEntityLookup, listActiveLegalEntities } from '@bi/financial';
+import {
+  type CreateBusinessUnitDeps,
+  type CreateBusinessUnitInput,
+  MAX_LIST_LIMIT,
+  createBusinessUnit,
+  listBusinessUnits,
+} from '@bi/org';
+import { createClient } from '@supabase/supabase-js';
+import { moduleRegistry, presets } from './modules.js';
+
+/**
+ * Development data for the web app: someone to sign in as, and an
+ * organization to see. Run after `pnpm db:seed`, which creates the dev
+ * tenant's legal entity.
+ *
+ * It lives in `apps/api` because it spans modules (`financial` for the legal
+ * entity, `org` for the business units) and the control plane (who may
+ * sign in to the tenant), which only the composition root may do.
+ *
+ * Local only. It gives a known password access to a tenant, so it refuses
+ * to run unless SUPABASE_URL points at this machine.
+ *
+ * Idempotent, record by record: a business unit whose name exists is left
+ * as it is; the sign-in user is created once and afterwards only has its
+ * password set to the configured one.
+ *
+ * Business units go through `createBusinessUnit` on the user-mode
+ * connection, like a request would, so RLS and the same checks apply. The
+ * service-mode connection is used only for the two control-plane tables.
+ */
+
+type UnitSeed = Omit<CreateBusinessUnitInput, 'legalEntityId' | 'parentUnitId'> & {
+  /** Name of the unit this one is an outlet of. */
+  inside?: string;
+};
+
+// Invented venues. Parents are listed before their outlets.
+const UNITS: readonly UnitSeed[] = [
+  { name: 'Hotel Dunav', industry: 'hotel', city: 'Osijek', address: 'Šetalište 4' },
+  { name: 'Restoran Dunav', industry: 'restaurant', inside: 'Hotel Dunav' },
+  { name: 'Lobby bar', industry: 'cafe', businessDayStartHour: 6, inside: 'Hotel Dunav' },
+  { name: 'Caffe bar Centar', industry: 'cafe', city: 'Osijek', address: 'Trg slobode 2' },
+  {
+    name: 'Klub Aurora',
+    industry: 'nightclub',
+    city: 'Osijek',
+    address: 'Županijska 12',
+    businessDayStartHour: 18,
+  },
+];
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required (see .env.example).`);
+  return value;
+}
+
+function assertLocal(supabaseUrl: string): void {
+  const host = new URL(supabaseUrl).hostname;
+  if (host !== 'localhost' && host !== '127.0.0.1') {
+    throw new Error(
+      `Refusing to run: SUPABASE_URL points at "${host}". This seed creates a sign-in user with a known password and is for a local stack only.`,
+    );
+  }
+}
+
+async function unitIdsByName(
+  userDb: Database,
+  tenantId: string,
+): Promise<Map<string, BusinessUnitId>> {
+  const page = await withExplicitTenant(userDb, tenantId, SYSTEM_ACTOR_ID, (tx) =>
+    listBusinessUnits(tx, { includeInactive: true }, null, MAX_LIST_LIMIT),
+  );
+  return new Map(page.businessUnits.map((unit) => [unit.name, unit.id]));
+}
+
+async function seedBusinessUnits(
+  userDb: Database,
+  tenantId: string,
+  legalEntityId: LegalEntityId,
+): Promise<void> {
+  const deps: CreateBusinessUnitDeps = {
+    legalEntities: legalEntityLookup,
+    modules: moduleRegistry,
+    presets,
+  };
+  const ids = await unitIdsByName(userDb, tenantId);
+
+  for (const { inside, ...unit } of UNITS) {
+    if (ids.has(unit.name)) {
+      console.info(`Seed: business unit "${unit.name}" exists; left as it is.`);
+      continue;
+    }
+    const input: CreateBusinessUnitInput = { ...unit, legalEntityId };
+    if (inside !== undefined) {
+      const parentUnitId = ids.get(inside);
+      if (parentUnitId === undefined) {
+        throw new Error(`Seed: "${unit.name}" is inside "${inside}", which does not exist.`);
+      }
+      input.parentUnitId = parentUnitId;
+    }
+    const result = await runWithTenantContext(
+      { tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+      () => createBusinessUnit(userDb, deps, input),
+    );
+    if (!isOk(result)) {
+      throw new Error(`Seed: creating "${unit.name}" failed: ${JSON.stringify(result.error)}`);
+    }
+    ids.set(unit.name, result.value.id);
+    console.info(`Seed: created business unit "${unit.name}" (${unit.industry}).`);
+  }
+}
+
+/** The id of the sign-in user, created if there is none with that email. */
+async function ensureSignInUser(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  email: string,
+  password: string,
+): Promise<string> {
+  // Server-side admin client. The key stays in this process: it is never
+  // logged, and nothing built for a browser reads it.
+  const admin = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  // A local stack has a handful of users; one page is all of them.
+  const listed = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (listed.error) throw new Error(`Seed: listing users failed: ${listed.error.message}`);
+  const existing = listed.data.users.find((user) => user.email === email);
+
+  if (existing) {
+    // Make the configured password the one that works, whatever it was.
+    const updated = await admin.auth.admin.updateUserById(existing.id, { password });
+    if (updated.error) throw new Error(`Seed: updating the user failed: ${updated.error.message}`);
+    console.info(`Seed: sign-in user ${email} exists; password set to the configured one.`);
+    return existing.id;
+  }
+
+  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (created.error) throw new Error(`Seed: creating the user failed: ${created.error.message}`);
+  console.info(`Seed: created sign-in user ${email}.`);
+  return created.data.user.id;
+}
+
+async function main(): Promise<void> {
+  const tenantId = required('BI_DEV_TENANT_ID');
+  const supabaseUrl = required('SUPABASE_URL');
+  const serviceRoleKey = required('SUPABASE_SERVICE_ROLE_KEY');
+  const email = required('BI_DEV_USER_EMAIL');
+  const password = required('BI_DEV_USER_PASSWORD');
+  assertLocal(supabaseUrl);
+
+  const serviceDb = getServiceModeDb({ databaseUrl: required('SUPABASE_SERVICE_MODE_DB_URL') });
+  const userDb = getUserModeDb({ databaseUrl: required('SUPABASE_USER_MODE_DB_URL') });
+
+  // Control plane: the tenant (the same row `pnpm db:seed` ensures).
+  await serviceDb
+    .insert(tenants)
+    .values({ id: tenantId, name: 'Dev Tenant' })
+    .onConflictDoNothing();
+
+  const companies = await withExplicitTenant(userDb, tenantId, SYSTEM_ACTOR_ID, (tx) =>
+    listActiveLegalEntities(tx),
+  );
+  const company = companies[0];
+  if (company === undefined) {
+    throw new Error('Seed: the dev tenant has no legal entity. Run `pnpm db:seed` first.');
+  }
+
+  await seedBusinessUnits(userDb, tenantId, company.id);
+
+  // Control plane: who may sign in to the tenant. Both ids are given
+  // explicitly; this is the one write here that RLS does not scope.
+  const userId = await ensureSignInUser(supabaseUrl, serviceRoleKey, email, password);
+  const access = { userId, tenantId, roles: ['owner'], isActive: true };
+  await serviceDb
+    .insert(userTenantAccess)
+    .values(access)
+    .onConflictDoUpdate({
+      target: [userTenantAccess.userId, userTenantAccess.tenantId],
+      set: { roles: access.roles, isActive: access.isActive },
+    });
+  console.info(`Seed: ${email} may sign in to tenant ${tenantId}.`);
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
