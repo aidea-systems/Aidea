@@ -1,4 +1,4 @@
-import type { BusinessUnitId, LegalEntityId } from '@bi/core';
+import type { BusinessUnitId, LegalEntityId, StaffMemberId } from '@bi/core';
 import { brandedIdColumn } from '@bi/db';
 
 /**
@@ -14,3 +14,5 @@ export const businessUnitIdColumn = brandedIdColumn<BusinessUnitId>();
  * rather than importing another module's internals.
  */
 export const legalEntityIdColumn = brandedIdColumn<LegalEntityId>();
+
+export const staffMemberIdColumn = brandedIdColumn<StaffMemberId>();

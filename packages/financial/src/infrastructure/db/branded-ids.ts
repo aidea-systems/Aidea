@@ -51,6 +51,8 @@ import { brandedIdColumn } from '@bi/db';
  *      after the integer and range checks.
  *   8. `parseBusinessPremisesCode` and `parseCashRegisterCode`
  *      tail-attaches (`@bi/core/values/`), after their format checks.
+ *   9. `parsePin` tail-attach (`@bi/org/domain/pin.ts`), after its length
+ *      and digit checks.
  *
  * Each `as` is safe because validation precedes it: the column is
  * `uuid` (Drizzle narrows driver output to `string`; values originate
