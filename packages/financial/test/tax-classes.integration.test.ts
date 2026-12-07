@@ -20,6 +20,7 @@ import {
   findTaxClassById,
   listTaxClasses,
   reactivateTaxClass,
+  taxClassLookup,
   updateTaxClass,
 } from '../src/index.js';
 import { createLegalEntity } from '../src/services/create-legal-entity.js';
@@ -535,5 +536,38 @@ describe('app.tax_classes: what the database itself refuses', () => {
       ),
     ).rejects.toThrow(/permission denied/);
     expect(await find(taxClass.id)).not.toBeNull();
+  });
+});
+
+describe('taxClassLookup (the interface other modules call)', () => {
+  const lookup = (id: TaxClassId, actor: Actor = ACTOR_A) =>
+    as(actor, () => withTenantTx(userDb, (tx) => taxClassLookup.findTaxClass(tx, id)));
+
+  it('returns the class with its legal entity and rates, and reports an inactive one', async () => {
+    const drinks = await createOk();
+
+    const found = await lookup(drinks.id);
+    expect(found).toEqual({
+      id: drinks.id,
+      legalEntityId,
+      name: 'Piće',
+      vatRateBp: 2500,
+      consumptionTaxRateBp: 300,
+      isActive: true,
+    });
+
+    // The summary can be handed to the split as it is.
+    if (found === null) throw new Error('not found');
+    expect(splitTaxInclusive(money(1280n, 'EUR'), found).net.amount).toBe(1000n);
+
+    const d = await as(ACTOR_A, () => deactivateTaxClass(userDb, drinks.id));
+    expect(isOk(d)).toBe(true);
+    expect(await lookup(drinks.id)).toMatchObject({ isActive: false });
+  });
+
+  it('finds nothing for an unknown id or a class of another tenant', async () => {
+    const drinks = await createOk();
+    expect(await lookup(unsafeTaxClassId(MISSING_UUID))).toBeNull();
+    expect(await lookup(drinks.id, ACTOR_B)).toBeNull();
   });
 });

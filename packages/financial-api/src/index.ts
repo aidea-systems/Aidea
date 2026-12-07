@@ -12,6 +12,7 @@
  */
 
 export type { LegalEntityLookup, LegalEntitySummary } from './legal-entity-lookup.js';
+export type { TaxClassLookup, TaxClassSummary } from './tax-class-lookup.js';
 export type {
   LedgerPosting,
   PeriodNotOpenError,
