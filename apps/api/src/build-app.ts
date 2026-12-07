@@ -7,6 +7,8 @@ import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
 import { accountsRoutes } from './http/routes/accounts.js';
 import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
+import { businessPremisesRoutes } from './http/routes/business-premises.js';
+import { cashRegistersRoutes } from './http/routes/cash-registers.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
@@ -64,6 +66,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(sourceRecordsRoutes, { userDb: opts.userDb });
     await protectedScope.register(transactionsRoutes, { userDb: opts.userDb });
     await protectedScope.register(taxClassesRoutes, { userDb: opts.userDb });
+    await protectedScope.register(businessPremisesRoutes, { userDb: opts.userDb });
+    await protectedScope.register(cashRegistersRoutes, { userDb: opts.userDb });
     // org module. Its calls into the financial module go through the
     // interface in @bi/financial-api; the implementation is handed over here.
     await protectedScope.register(businessUnitsRoutes, {
