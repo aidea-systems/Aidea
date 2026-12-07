@@ -13,6 +13,7 @@ import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
 import { moduleSwitchesRoutes } from './http/routes/org/module-switches.js';
+import { overviewRoutes } from './http/routes/overview.js';
 import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
@@ -83,6 +84,9 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       deps: { modules: modules.registry },
       presets: modules.presets,
     });
+    // The owner's overview belongs to no module: it reads business units
+    // from org and figures from financial, which only this root may do.
+    await protectedScope.register(overviewRoutes, { userDb: opts.userDb });
   });
 
   return app;
