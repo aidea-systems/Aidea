@@ -103,14 +103,14 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **Behaviour.** `createBusinessUnit` accepts an optional preset key and switches the preset's modules on in the same transaction that creates the unit. After that the preset plays no part: the unit's switches change independently, and the unit does not remember which preset it came from.
 
-**Current list.** Empty. No switchable module exists yet, so there is nothing a preset could contain. `cafe-bar` and `restaurant` are added together with `catalog` and `till`.
+**Current list.** `cafe-bar` and `restaurant`, each containing `catalog`, the only switchable module so far. Both grow as `till` and `table-service` are built; a unit created from a preset before then does not gain the new modules by itself, they are switched on for it.
 
 ---
 
 ## How org relates to other modules
 
 - **financial.** `business_units.legal_entity_id` is a foreign key to `app.legal_entities`. That direction is allowed because `org` declares `financial` as a dependency (ADR 0018). To check that the legal entity exists and is active, `org` calls `LegalEntityLookup` from `@bi/financial-api`; it never reads financial's tables itself. This is the first call between modules and the pattern for the ones that follow: the caller passes its open tenant transaction, and the composition root supplies the implementation.
-- **Modules that come later** reference a business unit by id and tag their ledger entries with `org.unit_id`.
+- **Modules that depend on org** (`catalog` is the first) reference a business unit by id, with a foreign key to `app.business_units`, and tag their ledger entries with `org.unit_id`. To learn a unit's legal entity and whether it is active they call `BusinessUnitLookup` from `@bi/org-api`, passing their own open tenant transaction. They never read org's tables themselves.
 
 ## HTTP
 

@@ -310,11 +310,12 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `updateTaxClass` - changes `name`, either rate, and/or `metadata`. An empty change is a no-op that returns the current state.
 - `deactivateTaxClass`, `reactivateTaxClass` - idempotent, with an optional reason appended to `metadata.lifecycle_history`.
 
+**For other modules.** `TaxClassLookup` in `@bi/financial-api` returns a class's legal entity, name, rates and whether it is active. The catalog uses it to check the tax class of an article.
+
 **Deferred.**
 
 - Which ledger accounts receive the VAT and the consumption tax of a class. Decided with the till's posting rules.
-- What deactivating a class means for things that refer to it. Nothing refers to a tax class yet; the module that first does (the catalog) defines it.
-- A lookup interface in `@bi/financial-api` for other modules. Added with its first user.
+- Whether something that still refers to a deactivated class can be sold. The catalog refuses to assign a deactivated class to an article but lets an article keep one; the till decides at the sale.
 
 ---
 
