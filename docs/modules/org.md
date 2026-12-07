@@ -6,14 +6,14 @@ The prose model for the `org` module. Code implements this document; when they d
 
 ## Purpose
 
-`org` describes how a customer's business is organised below the legal entity: which venues or operating units exist, and (in later slices) which capabilities each has switched on and who works there. It is what lets the owner's overview show one line per cafe, restaurant or night club.
+`org` describes how a customer's business is organised below the legal entity: which venues or operating units exist, which capabilities each has switched on, and who works there. It is what lets the owner's overview show one line per cafe, restaurant or night club.
 
 ## Entity overview
 
 - **BusinessUnit** - one operating unit of a legal entity. Implemented.
 - **Module switch** - whether a switchable module is on for a business unit. Implemented.
 - **Preset** - a named set of modules to switch on when a business unit is created. Implemented as a mechanism; the list is empty until switchable modules exist.
-- **Staff** - people who work at a business unit, with PINs. Not implemented yet.
+- **StaffMember** - a person who works at one or more business units and identifies themselves with a PIN. Implemented.
 
 ---
 
@@ -107,6 +107,66 @@ The prose model for the `org` module. Code implements this document; when they d
 
 ---
 
+## StaffMember
+
+**Purpose.** A person who works at the owner's venues: a waiter, a bartender, a shift manager. A receipt has to say who issued it, and the counter has one shared tablet, so the people using it need a way to say who they are that is quicker than logging in.
+
+**Decisions that shape the model (2026-12-07).**
+
+- **A staff member is not a login account.** The tablet is signed in once, with an account of the tenant. Whoever rings up a sale then identifies themselves with a PIN. Staff have no password, no email and no access to the API of their own.
+- **Name first, then PIN.** The person picks their name from the venue's list and enters their PIN. A PIN is therefore checked against one person only, and two people may happen to have the same PIN.
+- **One person, several venues, one PIN.** A staff member belongs to the tenant and is assigned to any number of its business units, across legal entities.
+- **Five wrong PINs lock the person out for five minutes.**
+- **The OIB is optional for now.** It becomes necessary to issue a fiscal receipt; that requirement is added with the till.
+
+**Fields.**
+
+- `id` - UUID. `StaffMemberId` in `@bi/core`.
+- `tenant_id` - tenant scope. There is no legal entity or business unit on the row: see the assignments below.
+- `name` - the name shown in the pick list and printed on receipts. Stored trimmed, 1 to 120 characters.
+- `oib` - nullable. The person's OIB, validated like every OIB.
+- `pin_hash` - the PIN, hashed with scrypt and a random salt. The PIN itself is never stored, logged or returned.
+- `failed_pin_attempts` - wrong PINs in a row since the last correct one or the last lockout.
+- `pin_locked_until` - nullable. While it is in the future, no PIN is accepted for this person.
+- `is_active`, `deactivated_at` - lifecycle per ADR 0009.
+- `metadata` - jsonb. Holds `lifecycle_history` (ADR 0013); otherwise free for callers.
+- `created_at`, `updated_at`.
+
+**Assignments** (`app.staff_business_units`, one row per staff member and business unit once they have ever been assigned). A row is active or not; un-assigning keeps the row. A staff member's `businessUnitIds` are their active assignments.
+
+**Invariants.**
+
+- `name` is unique within the tenant, ignoring letter case, and counting deactivated staff. Two people who share a name are told apart in the name itself ("Ivan K.", "Ivan M."), because the name is what they pick and what a receipt shows.
+- `oib`, when present, is unique within the tenant, counting deactivated staff.
+- A PIN is 4 to 8 digits. Every staff member has one.
+- A staff member is assigned only to business units of the same tenant. A newly added assignment needs an active business unit; an assignment made earlier survives the unit being deactivated.
+- A staff member is never deleted. They are deactivated, and can be reactivated.
+- A deactivated staff member cannot be edited and cannot identify themselves anywhere.
+
+**Checking a PIN** (`verifyStaffPin`). Given a business unit, a staff member and a PIN:
+
+- The person must be active and actively assigned to that business unit, and the unit must be active. Anything else is reported as "no such staff member here", without saying which part failed.
+- If the person is locked out, the answer is "locked until ...", and the PIN is not looked at: a guess during a lockout neither succeeds nor extends it.
+- A correct PIN resets the count of wrong attempts.
+- A wrong PIN adds one. The fifth in a row starts a five-minute lockout and resets the count, so after the lockout the person again has five tries.
+- Two checks for the same person never run at the same time: the row is locked first, so parallel guesses cannot each see "four so far".
+
+**Setting a new PIN** (`setStaffPin`) also clears the count and any lockout. That is how a manager lets a locked-out colleague back in.
+
+**What a successful check means, and what it does not.** It tells the caller that this PIN belongs to this person at this venue, now. It does not create a session. How a sale proves who rang it up (the PIN with every sale, or a short-lived token from one check) is the till's decision and is made with the till.
+
+**Who may manage staff and PINs.** Anyone signed in to the tenant, like every other write in the system today. Roles are not enforced yet (see `docs/backlog.md`, role-based authorization); when they are, creating staff and setting PINs are among the first things to restrict.
+
+**Operations.**
+
+- `createStaffMember` - with a name, a PIN, optionally an OIB and business units.
+- `updateStaffMember` - changes `name`, `oib`, `businessUnitIds` (the whole list) and/or `metadata`.
+- `setStaffPin`.
+- `deactivateStaffMember`, `reactivateStaffMember` - idempotent, with an optional reason.
+- `verifyStaffPin`.
+
+---
+
 ## How org relates to other modules
 
 - **financial.** `business_units.legal_entity_id` is a foreign key to `app.legal_entities`. That direction is allowed because `org` declares `financial` as a dependency (ADR 0018). To check that the legal entity exists and is active, `org` calls `LegalEntityLookup` from `@bi/financial-api`; it never reads financial's tables itself. This is the first call between modules and the pattern for the ones that follow: the caller passes its open tenant transaction, and the composition root supplies the implementation.
@@ -128,5 +188,17 @@ Routes live in `apps/api`, like every other module's.
 - `GET /v1/presets`
 
 `POST /v1/business-units` accepts an optional `preset`.
+
+Staff:
+
+- `GET /v1/staff` - cursor-paginated by name; filters `businessUnitId`, `includeInactive`.
+- `GET /v1/staff/:id`
+- `POST /v1/staff`
+- `PATCH /v1/staff/:id`
+- `POST /v1/staff/:id/pin` - set a new PIN.
+- `POST /v1/staff/:id/deactivate`, `POST /v1/staff/:id/reactivate`
+- `POST /v1/business-units/:unitId/staff/:id/verify-pin` - `200` with the staff member when the PIN is right; `403 wrong_pin` with the tries left; `423 staff_pin_locked` with the time the lockout ends; `404` when that person cannot identify themselves at that venue. Never `401`: that status means the signed-in session itself is invalid, and a client reacting to it would sign the tablet out.
+
+No response ever contains a PIN or its hash.
 
 **The module guard.** Routes of a switchable module sit under `/v1/business-units/:unitId/<module>/...` and are registered with the guard for that module. Before the handler runs, the guard answers `404 business_unit_not_found` when the unit does not exist in the caller's tenant and `403 module_not_enabled` when the module is off for it; otherwise it attaches the business unit to the request. The check runs in its own short transaction ahead of the handler's, so a switch flipped in between is not seen until the next request.
