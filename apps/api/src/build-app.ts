@@ -14,6 +14,7 @@ import { moduleSwitchesRoutes } from './http/routes/org/module-switches.js';
 import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
+import { taxClassesRoutes } from './http/routes/tax-classes.js';
 import { transactionsRoutes } from './http/routes/transactions.js';
 import { whoamiRoutes } from './http/routes/whoami.js';
 import { moduleRegistry, presets } from './modules.js';
@@ -62,6 +63,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(periodsRoutes, { userDb: opts.userDb });
     await protectedScope.register(sourceRecordsRoutes, { userDb: opts.userDb });
     await protectedScope.register(transactionsRoutes, { userDb: opts.userDb });
+    await protectedScope.register(taxClassesRoutes, { userDb: opts.userDb });
     // org module. Its calls into the financial module go through the
     // interface in @bi/financial-api; the implementation is handed over here.
     await protectedScope.register(businessUnitsRoutes, {
