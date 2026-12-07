@@ -1,13 +1,6 @@
-import { type LegalEntityId, isOk } from '@bi/core';
-import { type Database, type TenantTx, withTenantTx } from '@bi/db';
+import { isOk } from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
 import { dateToIsoDateString, summarizeRevenueAndExpenses } from '@bi/financial';
-import {
-  type BusinessUnit,
-  type BusinessUnitCursor,
-  type BusinessUnitListFilters,
-  MAX_LIST_LIMIT,
-  listBusinessUnits,
-} from '@bi/org';
 import type { FastifyPluginAsync } from 'fastify';
 import {
   BUSINESS_UNIT_TAG,
@@ -16,6 +9,7 @@ import {
   buildOverview,
   enumeratePeriods,
 } from '../lib/build-overview.js';
+import { listAllBusinessUnits } from '../lib/list-all-business-units.js';
 import { bigintToSafeNumber } from '../serialize/bigint.js';
 import { parseOverviewQuery } from '../validation/overview.js';
 
@@ -35,7 +29,9 @@ import { parseOverviewQuery } from '../validation/overview.js';
  *     an axis without date arithmetic.
  *   - `businessUnits`: one line per business unit, sorted by name.
  *     Every active unit is there, with empty figures if nothing was
- *     posted; an inactive one only if it has figures.
+ *     posted; an inactive one only if it has figures. An outlet is a
+ *     line of its own and names the unit it is inside in
+ *     `parentUnitId`; its figures are not added to that unit's line.
  *   - `unassigned`: per legal entity, what was posted without a
  *     business unit.
  *   - `totals`: everything added up.
@@ -95,6 +91,8 @@ export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (
           id: line.businessUnit.id,
           name: line.businessUnit.name,
           legalEntityId: line.businessUnit.legalEntityId,
+          industry: line.businessUnit.industry,
+          parentUnitId: line.businessUnit.parentUnitId,
           isActive: line.businessUnit.isActive,
         },
         ...serializeLine(line),
@@ -107,28 +105,6 @@ export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (
     });
   });
 };
-
-/**
- * Every business unit of the tenant (or of one legal entity), active or
- * not. The list is paged; a tenant has a handful of units, so this is
- * normally one query.
- */
-async function listAllBusinessUnits(
-  tx: TenantTx,
-  legalEntityId: LegalEntityId | null,
-): Promise<BusinessUnit[]> {
-  const filters: BusinessUnitListFilters = { includeInactive: true };
-  if (legalEntityId !== null) filters.legalEntityId = legalEntityId;
-
-  const all: BusinessUnit[] = [];
-  let cursor: BusinessUnitCursor | null = null;
-  do {
-    const page = await listBusinessUnits(tx, filters, cursor, MAX_LIST_LIMIT);
-    all.push(...page.businessUnits);
-    cursor = page.nextCursor;
-  } while (cursor !== null);
-  return all;
-}
 
 function serializeAmounts(amounts: OverviewAmounts): Record<string, unknown> {
   return {

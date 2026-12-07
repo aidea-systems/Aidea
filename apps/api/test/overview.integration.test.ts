@@ -224,7 +224,14 @@ describe('GET /v1/overview', () => {
       'Restoran',
     ]);
     expect(lines[0]).toEqual({
-      businessUnit: { id: cafe, name: 'Caffe bar', legalEntityId: hospitality.id, isActive: true },
+      businessUnit: {
+        id: cafe,
+        name: 'Caffe bar',
+        legalEntityId: hospitality.id,
+        industry: 'cafe',
+        parentUnitId: null,
+        isActive: true,
+      },
       // Revenue is without the tax the guest paid.
       totals: [{ currency: 'EUR', revenue: 1500, expenses: 300, result: 1200 }],
       periods: [
