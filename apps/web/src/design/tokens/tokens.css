@@ -1,0 +1,86 @@
+/*
+ * AIDEA HoReCa design tokens (spec 4.1). This file is the single source of truth
+ * for colour. src/design/tokens/contrast.test.ts parses it and fails the test run
+ * if any pairing drops below WCAG AA, so change values here and nowhere else.
+ *
+ * Spec values are kept as written. Additions made for WCAG AA are marked "added".
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Neutral base */
+  --bg: #FAFAF9;
+  --surface: #FFFFFF;
+  --surface-muted: #F5F5F4; /* added: hover rows, neutral chips, active navigation */
+  --border: #E7E5E4;
+  --border-strong: #8A8580; /* added: boundary of inputs and checkboxes, 3:1 non-text contrast */
+  --text: #1C1917;
+  --text-muted: #6B6661;
+
+  /* One accent per context */
+  --accent-group: #27272A;
+  --accent-hotel: #2F5BEA;
+  --accent-cafe: #B45309;
+  --accent-restaurant: #1F7A5A;
+  --accent-nightclub: #7C3AED;
+  --on-accent: #FFFFFF; /* added: text on an accent fill */
+
+  /* Status only, never decoration */
+  --good: #15803D;
+  --warn: #B45309;
+  --bad: #B91C1C;
+  --good-soft: #E8F2EC; /* added: chip backgrounds, 10% of the status colour on surface */
+  --warn-soft: #F8EEE6;
+  --bad-soft: #F8E8E8;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg: #0E0F11;
+  --surface: #16181C;
+  --surface-muted: #1F2227;
+  --border: #2A2D33;
+  --border-strong: #6B707A;
+  --text: #F5F5F4;
+  --text-muted: #A8A29E;
+
+  --accent-group: #E4E4E7;
+  --accent-hotel: #7C9BFF;
+  --accent-cafe: #F0A04B;
+  --accent-restaurant: #4CC29A;
+  --accent-nightclub: #B197FC;
+  --on-accent: #0E0F11;
+
+  /* The spec says "lighter equivalents"; these are the chosen values. */
+  --good: #4ADE80;
+  --warn: #FBBF24;
+  --bad: #F87171;
+  --good-soft: #1B2C26;
+  --warn-soft: #2D291D;
+  --bad-soft: #2D2125;
+}
+
+/*
+ * The current accent. The shell sets data-accent on <html> from the selected
+ * context. Any element may also carry data-accent to recolour its subtree.
+ */
+:root {
+  --accent-current: var(--accent-group);
+}
+[data-accent='group'] {
+  --accent-current: var(--accent-group);
+}
+[data-accent='hotel'] {
+  --accent-current: var(--accent-hotel);
+}
+[data-accent='cafe'] {
+  --accent-current: var(--accent-cafe);
+}
+[data-accent='restaurant'] {
+  --accent-current: var(--accent-restaurant);
+}
+[data-accent='nightclub'] {
+  --accent-current: var(--accent-nightclub);
+}

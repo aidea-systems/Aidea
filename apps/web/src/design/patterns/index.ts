@@ -1,0 +1,27 @@
+/**
+ * Shared patterns (spec 4.4). Before writing a component, look here first:
+ * each of these exists exactly once and is configured through props.
+ */
+export * from './state'
+export * from './tone'
+export * from './PageHeader'
+export * from './DefinitionPopover'
+export * from './KpiCard'
+export * from './ExceptionList'
+export * from './DataTable'
+export * from './RecordDrawer'
+export * from './StatusChip'
+export * from './FreshnessChip'
+export * from './ApprovalBar'
+export * from './EmptyState'
+export * from './Skeleton'
+export * from './ErrorState'
+export * from './SchedulerGrid'
+export * from './FloorPlan'
+export * from './checklist'
+export * from './ChecklistRun'
+export * from './quadrant'
+export * from './QuadrantChart'
+export * from './PersonTimeline'
+export * from './status-flow'
+export * from './ReservationStatusFlow'

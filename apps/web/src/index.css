@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/inter";
+@import "./design/tokens/tokens.css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Tailwind and shadcn/ui read the spec tokens through the variables below.
+ * Note the naming: in shadcn/ui "accent" means the subtle hover surface. The
+ * industry accent of spec 4.1 is "primary" (buttons, links, focus ring).
+ */
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+
+  /* Type scale (spec 4.2): 12, 13, 14 body, 16, 20, 24, 32 */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 2rem;
+  --text-3xl--line-height: 2.5rem;
+
+  /* Shape (spec 4.2): 8 px cards and inputs, 6 px chips */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
+  --radius-4xl: 6px;
+
+  /* Spec tokens */
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border-strong: var(--border-strong);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-good-soft: var(--good-soft);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad-soft: var(--bad-soft);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+
+  /* shadcn/ui semantic names */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+}
+
+:root {
+  --radius: 0.5rem;
+
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface);
+  --popover-foreground: var(--text);
+  --secondary: var(--surface-muted);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-muted);
+  --muted-foreground: var(--text-muted);
+  --accent: var(--surface-muted);
+  --accent-foreground: var(--text);
+  --destructive: var(--bad);
+  --input: var(--border-strong);
+
+  /* Charts use the accent plus neutrals (spec 4.1) */
+  --chart-2: var(--text-muted);
+  --chart-3: var(--border-strong);
+  --chart-4: var(--border);
+  --chart-5: var(--text);
+}
+
+/* Re-declared wherever data-accent is set, so a subtree can carry its own accent. */
+:root,
+[data-accent] {
+  --primary: var(--accent-current);
+  --primary-foreground: var(--on-accent);
+  /* Hover moves towards the text colour: darker in light, lighter in dark. Contrast only goes up. */
+  --primary-hover: color-mix(in srgb, var(--accent-current) 88%, var(--text));
+  /* Selected rows and scheduler bars. Text on it is --text, never the accent. */
+  --primary-soft: color-mix(in srgb, var(--accent-current) 10%, var(--surface));
+  --ring: var(--accent-current);
+  --chart-1: var(--accent-current);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-base text-foreground antialiased;
+    /* Tabular numerals for every number (spec 4.2) */
+    font-variant-numeric: tabular-nums;
+  }
+  /* Visible focus for anything that does not draw its own ring (spec 4.6) */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  a {
+    @apply rounded-sm;
+  }
+}
+
+/* Motion is limited to 150 ms fades and drawer slides, and is removed on request (spec 4.6) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

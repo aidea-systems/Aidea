@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest'
+
+import { createAccess } from '@/core/access'
+import { indexOrganization } from '@/core/context/organization'
+import { isModuleEnabled, modulesOfPack, moduleState } from '@/core/entitlements'
+import type { OrganizationView, PersonaView } from '@/data/repositories'
+
+import { PACKS } from './packs'
+
+/**
+ * What a signed-in user finds while most of the frontend has not moved into
+ * this app yet: only what is listed in core/connected can be opened, and
+ * nothing leads to a screen that is not there.
+ *
+ * These assertions name what is connected today. When a screen moves in, the
+ * line that says it is absent is the one to change.
+ */
+
+const ORGANIZATION: OrganizationView = {
+  nodes: [
+    { id: 'group', kind: 'group', name: 'Grupa Dunav', parentId: null },
+    { id: 'company', kind: 'company', name: 'Hoteli d.o.o.', parentId: 'group' },
+    { id: 'hotel', kind: 'unit', name: 'Hotel Dunav', parentId: 'company', industry: 'hotel' },
+    { id: 'lobby', kind: 'outlet', name: 'Lobby bar', parentId: 'hotel', industry: 'cafe' },
+    { id: 'cafe', kind: 'unit', name: 'Caffe bar Centar', parentId: 'company', industry: 'cafe' },
+  ],
+}
+const OWNER: PersonaView = {
+  id: 'user-1',
+  label: 'Owner',
+  name: 'ana@example.com',
+  summary: 'Owner at Grupa Dunav',
+  grants: [{ roleId: 'owner', at: 'group' }],
+  landing: { kind: 'group' },
+}
+const STRANGER: PersonaView = { ...OWNER, id: 'user-2', grants: [] }
+
+const org = indexOrganization(ORGANIZATION)
+const NOTHING_OFF: Record<string, string[]> = {}
+const access = createAccess(OWNER, org, PACKS, NOTHING_OFF)
+
+describe('the owner in an app where little is connected', () => {
+  it('opens the two Administration screens that are here and no others', () => {
+    expect(access.canOpenAdmin('organization')).toBe(true)
+    expect(access.canOpenAdmin('modules')).toBe(true)
+    expect(access.canOpenAdmin('users')).toBe(false)
+    expect(access.canOpenAdmin('integrations')).toBe(false)
+  })
+
+  it('finds no group screen, although the owner role includes them all', () => {
+    for (const screen of ['portfolio', 'compare', 'exceptions'] as const) expect(access.canOpenGroup(screen)).toBe(false)
+    expect(access.canOpenGroup('company', 'company')).toBe(false)
+  })
+
+  it('lands on Administration', () => {
+    expect(access.home()).toBe('/admin')
+  })
+
+  it('can open every unit and outlet, at its own address, with nothing in its navigation', () => {
+    for (const id of ['hotel', 'lobby', 'cafe']) {
+      expect(access.unitLanding(id)).toBe(`/unit/${id}`)
+      expect(access.navigation(id)).toEqual([])
+      expect(access.canOpenUnitPath(id, '')).toBe(false)
+    }
+    expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
+    expect(access.unitLanding('nowhere')).toBeNull()
+  })
+})
+
+describe('someone who holds no role', () => {
+  const none = createAccess(STRANGER, org, PACKS, NOTHING_OFF)
+
+  it('opens nothing and has nowhere to land', () => {
+    expect(none.canOpenAdmin('organization')).toBe(false)
+    expect(none.unitLanding('cafe')).toBeNull()
+    expect(none.home()).toBe('/no-access')
+  })
+})
+
+describe('module states on Administration > Modules', () => {
+  it('shows a module with a server switch as enabled or available, and every other as planned', () => {
+    const modules = modulesOfPack(PACKS.cafe).map((entry) => entry.module)
+    expect(modules).toContain('menu')
+
+    expect(moduleState(NOTHING_OFF, 'cafe', 'menu')).toBe('enabled')
+    expect(moduleState({ cafe: ['menu'] }, 'cafe', 'menu')).toBe('available')
+    // Switched off for one unit says nothing about another.
+    expect(moduleState({ cafe: ['menu'] }, 'lobby', 'menu')).toBe('enabled')
+
+    for (const module of modules.filter((entry) => entry !== 'menu')) {
+      expect(moduleState(NOTHING_OFF, 'cafe', module)).toBe('planned')
+    }
+  })
+
+  it('keeps a module out of the navigation until its screens are here, even when its switch is on', () => {
+    expect(moduleState(NOTHING_OFF, 'cafe', 'menu')).toBe('enabled')
+    expect(isModuleEnabled(NOTHING_OFF, 'cafe', 'menu')).toBe(false)
+    // The home screen has no switch, and it is not here either.
+    expect(isModuleEnabled(NOTHING_OFF, 'cafe', 'home')).toBe(false)
+  })
+})

@@ -1,0 +1,14 @@
+/**
+ * The only door into src/data. Screens, the shell and `core` import from
+ * "@/data/repositories" and nowhere else (enforced by lint).
+ *
+ * In the original frontend these functions answer from sample data generated
+ * in the browser. Here every one of them asks the API: a function is added to
+ * this folder when the backend for it exists, together with the screens that
+ * use it. Nothing in this app runs on sample data.
+ */
+export * from './entitlements'
+export * from './links'
+export * from './organization'
+export * from './session'
+export * from './users'

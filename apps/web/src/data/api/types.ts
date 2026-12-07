@@ -1,0 +1,41 @@
+/**
+ * The answers of the API that this app reads, as the API sends them. Written
+ * by hand from the routes in apps/api; when a route changes its answer, the
+ * type here changes with it. Repositories turn these into the view shapes the
+ * screens were built for.
+ */
+
+export type ApiIndustry = 'hotel' | 'cafe' | 'restaurant' | 'nightclub'
+
+/** GET /v1/organization */
+export interface OrganizationResponse {
+  /** The tenant. */
+  group: { id: string; name: string }
+  /** Sorted by name. */
+  legalEntities: { id: string; name: string; oib: string; isActive: boolean }[]
+  /** In tree order: legal entity by legal entity, each unit followed by its outlets. */
+  businessUnits: {
+    id: string
+    legalEntityId: string
+    /** Set for an outlet: the unit it is inside. */
+    parentUnitId: string | null
+    name: string
+    industry: ApiIndustry
+    city: string | null
+    address: string | null
+    /** 0 to 23, in the venue's local time. */
+    businessDayStartHour: number
+    isActive: boolean
+  }[]
+}
+
+/** GET /v1/business-units/:id/modules, and the answer of its enable and disable actions. */
+export interface ModuleStatesResponse {
+  modules: { key: string; alwaysOn: boolean; enabled: boolean; dependsOn: string[] }[]
+}
+
+/** GET /v1/staff. Only what this app reads of each staff member. */
+export interface StaffPageResponse {
+  staff: { id: string }[]
+  nextCursor: string | null
+}

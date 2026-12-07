@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "ignore": ["dist/**", "node_modules/**", "**/*.generated.ts"]
+    "ignore": ["dist/**", "node_modules/**", "**/*.generated.ts", "apps/web/**"]
   },
   "formatter": {
     "enabled": true,
