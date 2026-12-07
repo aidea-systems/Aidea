@@ -1,3 +1,4 @@
+import { catalogMigrations, catalogModule } from '@bi/catalog';
 import { createModuleRegistry } from '@bi/core';
 import { type ModuleMigrations, orderModuleMigrations } from '@bi/db';
 import { financialMigrations, financialModule } from '@bi/financial';
@@ -12,12 +13,13 @@ import { type Preset, orgMigrations, orgModule, validatePresets } from '@bi/org'
  * throws at import time, so the process refuses to boot, if they are
  * missing, circular or otherwise inconsistent.
  */
-export const moduleRegistry = createModuleRegistry([financialModule, orgModule]);
+export const moduleRegistry = createModuleRegistry([financialModule, orgModule, catalogModule]);
 
 /** Every module's migrations, in dependency order, for `pnpm db:migrate`. */
 export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigrations(moduleRegistry, [
   financialMigrations,
   orgMigrations,
+  catalogMigrations,
 ]);
 
 /**
@@ -26,12 +28,18 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * in docs/modules/org.md.
  *
  * The list lives here and not in the org module because it names modules
- * that depend on org. It is empty for now: no switchable module exists
- * yet. `cafe-bar` and `restaurant` arrive together with `catalog` and
- * `till`.
+ * that depend on org.
+ *
+ * Both presets contain only `catalog` so far, the one switchable module
+ * that exists. They grow as `till` and `table-service` are built. A unit
+ * created from a preset before then does not gain the new modules by
+ * itself; they are switched on for it.
  *
  * Checked against the registry at import time; an invalid list throws,
  * so the process refuses to boot.
  */
-export const presets: readonly Preset[] = [];
+export const presets: readonly Preset[] = [
+  { key: 'cafe-bar', name: 'Cafe / bar', modules: ['catalog'] },
+  { key: 'restaurant', name: 'Restaurant', modules: ['catalog'] },
+];
 validatePresets(moduleRegistry, presets);

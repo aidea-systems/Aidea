@@ -1,7 +1,7 @@
 import { isOk, parseBusinessUnitId } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import { type BusinessUnit, type ModuleSwitchDeps, checkModuleAccess } from '@bi/org';
-import type { FastifyInstance, preHandlerAsyncHookHandler } from 'fastify';
+import type { FastifyInstance, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { z } from 'zod';
 
 declare module 'fastify' {
@@ -80,4 +80,17 @@ export function registerModuleGuard(
       request.businessUnit = access.value;
     };
   };
+}
+
+/**
+ * The business unit a guarded route is running for. For handlers behind
+ * the module guard, which has already loaded it. Throws if the route is
+ * not guarded: that is a wiring mistake, not something a request can
+ * cause.
+ */
+export function guardedBusinessUnit(request: FastifyRequest): BusinessUnit {
+  if (request.businessUnit === null) {
+    throw new Error('guardedBusinessUnit: this route is not behind the module guard');
+  }
+  return request.businessUnit;
 }

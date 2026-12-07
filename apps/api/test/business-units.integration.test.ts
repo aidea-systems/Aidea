@@ -371,8 +371,9 @@ describe('tenant isolation over HTTP', () => {
 describe('modules and presets with the real registry', () => {
   // This suite runs on the real module list, unlike
   // module-switches.integration.test.ts. It pins what is true today: two
-  // always-on modules, nothing to switch, and no presets.
-  it('reports only the always-on modules for a unit', async () => {
+  // always-on modules, one switchable module (the catalog), and two
+  // presets that contain it. Extend it when a module or a preset is added.
+  it('reports the always-on modules as on and the catalog as off for a new unit', async () => {
     const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
     const created = await unit(tokenA, le, 'Caffe bar Centar');
 
@@ -385,12 +386,16 @@ describe('modules and presets with the real registry', () => {
     expect(res.body.modules).toMatchObject([
       { key: 'financial', alwaysOn: true, enabled: true },
       { key: 'org', alwaysOn: true, enabled: true },
+      { key: 'catalog', alwaysOn: false, enabled: false },
     ]);
   });
 
-  it('has no presets yet', async () => {
+  it('offers the cafe-bar and restaurant presets', async () => {
     const res = await send<{ presets: unknown[] }>('GET', tokenA, '/v1/presets');
     expect(res.status).toBe(200);
-    expect(res.body.presets).toEqual([]);
+    expect(res.body.presets).toMatchObject([
+      { key: 'cafe-bar', modules: ['catalog'] },
+      { key: 'restaurant', modules: ['catalog'] },
+    ]);
   });
 });

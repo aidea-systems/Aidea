@@ -1,7 +1,7 @@
 import type { ModuleRegistry } from '@bi/core';
 import type { Database } from '@bi/db';
-import { legalEntityLookup } from '@bi/financial';
-import type { Preset } from '@bi/org';
+import { legalEntityLookup, taxClassLookup } from '@bi/financial';
+import { type Preset, businessUnitLookup } from '@bi/org';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
@@ -9,6 +9,7 @@ import { accountsRoutes } from './http/routes/accounts.js';
 import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { businessPremisesRoutes } from './http/routes/business-premises.js';
 import { cashRegistersRoutes } from './http/routes/cash-registers.js';
+import { catalogRoutes } from './http/routes/catalog/catalog.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
@@ -83,6 +84,14 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       userDb: opts.userDb,
       deps: { modules: modules.registry },
       presets: modules.presets,
+    });
+    // catalog module: the first switchable one. Its routes sit behind the
+    // module guard; its calls into org and financial go through their
+    // -api interfaces, with the implementations handed over here.
+    await protectedScope.register(catalogRoutes, {
+      userDb: opts.userDb,
+      guardDeps: { modules: modules.registry },
+      deps: { businessUnits: businessUnitLookup, taxClasses: taxClassLookup },
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.
