@@ -336,8 +336,9 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 - `posted_at` - when it was finalized in our ledger. Timestamp with timezone. Differs from effective_date when bookkeeping catches up after the fact. In Phase 2 (no draft), always set at insert time.
 - `currency` - the single currency for this Transaction. Phase 2 ships single-currency-per-Transaction; multi-currency is deferred to Phase 3 (see *Deferred* below).
 - `description` - free text summary. Not the legal record but useful for humans scanning the ledger.
-- `source_kind` - what caused this transaction: `invoice_issued`, `invoice_received`, `payment_received`, `payment_sent`, `adjustment`, `opening_balance`, `period_close`, `fx_revaluation`, `reversal`, `system`. Drives posting rules and enables "show me all transactions caused by invoices" queries.
-- `source_id` - nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, etc.). Polymorphic — interpretation depends on `source_kind`. No FK by design (a polymorphic FK isn't possible in standard SQL). Null for opening balances and ad-hoc adjustments. NOT a reference to SourceRecord; SourceRecord-to-Transaction lineage runs through Invoice/Payment.
+- `source_kind` - what caused this transaction: `invoice_issued`, `invoice_received`, `payment_received`, `payment_sent`, `adjustment`, `opening_balance`, `period_close`, `fx_revaluation`, `reversal`, `system`, `module_document`. Drives posting rules and enables "show me all transactions caused by invoices" queries.
+- `source_module` - nullable. The key of the operational module whose document caused this Transaction (`till`). Set if and only if `source_kind` is `module_document`.
+- `source_id` - nullable UUID. References the entity that caused this Transaction (an Invoice, a Payment, a module's document). Polymorphic — interpretation depends on `source_kind`. No FK by design (a polymorphic FK isn't possible in standard SQL). Null for opening balances and ad-hoc adjustments. NOT a reference to SourceRecord; SourceRecord-to-Transaction lineage runs through Invoice/Payment.
 - `status` - Phase 2 ships `posted` and `reversed`. `draft` is reserved-future per the closed-enum CHECK comment block; it lands when a real consumer needs draft semantics (mid-creation editing, batch import staging). Posted cannot be edited; reversed means a later Transaction mirrors this one out.
 - `reversed_by_transaction_id` - if this Transaction has been reversed, points to the reversal. Null otherwise. Composite-self-FK enforces same-LE invariant for reversal pairs.
 - `reverses_transaction_id` - if this Transaction *is* a reversal, points to the original. Null otherwise. Composite-self-FK enforces same-LE.
@@ -372,7 +373,9 @@ Then the number is assigned (ADR 0016) and the header and legs are inserted. Leg
 
 Because the number lock is held until the caller's transaction ends, a caller that does other work in the same transaction should post last.
 
-The source kinds a caller may use today are `adjustment`, `opening_balance` and `system`. `reversal` is set only by `reverseTransaction`. The kind an operational module uses for its own postings is added together with the first such module (the till). The remaining kinds wait for Invoice and Payment.
+The source kinds a caller may use today are `adjustment`, `opening_balance`, `system` and `module_document`. `reversal` is set only by `reverseTransaction`. The remaining kinds wait for Invoice and Payment.
+
+**Postings made by operational modules (`module_document`).** A module that posts on behalf of one of its own documents (the till, for a receipt) uses the one kind `module_document` and names itself and the document: `source_module` is its module key and `source_id` the document's id (ADR 0022). The financial core does not know which modules exist; it only requires both values with this kind and neither module name with any other. A document can cause at most one Transaction: `(tenant_id, source_module, source_id)` is unique among `module_document` Transactions, so a module that posts the same document twice is refused by the database. A reversal of such a Transaction is an ordinary `reversal` and carries no module.
 
 **Reversal (`reverseTransaction`).** The only correction mechanism. It also runs inside the caller's transaction.
 
@@ -635,6 +638,7 @@ Period uses a `status` enum rather than the `is_active` boolean from ADR 0009. T
 - Posting holds a shared lock on the Periods covering its date until its transaction ends. Closing a Period therefore waits for postings in flight, and no posting can arrive in a Period after it has been closed.
 - Periods transition monotonically: open → closed → locked. Never backwards in Phase 1.
 - A Period cannot be closed while any contained finer-kind Period (months and quarters inside a year; months inside a quarter) is still `open`. Operators must close children explicitly before closing the parent. Closing the parent does NOT auto-close children.
+- A Period cannot be closed until two days after its last day: a Period that ends on 31 January can be closed from 2 February. The day is taken from the clock in UTC. This is what keeps a sale from ever being refused by bookkeeping: an operational module dates its postings with a business day, which can be the day before the calendar day (a night club's sale at 02:00), and that day's Periods must still be open. The margin covers business units whose local time is at or ahead of UTC, which is all of continental Europe; a unit west of UTC would need a third day (see `docs/backlog.md`).
 
 **Deferred (Phase 6).** Closing-entries Transaction generation (revenue-to-retained-earnings, accrual rollups), the `closing_transactions uuid[]` column referencing those Transactions, the `reopenPeriod` operation (closed → open with closing-entries reversal), auto-creation of next-period-on-close, a cascading `deactivateAccountTree`-equivalent close operation, and a DB trigger for the close-order constraint as defense-in-depth alongside the service-layer enforcement. See `docs/backlog.md`.
 

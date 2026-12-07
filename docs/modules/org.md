@@ -14,6 +14,7 @@ The prose model for the `org` module. Code implements this document; when they d
 - **Module switch** - whether a switchable module is on for a business unit. Implemented.
 - **Preset** - one per industry: the modules switched on when a business unit of that industry is created. Implemented.
 - **StaffMember** - a person who works at one or more business units and identifies themselves with a PIN. Implemented.
+- **StaffSession** - a staff member logged in at a business unit, from a PIN check until log-out. Implemented.
 
 ---
 
@@ -33,6 +34,7 @@ The prose model for the `org` module. Code implements this document; when they d
 - `parent_unit_id` - nullable. Set for an **outlet**: a business unit inside another one, such as a hotel's restaurant or bar. Set at creation and never changed.
 - `city`, `address` - nullable. Where the venue is, as free text; the address is the street and number. Stored trimmed.
 - `business_day_start_hour` - the hour, 0 to 23, at which the unit's business day starts, in the venue's local time. 0 by default. A night club's is 18: a sale at 02:00 belongs to the night that began the evening before.
+- `time_zone` - the IANA name of the time zone the venue's local time is in, such as `Europe/Zagreb`, which is the default. `TimeZone` in `@bi/core`.
 - `is_active`, `deactivated_at` - lifecycle per ADR 0009.
 - `metadata` - jsonb. Holds `lifecycle_history` per ADR 0013; otherwise free for callers.
 - `created_at`, `updated_at`.
@@ -52,12 +54,12 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **An outlet is a full business unit.** It has its own industry, its own module switches, its own staff and its own figures. Being an outlet says only where it appears: under its parent in the organization tree. Whether its figures are also counted in its parent's totals is the reader's decision, not stored here.
 
-**The business day.** Hospitality does not end at midnight. Each unit says at which hour its day starts, and whatever turns a moment into a date for that unit (a sale, a shift) uses it. The time zone a unit's local time is in is added with the first module that needs to do that conversion.
+**The business day.** Hospitality does not end at midnight. Each unit says at which hour its day starts and which time zone its clock is in, and whatever turns a moment into a date for that unit (a sale, a shift) uses both through `businessDateOf` in `@bi/core`: the local calendar date of the moment, or the day before when the local hour is earlier than the start hour. With a start hour of 18, Saturday 02:00 belongs to Friday's business day. Daylight saving is handled by the time zone; on the night the clocks change a business day is 23 or 25 hours long.
 
 **Operations.**
 
 - `createBusinessUnit` - requires an existing, active legal entity in the caller's tenant, and an industry. An inactive or foreign legal entity is reported as not found, so the response does not reveal that it exists. If a parent is named, it must be an active business unit of the same legal entity that is not itself an outlet. The modules of the industry's preset are switched on in the same transaction.
-- `updateBusinessUnit` - changes `name`, `industry`, `city`, `address`, `business_day_start_hour` and/or `metadata`. An empty change is a no-op that returns the current state. Changing the industry changes which screens open; it does not touch the unit's module switches.
+- `updateBusinessUnit` - changes `name`, `industry`, `city`, `address`, `business_day_start_hour`, `time_zone` and/or `metadata`. An empty change is a no-op that returns the current state. Changing the industry changes which screens open; it does not touch the unit's module switches.
 - `deactivateBusinessUnit`, `reactivateBusinessUnit` - idempotent, with an optional reason appended to `metadata.lifecycle_history`.
 
 **Deferred.** Deactivating a unit does not deactivate its outlets, does not switch its modules off and does not block reads of its history. Once the till exists, a deactivated unit must stop accepting new activity; that rule belongs to each module's write operations and is written with them.
@@ -165,7 +167,7 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **Setting a new PIN** (`setStaffPin`) also clears the count and any lockout. That is how a manager lets a locked-out colleague back in.
 
-**What a successful check means, and what it does not.** It tells the caller that this PIN belongs to this person at this venue, now. It does not create a session. How a sale proves who rang it up (the PIN with every sale, or a short-lived token from one check) is the till's decision and is made with the till.
+**What a successful check means, and what it does not.** It tells the caller that this PIN belongs to this person at this venue, now. By itself it creates nothing. Logging in at a till is `startStaffSession`, which is this check followed by a session (see StaffSession below).
 
 **Who may manage staff and PINs.** Anyone signed in to the tenant, like every other write in the system today. Roles are not enforced yet (see `docs/backlog.md`, role-based authorization); when they are, creating staff and setting PINs are among the first things to restrict.
 
@@ -176,6 +178,40 @@ The prose model for the `org` module. Code implements this document; when they d
 - `setStaffPin`.
 - `deactivateStaffMember`, `reactivateStaffMember` - idempotent, with an optional reason.
 - `verifyStaffPin`.
+- `startStaffSession`, `endStaffSession`, `resolveStaffSession` - see StaffSession.
+
+---
+
+## StaffSession
+
+**Purpose.** A staff member who has logged in at a business unit and has not logged out. It is how a sale says who rang it up without carrying a PIN: staff log in once and stay logged in until they log out, as they are used to from other tills (ADR 0022). The tablet itself is signed in separately, with an account of the tenant; a staff session says which person is standing at it.
+
+**Fields** (`app.staff_sessions`).
+
+- `id` - UUID. `StaffSessionId` in `@bi/core`.
+- `tenant_id` - tenant scope.
+- `staff_member_id`, `business_unit_id` - who, and where. A session is for one business unit.
+- `token_hash` - the SHA-256 of the session's token. The token itself is returned once, when the session starts, and is never stored. It is 32 random bytes; a hash without a work factor is enough for a secret of that size, unlike a PIN.
+- `started_at`, `expires_at` - a session ends by itself 16 hours after it starts. That is a safety net for a tablet nobody logged out of, not a working rule: a shift does not last that long.
+- `ended_at`, `ended_reason` - null while the session is open. The reason is `logout` or `pin_changed`.
+- `created_at`.
+
+**Invariants.**
+
+- A session starts only from a correct PIN at that business unit. Every rule of checking a PIN applies, the lockout included.
+- A session is valid while all of these hold: it has not ended; `expires_at` is in the future; the staff member is active and still assigned to the business unit; the business unit is active. Nothing is copied into the session, so deactivating a person or taking them off a venue ends their sessions there at once, without touching the rows.
+- Setting a new PIN ends every open session of that staff member.
+- A staff member can have several sessions at once: two tablets, two venues. Starting one does not end another.
+- A session is never deleted and never reopened.
+- The token is never logged, and no error contains it.
+
+**Starting** (`startStaffSession`). Given a business unit, a staff member and a PIN: the PIN is checked exactly as `verifyStaffPin` does, with the same answers for a wrong PIN, a lockout and "no such staff member here". On success a session is stored and its token returned with the time it expires.
+
+**Ending** (`endStaffSession`). Given a token: the session it belongs to is ended with reason `logout`. A token that names no open session is not an error; the answer is the same either way, so the call cannot be used to test tokens.
+
+**Resolving** (`resolveStaffSession`). Given a business unit, a token and the current time: the staff member whose valid session this is, or "not valid". There is one answer for every way of being not valid (unknown token, ended, expired, another venue, person or venue no longer active), so nothing can be learned from it. Other modules call it through `StaffSessionLookup` in `@bi/org-api`, inside their own transaction.
+
+**What it does not do.** It does not say what the person may do. Permissions per staff member (who may cancel a receipt) come with the operations that need them.
 
 ---
 
@@ -199,9 +235,9 @@ Routes live in `apps/api`, like every other module's.
 - `POST /v1/business-units/:id/modules/:moduleKey/disable`
 - `GET /v1/presets`
 
-`POST /v1/business-units` requires `industry` and accepts `parentUnitId`, `city`, `address` and `businessDayStartHour`. It no longer takes a `preset`: the industry decides it. A parent that is missing or in another tenant answers `404 parent_unit_not_found`; one that exists but cannot take the outlet (inactive, in another legal entity, itself an outlet) answers `409`.
+`POST /v1/business-units` requires `industry` and accepts `parentUnitId`, `city`, `address`, `businessDayStartHour` and `timeZone` (an IANA name; `Europe/Zagreb` when left out). It no longer takes a `preset`: the industry decides it. A parent that is missing or in another tenant answers `404 parent_unit_not_found`; one that exists but cannot take the outlet (inactive, in another legal entity, itself an outlet) answers `409`.
 
-`PATCH /v1/business-units/:id` accepts `name`, `industry`, `city`, `address`, `businessDayStartHour` and `metadata`; `city` and `address` take `null` to clear them. `legalEntityId` and `parentUnitId` are refused.
+`PATCH /v1/business-units/:id` accepts `name`, `industry`, `city`, `address`, `businessDayStartHour`, `timeZone` and `metadata`; `city` and `address` take `null` to clear them. `legalEntityId` and `parentUnitId` are refused.
 
 Name, city and address are trimmed at this boundary. A city or address that is empty after trimming is refused, not stored as empty.
 
@@ -221,6 +257,9 @@ Staff:
 - `POST /v1/staff/:id/pin` - set a new PIN.
 - `POST /v1/staff/:id/deactivate`, `POST /v1/staff/:id/reactivate`
 - `POST /v1/business-units/:unitId/staff/:id/verify-pin` - `200` with the staff member when the PIN is right; `403 wrong_pin` with the tries left; `423 staff_pin_locked` with the time the lockout ends; `404` when that person cannot identify themselves at that venue. Never `401`: that status means the signed-in session itself is invalid, and a client reacting to it would sign the tablet out.
+- `POST /v1/business-units/:unitId/staff/:id/sessions` - log in: body `{ pin }`. `201` with the token, when it expires and the staff member; the same `403 wrong_pin`, `423 staff_pin_locked` and `404` as `verify-pin`.
+- `GET /v1/business-units/:unitId/staff-sessions/current` - who is logged in, for the token in the header `x-staff-session`. `403 staff_session_not_valid` when the token names no valid session; never `401`, for the reason above.
+- `POST /v1/business-units/:unitId/staff-sessions/end` - log out the session in the header. Always `204`.
 
 No response ever contains a PIN or its hash.
 

@@ -1,0 +1,104 @@
+# ADR 0022: Receipts of the till: numbering, tax, posting, fiscalization
+
+**Status:** Accepted
+**Date:** 2026-12-07
+
+## Context
+
+ADR 0017 made us the system of record for native sales: the till issues receipts, numbers them and is responsible for fiscalizing them. It left the rules of a receipt to be written with the till. This ADR writes them, before the module exists, so that the groundwork in `financial`, `org` and `@bi/core` is built for a known target. The field-level model is in `docs/modules/till.md`.
+
+Each rule was checked on 2026-12-07 against:
+
+- **the Fiscalization Act** (Zakon o fiskalizaciji, NN 89/2025), cited below as "Act";
+- **its rulebook for receipts in final consumption** (Pravilnik o fiskalizaciji računa u krajnjoj potrošnji, NN 153/2025, with the amendment NN 97/2026 that applies from 2027-01-01), cited as "Rulebook";
+- **Remaris**, a widely used Croatian hospitality till, from its public manuals (Remaris Master and Remaris X), as evidence of what venues are used to.
+
+The law leaves several of these to the taxpayer. Where it does, the rule below is our choice and says so.
+
+## Decision
+
+### 1. Who rang it up: a staff session, not a PIN per sale
+
+The Act requires that a receipt shows the operator's mark and that the operator's OIB is sent with it (čl. 8, čl. 7 st. 1). It does not say how the operator identifies at the device. Remaris asks for the PIN once and the operator stays logged in until they log out.
+
+We do the same. A staff member identifies with name and PIN and gets a **staff session**; a sale names the session. The session belongs to `org`, lasts until log-out, and has a maximum age as a safety net. A PIN is never stored on a device and never travels with a sale.
+
+A staff member needs an OIB to ring up a sale: the OIB is a mandatory field of the receipt message (Rulebook, Privitak 1). The Act lets the taxpayer's own OIB stand in only in specific cases (čl. 8 st. 4), which a waiter is not.
+
+The operator's mark on the receipt is the staff member's name. The taxpayer's internal act must link marks to OIBs (Act čl. 8 st. 2); our data holds that link.
+
+### 2. Numbering: per cash register, without gaps, restarting each calendar year by default
+
+The Act requires a three-part number (numeric number, premises mark, device number) whose numeric part follows an unbroken sequence without gaps, per premises or per device; the taxpayer chooses which and writes the rule into an internal act (čl. 9 st. 1 to 3). Each calendar year the sequence may start from any number (čl. 9 st. 4). Restarting at 1 is therefore permitted and not required.
+
+- **Per cash register** (sequence mark `N`). It is what Remaris does, and it means two tills in a night club do not queue for one counter.
+- **Restart at 1 each calendar year** by default. The year is the calendar year of the real issue time in the venue's time zone, not of the business day: a receipt issued at 00:30 on 1 January belongs to the new year's sequence.
+- **A register's first number of a year can be set**, only before it has issued a receipt in that year. A venue that changes tills in June continues its sequence.
+- **No gaps.** The number is taken under a lock inside the transaction that stores the receipt, as one more than the register's last. A sale that fails takes no number. This is stricter than transaction numbers in the ledger, where gaps are tolerated (ADR 0016).
+- The numeric part is never 0 and has no leading zeros (Rulebook, Privitak 1; restrictive error 178).
+
+Running the sequence per premises (mark `P`) is not built. A customer whose internal act says per premises either amends it or waits for that option.
+
+### 3. Tax: per receipt and per combination of rates
+
+The receipt message carries taxes as lists per rate for the whole receipt: VAT (rate, base, amount) and consumption tax (rate, base, amount). It has no lines (Rulebook, Privitak 1; Act čl. 2 st. 1 t. 7).
+
+So the till groups a receipt's lines by their pair of rates (VAT rate, consumption tax rate) and splits each group's gross amount once, with `splitTaxInclusive` (ADR 0020). Two tax classes with the same rates are one group. The message's entry for a VAT rate is the sum over the groups with that rate.
+
+Calculating per line would round once per line and the receipt's figures would stop matching the rates. Calculating per tax class would split what the tax authority sees as one rate.
+
+Limits the tax authority enforces: the VAT rate must be one of the rates in force, and consumption tax lies between 0 % and 3 % (restrictive errors 182 to 184). The tax class in the financial core allows any rate; the fiscalization port refuses what the tax authority would.
+
+### 4. Posting: the receipt is the cause, one set of accounts per business unit
+
+- **The cause.** `transactions.source_kind` gains one value for every operational module, `module_document`, with the module's key in `source_module` and the document's id in `source_id`. The financial core learns no module names, and a document can cause at most one entry (a unique index). The receipt keeps the entry's id. This closes the backlog item "Source kind for postings made by operational modules".
+- **The accounts.** One set per business unit, in the till's settings: revenue, VAT, consumption tax, card receivables. Cash is debited to the cash register's linked account, and that leg names the register. The breakdown an owner asks for (by article group, by hour) comes from receipt lines, not from more accounts.
+- **The date.** The entry is dated with the business unit's business day (the hour its day starts, in its time zone). The Act has no such notion: a receipt must carry its real time of issue (čl. 7 st. 1 t. 1), and it does. The business day is ours, for the owner's reports; Remaris keeps one too and closes it by the venue's working hours.
+- **Never refused by bookkeeping.** A posting is refused when a Period covering its date is closed. So that this cannot stop a sale, a Period cannot be closed until two days after its last day (`docs/domain-model.md`, Period).
+
+### 5. One payment method per receipt
+
+The receipt message has one payment code: G cash, K card, T transaction account, O other. A receipt paid in more than one way must be reported as "other" (Rulebook, Privitak 1), which loses the detail. Remaris X charges one method per receipt and splits a bill into several receipts when guests pay differently.
+
+A receipt has one method, cash or card. Guests who pay differently get separate receipts.
+
+### 6. Fiscalization: save first, fiscalize after; simulated for now
+
+- **Order.** The receipt is stored, numbered and posted in one transaction. Fiscalization happens after that transaction commits, outside it. The Rulebook says the process of issuing a receipt must not be prevented by a fiscalization error (čl. 9 st. 3); a receipt that got no JIR is handed to the guest without one and delivered later, within two working days (Act čl. 21). A network call inside the transaction would also hold the numbering lock for as long as the tax authority takes to answer.
+- **The fiscal record** lives on the receipt (`fiscal_status`, `fiscal_mode`, `zki`, `jir`). `FiscalDocument` in `docs/domain-model.md` stays as designed for invoices.
+- **The simulator** is the first implementation of the port (ADR 0017). It applies the published restrictive errors and returns identifiers in the real formats. It cannot produce a real ZKI, which is a signature made with the taxpayer's certificate.
+- **The mark.** A simulated receipt carries »OVO NIJE FISKALIZIRANI RAČUN« wherever it is shown or printed. The Act uses this sentence for documents that look like receipts and are not (čl. 29).
+- **The next step** is the tax authority's own test environment, which needs a DEMO certificate issued for a real OIB (Act čl. 14 st. 4; Rulebook čl. 23, 24). Whether and when to apply for one is undecided.
+
+### 7. Safe to repeat
+
+The client sends an id of its own with each sale. A request repeated with the same id returns the receipt already issued. Without this, a tablet that retries after a dropped connection would issue a second receipt with a second number for one sale.
+
+## Alternatives considered
+
+- **The PIN with every sale.** Proposed first: stateless and simple. Rejected by the user in favour of what venues know. It would also have meant the tablet either asking for the PIN at every round or keeping it in memory.
+- **A signed token with no server record** as the staff session. Rejected: it cannot be ended. Log-out, a changed PIN and a deactivated staff member must all end a session at once.
+- **Numbers from a database sequence.** Rejected: a sequence hands out a number even when the transaction rolls back, and gaps are not allowed.
+- **Fiscalize inside the transaction.** Rejected, see 6.
+- **A source kind per module** (`till_receipt`, ...). Rejected: every new module would need a migration in the financial core, which would then know the modules by name.
+- **Accounts per tax rate or per article group.** Deferred. Nothing in the overview needs them, and they multiply setup for every venue.
+- **Date the ledger entry with the calendar day.** Rejected: a night club's Saturday would be split across two days in every report.
+
+## Consequences
+
+**Positive:**
+- Every rule a receipt follows has a place in the law or is marked as our choice.
+- A sale is one transaction: receipt, number and ledger entry exist together or not at all.
+- The simulator fails where the tax authority would, so mistakes surface before a real certificate exists.
+
+**Negative:**
+- The receipt's year for numbering (real time) and its business day can differ around New Year. Both are stored.
+- A receipt can exist for a while without a JIR. Something must send it again; until that is built, `pending` receipts are only visible, not retried.
+- Staff sessions are a second kind of session in the system, beside the tablet's sign-in.
+
+**Not decided here:**
+- Cancelling a receipt. The Act treats it as issuing a receipt (čl. 24); Remaris issues one with negative amounts in the same sequence.
+- Tips, which the Act requires to be reported (čl. 20), as a message of their own tied to a fiscalized receipt and never as a line on it.
+- Shifts and cash. The Act has rules on the cash maximum and banking cash (čl. 30, 31).
+- Working without a connection (ADR 0017, point 7).
+- For real use the customer needs an internal act (Act čl. 9 st. 3) and must report the maker of the software in ePorezna (čl. 17). Our data holds what the internal act lists.
