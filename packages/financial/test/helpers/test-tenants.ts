@@ -23,7 +23,8 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
 
 /**
  * Removes all rows belonging to the financial test tenants from
- * `transaction_legs`, `transactions`, `source_records`, `tax_classes`, `periods`,
+ * `transaction_legs`, `transactions`, `cash_registers`, `business_premises`,
+ * `source_records`, `tax_classes`, `periods`,
  * `bank_accounts`, `accounts`, `party_tax_ids`, `parties`, and
  * `legal_entities`. Uses the superuser connection because `app_service`
  * does not have DELETE on these tables (ADR 0009 — no hard deletes via
@@ -47,6 +48,9 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * have also been deleted, so the trigger function aggregates over
  * empty leg sets (sum=0=0; balanced) and the trigger passes.
  *
+ * `cash_registers` deletes right after the ledger tables: legs reference
+ * it, and it references `business_premises` and `accounts`.
+ *
  * `transactions`, `source_records`, `periods`, and `bank_accounts`
  * delete next because they reference `legal_entities` and (for
  * bank_accounts) also `parties` and `accounts` via composite FKs.
@@ -61,6 +65,16 @@ export async function cleanupFinancialTestData(superuserDb: Database): Promise<v
     await tx.execute(
       sql.raw(
         `delete from app.transactions where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
+      ),
+    );
+    await tx.execute(
+      sql.raw(
+        `delete from app.cash_registers where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
+      ),
+    );
+    await tx.execute(
+      sql.raw(
+        `delete from app.business_premises where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
       ),
     );
     await tx.execute(

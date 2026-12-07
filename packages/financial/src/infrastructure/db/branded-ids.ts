@@ -1,6 +1,8 @@
 import type {
   AccountId,
   BankAccountId,
+  BusinessPremisesId,
+  CashRegisterId,
   LegalEntityId,
   PartyId,
   PartyTaxIdId,
@@ -28,13 +30,15 @@ import { brandedIdColumn } from '@bi/db';
  *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`,
  *      `accountIdColumn`, `bankAccountIdColumn`, `periodIdColumn`,
  *      `sourceRecordIdColumn`, `transactionIdColumn`,
- *      `transactionLegIdColumn`, `taxClassIdColumn`, and other modules'
- *      equivalents).
+ *      `transactionLegIdColumn`, `taxClassIdColumn`,
+ *      `businessPremisesIdColumn`, `cashRegisterIdColumn`, and other
+ *      modules' equivalents).
  *   4. One `parse<Entity>Id` tail-attach per branded ID type
  *      (`parseLegalEntityId`, `parsePartyId`, `parsePartyTaxIdId`,
  *      `parseAccountId`, `parseBankAccountId`, `parsePeriodId`,
  *      `parseSourceRecordId`, `parseTransactionId`,
- *      `parseTransactionLegId`, `parseTaxClassId`).
+ *      `parseTransactionLegId`, `parseTaxClassId`,
+ *      `parseBusinessPremisesId`, `parseCashRegisterId`).
  *   5. One `unsafe<Entity>Id` per branded ID type — the documented
  *      escape hatch.
  *   6. Structural-parser tail-attaches inside
@@ -45,6 +49,8 @@ import { brandedIdColumn } from '@bi/db';
  *      the validated-membership boundary inside each parser.
  *   7. `parseBasisPoints` tail-attach (`@bi/core/values/basis-points.ts`),
  *      after the integer and range checks.
+ *   8. `parseBusinessPremisesCode` and `parseCashRegisterCode`
+ *      tail-attaches (`@bi/core/values/`), after their format checks.
  *
  * Each `as` is safe because validation precedes it: the column is
  * `uuid` (Drizzle narrows driver output to `string`; values originate
@@ -117,3 +123,16 @@ export const transactionLegIdColumn = brandedIdColumn<TransactionLegId>();
  * for the rationale; the contract is identical.
  */
 export const taxClassIdColumn = brandedIdColumn<TaxClassId>();
+
+/**
+ * Drizzle column type bridge for `BusinessPremisesId`. See
+ * `legalEntityIdColumn` for the rationale; the contract is identical.
+ */
+export const businessPremisesIdColumn = brandedIdColumn<BusinessPremisesId>();
+
+/**
+ * Drizzle column type bridge for `CashRegisterId`. Used for
+ * `cash_registers.id` and for the nullable
+ * `transaction_legs.cash_register_id`.
+ */
+export const cashRegisterIdColumn = brandedIdColumn<CashRegisterId>();

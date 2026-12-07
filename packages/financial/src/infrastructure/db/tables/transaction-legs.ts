@@ -4,6 +4,7 @@ import { bigint, integer, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-co
 import {
   accountIdColumn,
   bankAccountIdColumn,
+  cashRegisterIdColumn,
   legalEntityIdColumn,
   partyIdColumn,
   transactionIdColumn,
@@ -49,9 +50,9 @@ export type LegDirection = (typeof LEG_DIRECTIONS)[number];
  * `amount` is bigint minor units, always positive. Sign-via-direction.
  * The DB CHECK `transaction_legs_amount_positive_check` enforces this.
  *
- * `cash_register_id` is currently un-FK'd: the CashRegister entity
- * doesn't exist yet. When it lands, a future migration adds the FK.
- * See backlog.
+ * `cash_register_id` names the cash register a leg concerns, when it
+ * concerns one. Composite FK to `cash_registers` since migration 0018,
+ * so the register is always in the leg's legal entity.
  *
  * `tags` is the LOB-module integration point. Module-owned namespaces
  * (e.g., `'coffee_shop.shop_id'`, `'construction.project_id'`) prevent
@@ -74,9 +75,7 @@ export const transactionLegs = appSchema.table('transaction_legs', {
   amount: bigint('amount', { mode: 'bigint' }).notNull(),
   partyId: partyIdColumn('party_id'),
   bankAccountId: bankAccountIdColumn('bank_account_id'),
-  // Un-branded until CashRegister entity lands; the column is plain uuid
-  // with no FK. Domain type carries it as `string | null`.
-  cashRegisterId: uuid('cash_register_id'),
+  cashRegisterId: cashRegisterIdColumn('cash_register_id'),
   tags: jsonb('tags').notNull().default(sql`'{}'::jsonb`),
   description: text('description'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -53,7 +53,7 @@ import {
  *   400 - malformed request, or legs that break a posting rule (too
  *         few, a non-positive amount, debits unequal to credits)
  *   404 - not found or in another tenant; also a legal entity, account,
- *         party or bank account named in the request
+ *         party, bank account or cash register named in the request
  *   409 - the request is well formed but the ledger's state refuses it:
  *         period closed or locked, account inactive, not postable or in
  *         another currency, already reversed, or itself a reversal
@@ -126,6 +126,12 @@ export const transactionsRoutes: FastifyPluginAsync<TransactionsRoutesOptions> =
             lineNumber: e.lineNumber,
             details: e.details,
           });
+        case 'InvalidCashRegisterId':
+          return reply.code(400).send({
+            error: 'invalid_cash_register_id',
+            lineNumber: e.lineNumber,
+            details: e.details,
+          });
       }
     }
 
@@ -192,6 +198,8 @@ function replyWithPostError(reply: FastifyReply, e: PostTransactionError): Fasti
       return reply.code(404).send({ error: 'party_not_found', ...e });
     case 'BankAccountNotFound':
       return reply.code(404).send({ error: 'bank_account_not_found', ...e });
+    case 'CashRegisterNotFound':
+      return reply.code(404).send({ error: 'cash_register_not_found', ...e });
     case 'AccountInactive':
     case 'AccountNotPostable':
     case 'AccountCurrencyMismatch':

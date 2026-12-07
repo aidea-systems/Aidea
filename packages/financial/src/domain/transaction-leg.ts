@@ -1,6 +1,7 @@
 import type {
   AccountId,
   BankAccountId,
+  CashRegisterId,
   LegalEntityId,
   PartyId,
   TransactionId,
@@ -32,12 +33,8 @@ export type { LegDirection };
  * transactions.
  *
  * `partyId`, `bankAccountId`, `cashRegisterId` are nullable; the
- * composite FKs to `parties` / `bank_accounts` use MATCH SIMPLE so the
- * FK skips when the column is null.
- *
- * `cashRegisterId` is `string | null` (un-branded) — the CashRegister
- * entity doesn't exist yet. When it lands, this field becomes
- * `CashRegisterId | null`. See backlog.
+ * composite FKs to `parties` / `bank_accounts` / `cash_registers` use
+ * MATCH SIMPLE so the FK skips when the column is null.
  *
  * `tags` is the LOB-module integration point. Module-owned namespaces
  * (e.g., `'coffee_shop.shop_id'`, `'construction.project_id'`) prevent
@@ -58,7 +55,7 @@ export type TransactionLeg = {
   readonly amount: bigint;
   readonly partyId: PartyId | null;
   readonly bankAccountId: BankAccountId | null;
-  readonly cashRegisterId: string | null;
+  readonly cashRegisterId: CashRegisterId | null;
   readonly tags: Record<string, unknown>;
   readonly description: string | null;
   readonly createdAt: Date;
@@ -81,7 +78,7 @@ export function parseLegDirection(raw: unknown): LegDirection {
 /**
  * Row → domain mapper. Drizzle's branded `customType.fromDriver` brands
  * `id`, `legalEntityId`, `transactionId`, `accountId`, `partyId`,
- * `bankAccountId`; we still need to:
+ * `bankAccountId`, `cashRegisterId`; we still need to:
  *   - Parse `direction` into the closed-enum union.
  *   - Cast `tags` to `Record<string, unknown>` (no shape parsing — tag
  *     namespaces are LOB-module-owned).

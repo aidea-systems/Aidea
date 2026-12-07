@@ -61,6 +61,8 @@ export {
   type LegDirection,
 } from './infrastructure/db/tables/transaction-legs.js';
 export { taxClasses } from './infrastructure/db/tables/tax-classes.js';
+export { businessPremises } from './infrastructure/db/tables/business-premises.js';
+export { cashRegisters } from './infrastructure/db/tables/cash-registers.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -100,6 +102,19 @@ export type {
   UpdatableTaxClassFields,
 } from './domain/tax-class.js';
 export { TAX_CLASS_NAME_MAX_LENGTH } from './domain/tax-class.js';
+export type {
+  BusinessPremises,
+  PremisesAddress,
+  UpdatableBusinessPremisesFields,
+} from './domain/business-premises.js';
+export {
+  ADDRESS_CITY_MAX_LENGTH,
+  ADDRESS_POSTAL_CODE_MAX_LENGTH,
+  ADDRESS_STREET_MAX_LENGTH,
+  BUSINESS_PREMISES_NAME_MAX_LENGTH,
+} from './domain/business-premises.js';
+export type { CashRegister, UpdatableCashRegisterFields } from './domain/cash-register.js';
+export { CASH_REGISTER_NAME_MAX_LENGTH } from './domain/cash-register.js';
 
 // Repositories.
 export {
@@ -238,6 +253,24 @@ export {
   listTaxClasses,
 } from './infrastructure/repositories/tax-class-repository.js';
 
+export {
+  type BusinessPremisesInsertData,
+  type BusinessPremisesListFilters,
+  type BusinessPremisesCursor,
+  type BusinessPremisesPage,
+  findBusinessPremisesById,
+  listBusinessPremises,
+} from './infrastructure/repositories/business-premises-repository.js';
+
+export {
+  type CashRegisterInsertData,
+  type CashRegisterListFilters,
+  type CashRegisterCursor,
+  type CashRegisterPage,
+  findCashRegisterById,
+  listCashRegisters,
+} from './infrastructure/repositories/cash-register-repository.js';
+
 // Services.
 export {
   type CreateLegalEntityInput,
@@ -333,6 +366,42 @@ export {
   type ReactivateTaxClassError,
   reactivateTaxClass,
 } from './services/reactivate-tax-class.js';
+
+export {
+  type CreateBusinessPremisesInput,
+  type CreateBusinessPremisesError,
+  createBusinessPremises,
+} from './services/create-business-premises.js';
+export {
+  type UpdateBusinessPremisesError,
+  updateBusinessPremises,
+} from './services/update-business-premises.js';
+export {
+  type DeactivateBusinessPremisesError,
+  deactivateBusinessPremises,
+} from './services/deactivate-business-premises.js';
+export {
+  type ReactivateBusinessPremisesError,
+  reactivateBusinessPremises,
+} from './services/reactivate-business-premises.js';
+
+export {
+  type CreateCashRegisterInput,
+  type CreateCashRegisterError,
+  createCashRegister,
+} from './services/create-cash-register.js';
+export {
+  type UpdateCashRegisterError,
+  updateCashRegister,
+} from './services/update-cash-register.js';
+export {
+  type DeactivateCashRegisterError,
+  deactivateCashRegister,
+} from './services/deactivate-cash-register.js';
+export {
+  type ReactivateCashRegisterError,
+  reactivateCashRegister,
+} from './services/reactivate-cash-register.js';
 
 // Ledger writes. These two take the caller's open TenantTx, not a
 // Database: see the JSDoc on postTransaction.

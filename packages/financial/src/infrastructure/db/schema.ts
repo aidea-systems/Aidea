@@ -32,3 +32,5 @@ export { sourceRecords } from './tables/source-records.js';
 export { transactions } from './tables/transactions.js';
 export { transactionLegs } from './tables/transaction-legs.js';
 export { taxClasses } from './tables/tax-classes.js';
+export { businessPremises } from './tables/business-premises.js';
+export { cashRegisters } from './tables/cash-registers.js';

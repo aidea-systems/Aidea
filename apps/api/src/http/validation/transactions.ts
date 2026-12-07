@@ -9,6 +9,7 @@ import {
   ok,
   parseAccountId,
   parseBankAccountId,
+  parseCashRegisterId,
   parseLegalEntityId,
   parsePartyId,
   parseTransactionId,
@@ -187,6 +188,7 @@ const legSchema = z
     amount: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
     partyId: z.string().optional(),
     bankAccountId: z.string().optional(),
+    cashRegisterId: z.string().optional(),
     tags: z.record(z.string(), z.unknown()).optional(),
     description: z.string().optional(),
   })
@@ -214,7 +216,8 @@ export type PostTransactionValidationError =
   | { kind: 'InvalidLegalEntityId'; details: InvalidIdError }
   | { kind: 'InvalidAccountId'; lineNumber: number; details: InvalidIdError }
   | { kind: 'InvalidPartyId'; lineNumber: number; details: InvalidIdError }
-  | { kind: 'InvalidBankAccountId'; lineNumber: number; details: InvalidIdError };
+  | { kind: 'InvalidBankAccountId'; lineNumber: number; details: InvalidIdError }
+  | { kind: 'InvalidCashRegisterId'; lineNumber: number; details: InvalidIdError };
 
 export function parsePostTransactionBody(
   raw: unknown,
@@ -261,6 +264,17 @@ export function parsePostTransactionBody(
         });
       }
       leg.bankAccountId = bankAccountIdResult.value;
+    }
+    if (rawLeg.cashRegisterId !== undefined) {
+      const cashRegisterIdResult = parseCashRegisterId(rawLeg.cashRegisterId);
+      if (!isOk(cashRegisterIdResult)) {
+        return err({
+          kind: 'InvalidCashRegisterId',
+          lineNumber,
+          details: cashRegisterIdResult.error,
+        });
+      }
+      leg.cashRegisterId = cashRegisterIdResult.value;
     }
     if (rawLeg.tags !== undefined) leg.tags = rawLeg.tags;
     if (rawLeg.description !== undefined) leg.description = rawLeg.description;

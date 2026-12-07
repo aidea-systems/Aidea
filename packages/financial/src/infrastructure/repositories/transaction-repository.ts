@@ -1,6 +1,7 @@
 import type {
   AccountId,
   BankAccountId,
+  CashRegisterId,
   Currency,
   LegalEntityId,
   PartyId,
@@ -68,9 +69,6 @@ export type TransactionPage = {
  * One leg as the repository writes it. `lineNumber` is not here: legs
  * are numbered from 1 in array order by `insertTransactionWithLegs`.
  *
- * `cashRegisterId` exists so a reversal can copy it from the original.
- * The posting service does not accept it from callers until the
- * CashRegister entity exists.
  */
 export type TransactionLegInsertData = {
   accountId: AccountId;
@@ -78,7 +76,7 @@ export type TransactionLegInsertData = {
   amount: bigint;
   partyId: PartyId | null;
   bankAccountId: BankAccountId | null;
-  cashRegisterId: string | null;
+  cashRegisterId: CashRegisterId | null;
   tags: Record<string, unknown>;
   description: string | null;
 };

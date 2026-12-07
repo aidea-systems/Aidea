@@ -1,6 +1,7 @@
 import type {
   AccountId,
   BankAccountId,
+  CashRegisterId,
   Currency,
   LegalEntityId,
   Money,
@@ -38,6 +39,7 @@ export type PostTransactionLegInput = {
   amount: Money;
   partyId?: PartyId;
   bankAccountId?: BankAccountId;
+  cashRegisterId?: CashRegisterId;
   tags?: Record<string, unknown>;
   description?: string;
 };
@@ -76,8 +78,9 @@ export type PeriodNotOpenError = {
  * Why a posting was refused. `lineNumber` is the leg's position in the
  * input, counted from 1.
  *
- * `AccountNotFound`, `PartyNotFound` and `BankAccountNotFound` also
- * cover a row that exists but belongs to another legal entity.
+ * `AccountNotFound`, `PartyNotFound`, `BankAccountNotFound` and
+ * `CashRegisterNotFound` also cover a row that exists but belongs to
+ * another legal entity.
  */
 export type PostTransactionError =
   | { kind: 'LegalEntityNotFound'; legalEntityId: LegalEntityId }
@@ -97,6 +100,7 @@ export type PostTransactionError =
     }
   | { kind: 'PartyNotFound'; lineNumber: number; partyId: PartyId }
   | { kind: 'BankAccountNotFound'; lineNumber: number; bankAccountId: BankAccountId }
+  | { kind: 'CashRegisterNotFound'; lineNumber: number; cashRegisterId: CashRegisterId }
   | PeriodNotOpenError;
 
 /**

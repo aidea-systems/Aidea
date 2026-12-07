@@ -6,6 +6,7 @@ import type { TransactionLeg } from '../domain/transaction-leg.js';
 import { type Transaction, assertCalendarDate } from '../domain/transaction.js';
 import { findAccountsByIdsIncludingInactive } from '../infrastructure/repositories/account-repository.js';
 import { findBankAccountById } from '../infrastructure/repositories/bank-account-repository.js';
+import { findCashRegisterById } from '../infrastructure/repositories/cash-register-repository.js';
 import { findLegalEntityById } from '../infrastructure/repositories/legal-entity-repository.js';
 import { findPartyById } from '../infrastructure/repositories/party-repository.js';
 import { insertTransactionWithLegs } from '../infrastructure/repositories/transaction-repository.js';
@@ -36,7 +37,8 @@ export type PostedTransaction = {
  *     aborted the transaction by then, so there is nothing to recover.
  *
  * Order of work: leg rules that need no database, the legal entity,
- * the accounts, parties and bank accounts, the Period rule (which locks
+ * the accounts, parties, bank accounts and cash registers, the Period
+ * rule (which locks
  * the covering Periods), then the number lock and the inserts. The
  * number lock comes last so that a refused posting never waits for it.
  *
@@ -90,9 +92,10 @@ export async function postTransaction(
     }
   }
 
-  // Parties and bank accounts only have to exist in this legal entity.
-  // They may be inactive: money still moves with a customer we no
-  // longer trade with.
+  // Parties, bank accounts and cash registers only have to exist in
+  // this legal entity. They may be inactive: money still moves with a
+  // customer we no longer trade with, and a shortage found in a closed
+  // till is still booked against it.
   for (const [index, leg] of input.legs.entries()) {
     const lineNumber = index + 1;
     if (leg.partyId !== undefined) {
@@ -105,6 +108,16 @@ export async function postTransaction(
       const bankAccount = await findBankAccountById(tx, leg.bankAccountId);
       if (bankAccount === null || bankAccount.legalEntityId !== input.legalEntityId) {
         return err({ kind: 'BankAccountNotFound', lineNumber, bankAccountId: leg.bankAccountId });
+      }
+    }
+    if (leg.cashRegisterId !== undefined) {
+      const cashRegister = await findCashRegisterById(tx, leg.cashRegisterId);
+      if (cashRegister === null || cashRegister.legalEntityId !== input.legalEntityId) {
+        return err({
+          kind: 'CashRegisterNotFound',
+          lineNumber,
+          cashRegisterId: leg.cashRegisterId,
+        });
       }
     }
   }
@@ -130,7 +143,7 @@ export async function postTransaction(
       amount: leg.amount.amount,
       partyId: leg.partyId ?? null,
       bankAccountId: leg.bankAccountId ?? null,
-      cashRegisterId: null,
+      cashRegisterId: leg.cashRegisterId ?? null,
       tags: leg.tags ?? {},
       description: leg.description ?? null,
     })),

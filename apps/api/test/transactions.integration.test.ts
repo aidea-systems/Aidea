@@ -34,6 +34,8 @@ async function cleanupTestData(db: Database): Promise<void> {
     for (const table of [
       'transaction_legs',
       'transactions',
+      'cash_registers',
+      'business_premises',
       'periods',
       'accounts',
       'party_tax_ids',
@@ -214,6 +216,30 @@ describe('POST /v1/transactions', () => {
     expect(fetched.body).toEqual(res.body);
   });
 
+  it('stores the cash register a leg names', async () => {
+    const premises = await created(tokenA, '/v1/business-premises', {
+      legalEntityId: ledger.legalEntityId,
+      code: 'POSL1',
+      name: 'Caffe bar Centar',
+      address: { street: 'Ilica 1', postalCode: '10000', city: 'Zagreb', country: 'HR' },
+    });
+    const register = await created(tokenA, '/v1/cash-registers', {
+      businessPremisesId: premises.id,
+      code: '1',
+      name: 'Šank',
+      currency: 'EUR',
+    });
+
+    const res = await call(
+      'POST',
+      tokenA,
+      '/v1/transactions',
+      twoLegs({ cashRegisterId: register.id }),
+    );
+    expect(res.status).toBe(201);
+    expect((res.body.legs as Json[]).map((l) => l.cashRegisterId)).toEqual([register.id, null]);
+  });
+
   it('numbers consecutive entries', async () => {
     const first = await created(tokenA, '/v1/transactions', saleBody());
     const second = await created(tokenA, '/v1/transactions', saleBody());
@@ -232,7 +258,6 @@ describe('POST /v1/transactions', () => {
       twoLegs({ amount: 12.5 }), // minor units are integers
       twoLegs({ amount: '500' }),
       twoLegs({ direction: 'left' }),
-      twoLegs({ cashRegisterId: MISSING_UUID }), // not accepted yet
       { ...saleBody(), legs: undefined },
     ];
     for (const payload of malformed) {
@@ -249,6 +274,7 @@ describe('POST /v1/transactions', () => {
       [{ accountId: 'nope' }, 'invalid_account_id'],
       [{ partyId: 'nope' }, 'invalid_party_id'],
       [{ bankAccountId: 'nope' }, 'invalid_bank_account_id'],
+      [{ cashRegisterId: 'nope' }, 'invalid_cash_register_id'],
     ];
     for (const [debit, error] of cases) {
       const res = await call('POST', tokenA, '/v1/transactions', twoLegs(debit));
@@ -290,7 +316,7 @@ describe('POST /v1/transactions', () => {
     expect(zero.body).toMatchObject({ error: 'NonPositiveLegAmount', lineNumber: 1 });
   });
 
-  it('answers 404 for a legal entity, account, party or bank account it cannot find', async () => {
+  it('answers 404 for a legal entity, account, party, bank account or cash register it cannot find', async () => {
     const le = await call(
       'POST',
       tokenA,
@@ -303,6 +329,7 @@ describe('POST /v1/transactions', () => {
       [{ accountId: MISSING_UUID }, 'account_not_found'],
       [{ partyId: MISSING_UUID }, 'party_not_found'],
       [{ bankAccountId: MISSING_UUID }, 'bank_account_not_found'],
+      [{ cashRegisterId: MISSING_UUID }, 'cash_register_not_found'],
     ];
     for (const [debit, error] of cases) {
       const res = await call('POST', tokenA, '/v1/transactions', twoLegs(debit));
