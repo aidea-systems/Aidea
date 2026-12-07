@@ -14,6 +14,7 @@ import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
 import { moduleSwitchesRoutes } from './http/routes/org/module-switches.js';
+import { staffRoutes } from './http/routes/org/staff.js';
 import { overviewRoutes } from './http/routes/overview.js';
 import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
@@ -42,11 +43,18 @@ export interface BuildAppOptions {
    * before any exists.
    */
   modules?: { registry: ModuleRegistry; presets: readonly Preset[] };
+  /**
+   * The current time, for the few places that need it (PIN lockouts).
+   * Defaults to the real clock; tests pass their own so that time can
+   * be moved instead of waited for.
+   */
+  clock?: () => Date;
 }
 
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify(opts.fastify ?? { logger: false });
   const modules = opts.modules ?? { registry: moduleRegistry, presets };
+  const clock = opts.clock ?? (() => new Date());
 
   // Encapsulation is the gating mechanism for unauthenticated routes.
   // Public routes (healthRoutes) register at the outer scope; everything
@@ -85,6 +93,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       deps: { modules: modules.registry },
       presets: modules.presets,
     });
+    await protectedScope.register(staffRoutes, { userDb: opts.userDb, clock });
     // catalog module: the first switchable one. Its routes sit behind the
     // module guard; its calls into org and financial go through their
     // -api interfaces, with the implementations handed over here.

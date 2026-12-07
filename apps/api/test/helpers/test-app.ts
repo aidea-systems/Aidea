@@ -13,10 +13,14 @@ import { TEST_JWT_SECRET, TEST_SUPABASE_URL } from './sign-jwt.js';
  *
  * `overrides.modules` replaces the module registry and preset list, for
  * suites that need switchable modules before any real one exists.
+ * `overrides.clock` replaces the clock, for suites that test something
+ * time-dependent (PIN lockouts) by moving time instead of waiting.
  *
  * Returns the app and both DB clients for fixture setup.
  */
-export async function buildTestApp(overrides: Pick<BuildAppOptions, 'modules'> = {}): Promise<{
+export async function buildTestApp(
+  overrides: Pick<BuildAppOptions, 'modules' | 'clock'> = {},
+): Promise<{
   app: FastifyInstance;
   serviceDb: Database;
   userDb: Database;
