@@ -12,6 +12,7 @@ import { createLegalEntity, legalEntityLookup } from '@bi/financial';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  type Industry,
   type ModuleState,
   checkModuleAccess,
   createBusinessUnit,
@@ -84,12 +85,16 @@ async function legalEntityA(): Promise<LegalEntityId> {
   return legalEntityOfA;
 }
 
-/** A fresh unit in tenant A, optionally from a preset. */
-async function unit(name: string, presetKey?: string): Promise<BusinessUnitId> {
+/**
+ * A fresh unit in tenant A. Its industry decides the preset: in the
+ * fixture list `hotel` switches nothing on, `cafe` catalog and till,
+ * `restaurant` all three.
+ */
+async function unit(name: string, industry: Industry = 'hotel'): Promise<BusinessUnitId> {
   const le = await legalEntityA();
-  const input =
-    presetKey === undefined ? { legalEntityId: le, name } : { legalEntityId: le, name, presetKey };
-  const result = await asA(() => createBusinessUnit(userDb, createDeps, input));
+  const result = await asA(() =>
+    createBusinessUnit(userDb, createDeps, { legalEntityId: le, name, industry }),
+  );
   if (!isOk(result)) throw new Error(`fixture business unit: ${JSON.stringify(result.error)}`);
   return result.value.id;
 }
@@ -242,7 +247,7 @@ describe('disableModule', () => {
   });
 
   it('is allowed for an inactive unit', async () => {
-    const id = await unit('Ljetna terasa', 'cafe-bar');
+    const id = await unit('Ljetna terasa', 'cafe');
     await asA(() => deactivateBusinessUnit(userDb, id));
 
     const result = await asA(() => disableModule(userDb, switchDeps, id, 'till'));
@@ -277,21 +282,32 @@ describe('presets at creation', () => {
     });
   });
 
-  it('rejects an unknown preset and creates nothing', async () => {
-    const le = await legalEntityA();
+  it('switches nothing on for an industry whose preset is empty', async () => {
+    const id = await unit('Hotel Dunav', 'hotel');
 
-    const result = await asA(() =>
-      createBusinessUnit(userDb, createDeps, {
-        legalEntityId: le,
-        name: 'Noćni klub Aurora',
-        presetKey: 'night-club',
-      }),
+    const states = await asA(() => getModuleStates(userDb, switchDeps, id));
+    expect(isOk(states) && on(states.value)).toEqual(['financial', 'org']);
+    const rows = await superuserDb.execute(
+      sql`select count(*)::int as n from app.business_unit_modules where business_unit_id = ${id}`,
     );
+    expect(rows[0]?.n).toBe(0);
+  });
 
-    expect(isErr(result) && result.error).toEqual({
-      kind: 'UnknownPreset',
-      presetKey: 'night-club',
-    });
+  it('throws, and creates nothing, when the preset list has none for the industry', async () => {
+    const le = await legalEntityA();
+    // A list that would not have passed validatePresets at startup.
+    const broken = { ...createDeps, presets: fixturePresets.filter((p) => p.key !== 'nightclub') };
+
+    await expect(
+      asA(() =>
+        createBusinessUnit(userDb, broken, {
+          legalEntityId: le,
+          name: 'Noćni klub Aurora',
+          industry: 'nightclub',
+        }),
+      ),
+    ).rejects.toThrow(/no preset for industry "nightclub"/);
+
     const rows = await superuserDb.execute(
       sql`select count(*)::int as n from app.business_units where tenant_id = ${ORG_TENANT_A}`,
     );
@@ -307,7 +323,7 @@ describe('presets at creation', () => {
       createBusinessUnit(userDb, createDeps, {
         legalEntityId: le,
         name: 'Restoran Stari grad',
-        presetKey: 'cafe-bar',
+        industry: 'cafe',
       }),
     );
 
@@ -328,13 +344,13 @@ describe('checkModuleAccess', () => {
   const B = { tenant: ORG_TENANT_B, user: ORG_USER_B };
 
   it('passes for a module that is on and returns the business unit', async () => {
-    const id = await unit('Caffe bar Centar', 'cafe-bar');
+    const id = await unit('Caffe bar Centar', 'cafe');
     const result = await check(A, id, 'till');
     expect(isOk(result) && result.value).toMatchObject({ id, name: 'Caffe bar Centar' });
   });
 
   it('refuses a module that is off, whether never switched or switched off', async () => {
-    const id = await unit('Caffe bar Centar', 'cafe-bar');
+    const id = await unit('Caffe bar Centar', 'cafe');
 
     const never = await check(A, id, 'table-service');
     expect(isErr(never) && never.error).toEqual({
@@ -349,7 +365,7 @@ describe('checkModuleAccess', () => {
   });
 
   it('always passes for an always-on module, and for an inactive unit whose module is on', async () => {
-    const id = await unit('Ljetna terasa', 'cafe-bar');
+    const id = await unit('Ljetna terasa', 'cafe');
     expect(isOk(await check(A, id, 'org'))).toBe(true);
 
     await asA(() => deactivateBusinessUnit(userDb, id));
@@ -357,7 +373,7 @@ describe('checkModuleAccess', () => {
   });
 
   it('reports a unit of another tenant as not found', async () => {
-    const id = await unit('Caffe bar Centar', 'cafe-bar');
+    const id = await unit('Caffe bar Centar', 'cafe');
     const result = await check(B, id, 'till');
     expect(isErr(result) && result.error.kind).toBe('BusinessUnitNotFound');
   });
@@ -370,7 +386,7 @@ describe('checkModuleAccess', () => {
 
 describe('tenant isolation (RLS)', () => {
   it('hides switches from another tenant and refuses its changes', async () => {
-    const id = await unit('Caffe bar Centar', 'cafe-bar');
+    const id = await unit('Caffe bar Centar', 'cafe');
 
     const states = await asB(() => getModuleStates(userDb, switchDeps, id));
     expect(isErr(states) && states.error.kind).toBe('BusinessUnitNotFound');
@@ -450,7 +466,7 @@ describe('database invariants', () => {
       constraint_name: 'business_unit_modules_business_unit_fk',
     });
 
-    const id = await unit('Caffe bar Centar', 'cafe-bar');
+    const id = await unit('Caffe bar Centar', 'cafe');
     for (const db of [userDb, serviceDb]) {
       await expect(
         withExplicitTenant(db, ORG_TENANT_A, ORG_USER_A, (tx) =>

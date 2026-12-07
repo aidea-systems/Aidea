@@ -1,7 +1,12 @@
 import type { BusinessUnitId, LegalEntityId } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, sql } from 'drizzle-orm';
-import { type BusinessUnit, rowToBusinessUnit } from '../../domain/business-unit.js';
+import {
+  type BusinessUnit,
+  type UpdatableBusinessUnitFields,
+  rowToBusinessUnit,
+} from '../../domain/business-unit.js';
+import type { Industry } from '../../domain/industry.js';
 import { businessUnits } from '../db/tables/business-units.js';
 
 export const DEFAULT_LIST_LIMIT = 50;
@@ -11,6 +16,11 @@ export type BusinessUnitInsertData = {
   tenantId: string;
   legalEntityId: LegalEntityId;
   name: string;
+  industry: Industry;
+  parentUnitId: BusinessUnitId | null;
+  city: string | null;
+  address: string | null;
+  businessDayStartHour: number;
   metadata: Record<string, unknown>;
 };
 
@@ -34,6 +44,11 @@ export async function insertBusinessUnit(
       tenantId: data.tenantId,
       legalEntityId: data.legalEntityId,
       name: data.name,
+      industry: data.industry,
+      parentUnitId: data.parentUnitId,
+      city: data.city,
+      address: data.address,
+      businessDayStartHour: data.businessDayStartHour,
       metadata: data.metadata,
     })
     .returning();
@@ -74,14 +89,24 @@ export async function lockBusinessUnitById(
   return row ? rowToBusinessUnit(row) : null;
 }
 
-/** Partial update over the mutable fields (ADR 0013). Empty input issues no UPDATE. */
+/**
+ * Partial update over the mutable fields (ADR 0013). Empty input issues
+ * no UPDATE. For `city` and `address`, `null` clears the value and
+ * leaving the key out keeps it.
+ */
 export async function updateBusinessUnitFields(
   tx: TenantTx,
   id: BusinessUnitId,
-  fields: { name?: string; metadata?: Record<string, unknown> },
+  fields: Partial<UpdatableBusinessUnitFields>,
 ): Promise<void> {
   const set: Record<string, unknown> = {};
   if (fields.name !== undefined) set.name = fields.name;
+  if (fields.industry !== undefined) set.industry = fields.industry;
+  if (fields.city !== undefined) set.city = fields.city;
+  if (fields.address !== undefined) set.address = fields.address;
+  if (fields.businessDayStartHour !== undefined) {
+    set.businessDayStartHour = fields.businessDayStartHour;
+  }
   if (fields.metadata !== undefined) set.metadata = fields.metadata;
 
   if (Object.keys(set).length === 0) return;

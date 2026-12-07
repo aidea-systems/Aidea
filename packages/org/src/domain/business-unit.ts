@@ -1,29 +1,44 @@
 import type { BusinessUnitId, LegalEntityId } from '@bi/core';
 import type { businessUnits } from '../infrastructure/db/tables/business-units.js';
+import { type Industry, parseIndustryFromDb } from './industry.js';
 
 /**
- * Longest allowed business unit name. Paired with the DB CHECK
- * `business_units_name_check` in migration 0000; see the comment there
- * for what changing it involves (ADR 0012).
+ * Length limits. Paired with the DB CHECKs `business_units_name_check`
+ * (migration 0000) and `business_units_location_check` (migration 0004);
+ * see the comments there for what changing one involves (ADR 0012).
  */
 export const BUSINESS_UNIT_NAME_MAX_LENGTH = 120;
+export const BUSINESS_UNIT_CITY_MAX_LENGTH = 100;
+export const BUSINESS_UNIT_ADDRESS_MAX_LENGTH = 200;
 
 /**
  * Domain shape of a BusinessUnit row. See docs/modules/org.md.
  *
- * `legalEntityId` is create-only: it is absent from
- * `UpdatableBusinessUnitFields`, so the type system keeps
- * `updateBusinessUnit` from changing it.
+ * `legalEntityId` and `parentUnitId` are create-only: both are absent
+ * from `UpdatableBusinessUnitFields`, so the type system keeps
+ * `updateBusinessUnit` from changing them. `parentUnitId` is set for an
+ * outlet, a unit inside another one; outlets are one level deep.
  *
- * `name` is stored trimmed. Callers trim at their boundary (the HTTP
- * layer does); the DB CHECK rejects a name that still has surrounding
- * whitespace.
+ * `industry` says which screens the frontend opens for the unit. It is
+ * data: backend code must not branch on it to decide what a unit can
+ * do. That is what the module switches are for.
+ *
+ * `businessDayStartHour` is 0 to 23, in the venue's local time.
+ *
+ * `name`, `city` and `address` are stored trimmed. Callers trim at
+ * their boundary (the HTTP layer does); the DB CHECKs reject a value
+ * that still has surrounding whitespace.
  */
 export type BusinessUnit = {
   readonly id: BusinessUnitId;
   readonly tenantId: string;
   readonly legalEntityId: LegalEntityId;
   readonly name: string;
+  readonly industry: Industry;
+  readonly parentUnitId: BusinessUnitId | null;
+  readonly city: string | null;
+  readonly address: string | null;
+  readonly businessDayStartHour: number;
   readonly isActive: boolean;
   readonly deactivatedAt: Date | null;
   readonly metadata: Record<string, unknown>;
@@ -33,17 +48,25 @@ export type BusinessUnit = {
 
 /**
  * The exact set of fields `updateBusinessUnit` may change, per ADR 0013.
- * `metadata` replaces wholesale; it is not merged.
+ * `city` and `address` take `null` to clear them. `metadata` replaces
+ * wholesale; it is not merged.
+ *
+ * Changing `industry` changes which screens open. It does not touch the
+ * unit's module switches.
  */
 export type UpdatableBusinessUnitFields = {
   name: string;
+  industry: Industry;
+  city: string | null;
+  address: string | null;
+  businessDayStartHour: number;
   metadata: Record<string, unknown>;
 };
 
 /**
- * Row to domain mapper. The branded column types already brand `id` and
- * `legalEntityId`, and the table declares `metadata` as an untyped
- * record, so nothing needs casting here.
+ * Row to domain mapper. The branded column types already brand the ids,
+ * and the table declares `metadata` as an untyped record; only
+ * `industry` needs narrowing.
  */
 export function rowToBusinessUnit(row: typeof businessUnits.$inferSelect): BusinessUnit {
   return {
@@ -51,6 +74,11 @@ export function rowToBusinessUnit(row: typeof businessUnits.$inferSelect): Busin
     tenantId: row.tenantId,
     legalEntityId: row.legalEntityId,
     name: row.name,
+    industry: parseIndustryFromDb(row.industry, row.id),
+    parentUnitId: row.parentUnitId,
+    city: row.city,
+    address: row.address,
+    businessDayStartHour: row.businessDayStartHour,
     isActive: row.isActive,
     deactivatedAt: row.deactivatedAt,
     metadata: row.metadata,

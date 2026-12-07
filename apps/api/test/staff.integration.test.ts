@@ -146,10 +146,22 @@ beforeEach(async () => {
     oib: OIB_COMPANY,
   });
   cafe = String(
-    (await created(tokenA, '/v1/business-units', { legalEntityId: le.id, name: 'Caffe bar' })).id,
+    (
+      await created(tokenA, '/v1/business-units', {
+        legalEntityId: le.id,
+        name: 'Caffe bar',
+        industry: 'cafe',
+      })
+    ).id,
   );
   restaurant = String(
-    (await created(tokenA, '/v1/business-units', { legalEntityId: le.id, name: 'Restoran' })).id,
+    (
+      await created(tokenA, '/v1/business-units', {
+        legalEntityId: le.id,
+        name: 'Restoran',
+        industry: 'restaurant',
+      })
+    ).id,
   );
 });
 

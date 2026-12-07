@@ -23,23 +23,27 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
 ]);
 
 /**
- * Starting sets of modules for a type of business ("cafe/bar",
- * "restaurant"), applied when a business unit is created. See "Preset"
- * in docs/modules/org.md.
+ * The starting set of modules for each industry, switched on when a
+ * business unit of that industry is created. See "Preset" in
+ * docs/modules/org.md.
  *
  * The list lives here and not in the org module because it names modules
  * that depend on org.
  *
- * Both presets contain only `catalog` so far, the one switchable module
- * that exists. They grow as `till` and `table-service` are built. A unit
- * created from a preset before then does not gain the new modules by
- * itself; they are switched on for it.
+ * `catalog` is the one switchable module that exists, so that is all a
+ * preset can contain so far; a hotel has no use for it and starts with
+ * nothing. The presets grow as `till`, `table-service` and the hotel's
+ * modules are built. A unit created before a module was added to its
+ * preset does not gain it by itself; it is switched on for that unit.
  *
- * Checked against the registry at import time; an invalid list throws,
- * so the process refuses to boot.
+ * Checked against the registry and the list of industries at import
+ * time; a list that is invalid, or that leaves an industry without a
+ * preset, throws, so the process refuses to boot.
  */
 export const presets: readonly Preset[] = [
-  { key: 'cafe-bar', name: 'Cafe / bar', modules: ['catalog'] },
+  { key: 'hotel', name: 'Hotel', modules: [] },
+  { key: 'cafe', name: 'Cafe', modules: ['catalog'] },
   { key: 'restaurant', name: 'Restaurant', modules: ['catalog'] },
+  { key: 'nightclub', name: 'Night club', modules: ['catalog'] },
 ];
 validatePresets(moduleRegistry, presets);

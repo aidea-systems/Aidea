@@ -1,5 +1,6 @@
 import { createModuleRegistry } from '@bi/core';
 import { describe, expect, it } from 'vitest';
+import type { Industry } from './industry.js';
 import {
   InvalidPresetError,
   type Preset,
@@ -15,47 +16,54 @@ const registry = createModuleRegistry([
   { key: 'table-service', alwaysOn: false, dependsOn: ['till'] },
 ]);
 
-const preset = (key: string, modules: string[]): Preset => ({ key, name: key, modules });
+const preset = (key: Industry, modules: string[]): Preset => ({ key, name: key, modules });
+
+/** One valid preset per industry, with `cafe` replaced by the one under test. */
+const withCafe = (cafe: Preset[]): Preset[] => [
+  preset('hotel', []),
+  ...cafe,
+  preset('restaurant', ['table-service', 'till', 'catalog']),
+  preset('nightclub', ['catalog']),
+];
 
 describe('validatePresets', () => {
-  it('accepts an empty list and well-formed presets', () => {
-    expect(() => validatePresets(registry, [])).not.toThrow();
+  it('accepts one well-formed preset per industry, including an empty one', () => {
     expect(() =>
-      validatePresets(registry, [
-        preset('cafe-bar', ['catalog', 'till']),
-        preset('restaurant', ['table-service', 'till', 'catalog']),
-        preset('shop-window', ['catalog']),
-        preset('nothing-yet', []),
-      ]),
+      validatePresets(registry, withCafe([preset('cafe', ['catalog', 'till'])])),
     ).not.toThrow();
   });
 
   it.each<[string, Preset[], RegExp]>([
-    ['a malformed key', [preset('Cafe_Bar', [])], /Invalid preset key "Cafe_Bar"/],
-    ['a key defined twice', [preset('cafe-bar', []), preset('cafe-bar', [])], /defined twice/],
+    ['an empty list', [], /Industry "hotel" has no preset/],
+    ['an industry without a preset', withCafe([]), /Industry "cafe" has no preset/],
+    [
+      'an industry with two presets',
+      withCafe([preset('cafe', []), preset('cafe', ['catalog'])]),
+      /Preset "cafe" is defined twice/,
+    ],
     [
       'a module listed twice',
-      [preset('cafe-bar', ['catalog', 'catalog'])],
+      withCafe([preset('cafe', ['catalog', 'catalog'])]),
       /lists "catalog" twice/,
     ],
     [
       'a module that is not registered',
-      [preset('cafe-bar', ['inventory'])],
+      withCafe([preset('cafe', ['inventory'])]),
       /"inventory", which is not a registered module/,
     ],
     [
       'an always-on module',
-      [preset('cafe-bar', ['org'])],
+      withCafe([preset('cafe', ['org'])]),
       /"org", which is always on and has no switch/,
     ],
     [
       'a missing switchable dependency',
-      [preset('cafe-bar', ['till'])],
+      withCafe([preset('cafe', ['till'])]),
       /lists "till" but not "catalog", which it depends on/,
     ],
     [
       'a missing dependency two levels down',
-      [preset('restaurant', ['table-service', 'catalog'])],
+      withCafe([preset('cafe', ['table-service', 'catalog'])]),
       /lists "table-service" but not "till"/,
     ],
   ])('rejects %s', (_label, presets, message) => {
@@ -72,6 +80,6 @@ describe('presetModulesInOrder', () => {
   });
 
   it('returns nothing for an empty preset', () => {
-    expect(presetModulesInOrder(registry, preset('nothing-yet', []))).toEqual([]);
+    expect(presetModulesInOrder(registry, preset('hotel', []))).toEqual([]);
   });
 });

@@ -10,11 +10,14 @@ import {
   parseLegalEntityId,
 } from '@bi/core';
 import {
+  BUSINESS_UNIT_ADDRESS_MAX_LENGTH,
+  BUSINESS_UNIT_CITY_MAX_LENGTH,
   BUSINESS_UNIT_NAME_MAX_LENGTH,
   type BusinessUnitCursor,
   type BusinessUnitListFilters,
   type CreateBusinessUnitInput,
   DEFAULT_LIST_LIMIT,
+  INDUSTRIES,
   MAX_LIST_LIMIT,
   type UpdatableBusinessUnitFields,
 } from '@bi/org';
@@ -25,11 +28,17 @@ import { type InvalidCursorError, decodeCursor } from '../../cursors.js';
  * Request validation for /v1/business-units, in the same two stages as
  * every other route: Zod for shape, then the domain parsers for ids.
  *
- * This is the boundary where a business unit name is trimmed. The
- * services and the database expect it already trimmed (see
- * docs/modules/org.md).
+ * This is the boundary where a business unit's name, city and address
+ * are trimmed. The services and the database expect them already
+ * trimmed (see docs/modules/org.md). A city or address that is empty
+ * after trimming is refused: on PATCH, `null` is how one is cleared.
  */
 const nameSchema = z.string().trim().min(1).max(BUSINESS_UNIT_NAME_MAX_LENGTH);
+const citySchema = z.string().trim().min(1).max(BUSINESS_UNIT_CITY_MAX_LENGTH);
+const addressSchema = z.string().trim().min(1).max(BUSINESS_UNIT_ADDRESS_MAX_LENGTH);
+const industrySchema = z.enum(INDUSTRIES);
+/** A whole hour of the day, 0 (midnight) to 23. */
+const businessDayStartHourSchema = z.number().int().min(0).max(23);
 
 // -----------------------------------------------------------------------------
 // GET /v1/business-units query
@@ -127,18 +136,27 @@ export function parseBusinessUnitIdPathParam(raw: unknown): ParsedBusinessUnitId
 // POST /v1/business-units body
 // -----------------------------------------------------------------------------
 
+/**
+ * `industry` is required and also picks the preset of modules; there is
+ * no `preset` field. `.strict()` refuses one, like any unknown key.
+ */
 const createBusinessUnitBodySchema = z
   .object({
     legalEntityId: z.string(),
     name: nameSchema,
+    industry: industrySchema,
+    parentUnitId: z.string().optional(),
+    city: citySchema.optional(),
+    address: addressSchema.optional(),
+    businessDayStartHour: businessDayStartHourSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
-    preset: z.string().min(1).optional(),
   })
   .strict();
 
 export type CreateBusinessUnitValidationError =
   | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
-  | { kind: 'InvalidLegalEntityId'; details: InvalidIdError };
+  | { kind: 'InvalidLegalEntityId'; details: InvalidIdError }
+  | { kind: 'InvalidParentUnitId'; details: InvalidIdError };
 
 export function parseCreateBusinessUnitBody(
   raw: unknown,
@@ -157,9 +175,21 @@ export function parseCreateBusinessUnitBody(
   const input: CreateBusinessUnitInput = {
     legalEntityId: legalEntityIdResult.value,
     name: body.name,
+    industry: body.industry,
   };
+  if (body.parentUnitId !== undefined) {
+    const parentUnitIdResult = parseBusinessUnitId(body.parentUnitId);
+    if (!isOk(parentUnitIdResult)) {
+      return err({ kind: 'InvalidParentUnitId', details: parentUnitIdResult.error });
+    }
+    input.parentUnitId = parentUnitIdResult.value;
+  }
+  if (body.city !== undefined) input.city = body.city;
+  if (body.address !== undefined) input.address = body.address;
+  if (body.businessDayStartHour !== undefined) {
+    input.businessDayStartHour = body.businessDayStartHour;
+  }
   if (body.metadata !== undefined) input.metadata = body.metadata;
-  if (body.preset !== undefined) input.presetKey = body.preset;
   return ok(input);
 }
 
@@ -167,9 +197,17 @@ export function parseCreateBusinessUnitBody(
 // PATCH /v1/business-units/:id body
 // -----------------------------------------------------------------------------
 
+/**
+ * `legalEntityId` and `parentUnitId` are create-only, so `.strict()`
+ * refuses them here. `city` and `address` take `null` to clear the value.
+ */
 const updateBusinessUnitBodySchema = z
   .object({
     name: nameSchema.optional(),
+    industry: industrySchema.optional(),
+    city: citySchema.nullable().optional(),
+    address: addressSchema.nullable().optional(),
+    businessDayStartHour: businessDayStartHourSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
@@ -186,8 +224,15 @@ export function parseUpdateBusinessUnitBody(
   if (!shape.success) {
     return err({ kind: 'InvalidBody', issues: shape.error.issues });
   }
+  const body = shape.data;
   const fields: Partial<UpdatableBusinessUnitFields> = {};
-  if (shape.data.name !== undefined) fields.name = shape.data.name;
-  if (shape.data.metadata !== undefined) fields.metadata = shape.data.metadata;
+  if (body.name !== undefined) fields.name = body.name;
+  if (body.industry !== undefined) fields.industry = body.industry;
+  if (body.city !== undefined) fields.city = body.city;
+  if (body.address !== undefined) fields.address = body.address;
+  if (body.businessDayStartHour !== undefined) {
+    fields.businessDayStartHour = body.businessDayStartHour;
+  }
+  if (body.metadata !== undefined) fields.metadata = body.metadata;
   return ok(fields);
 }

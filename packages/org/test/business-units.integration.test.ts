@@ -12,7 +12,10 @@ import { createLegalEntity, legalEntityLookup } from '@bi/financial';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BUSINESS_UNIT_ADDRESS_MAX_LENGTH,
+  BUSINESS_UNIT_CITY_MAX_LENGTH,
   BUSINESS_UNIT_NAME_MAX_LENGTH,
+  type Industry,
   businessUnitLookup,
   createBusinessUnit,
   deactivateBusinessUnit,
@@ -83,10 +86,25 @@ async function legalEntity(as: typeof asA, name: string, oibRaw: string): Promis
   return result.value.id;
 }
 
-async function unit(as: typeof asA, legalEntityId: LegalEntityId, name: string) {
-  const result = await as(() => createBusinessUnit(userDb, deps, { legalEntityId, name }));
+/** A unit with no parent. `hotel` is the fixture industry that switches nothing on. */
+async function unit(
+  as: typeof asA,
+  legalEntityId: LegalEntityId,
+  name: string,
+  industry: Industry = 'hotel',
+) {
+  const result = await as(() =>
+    createBusinessUnit(userDb, deps, { legalEntityId, name, industry }),
+  );
   if (!isOk(result)) throw new Error(`fixture business unit: ${JSON.stringify(result.error)}`);
   return result.value;
+}
+
+async function unitCount(tenantId: string): Promise<unknown> {
+  const rows = await superuserDb.execute(
+    sql`select count(*)::int as n from app.business_units where tenant_id = ${tenantId}`,
+  );
+  return rows[0]?.n;
 }
 
 function historyOf(metadata: Record<string, unknown>): unknown[] {
@@ -102,6 +120,7 @@ describe('createBusinessUnit', () => {
       createBusinessUnit(userDb, deps, {
         legalEntityId: le,
         name: 'Caffe bar Centar',
+        industry: 'cafe',
         metadata: { seats: 40 },
       }),
     );
@@ -111,16 +130,53 @@ describe('createBusinessUnit', () => {
       tenantId: ORG_TENANT_A,
       legalEntityId: le,
       name: 'Caffe bar Centar',
+      industry: 'cafe',
+      // What is left out: no parent, no location, a day that starts at midnight.
+      parentUnitId: null,
+      city: null,
+      address: null,
+      businessDayStartHour: 0,
       isActive: true,
       deactivatedAt: null,
       metadata: { seats: 40 },
     });
   });
 
+  it('stores where the venue is and when its business day starts', async () => {
+    const le = await legalEntity(asA, 'Ugostiteljstvo d.o.o.', OIB_1);
+
+    const result = await asA(() =>
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Noćni klub Aurora',
+        industry: 'nightclub',
+        city: 'Osijek',
+        address: 'Županijska 12',
+        businessDayStartHour: 18,
+      }),
+    );
+
+    if (!isOk(result)) throw new Error(`unexpected err: ${JSON.stringify(result.error)}`);
+    expect(result.value).toMatchObject({
+      industry: 'nightclub',
+      city: 'Osijek',
+      address: 'Županijska 12',
+      businessDayStartHour: 18,
+    });
+    const reread = await withExplicitTenant(userDb, ORG_TENANT_A, ORG_USER_A, (tx) =>
+      findBusinessUnitById(tx, result.value.id),
+    );
+    expect(reread).toEqual(result.value);
+  });
+
   it('reports an unknown legal entity as not found', async () => {
     const missing = unsafeLegalEntityId(UNKNOWN_ID);
     const result = await asA(() =>
-      createBusinessUnit(userDb, deps, { legalEntityId: missing, name: 'Nowhere' }),
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: missing,
+        name: 'Nowhere',
+        industry: 'cafe',
+      }),
     );
     expect(isErr(result) && result.error).toEqual({
       kind: 'LegalEntityNotFound',
@@ -132,7 +188,11 @@ describe('createBusinessUnit', () => {
     const foreign = await legalEntity(asB, 'Tuđa firma d.o.o.', OIB_1);
 
     const result = await asA(() =>
-      createBusinessUnit(userDb, deps, { legalEntityId: foreign, name: 'Uljez' }),
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: foreign,
+        name: 'Uljez',
+        industry: 'cafe',
+      }),
     );
 
     expect(isErr(result) && result.error.kind).toBe('LegalEntityNotFound');
@@ -149,7 +209,11 @@ describe('createBusinessUnit', () => {
     );
 
     const result = await asA(() =>
-      createBusinessUnit(userDb, deps, { legalEntityId: le, name: 'Zatvoreno' }),
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Zatvoreno',
+        industry: 'cafe',
+      }),
     );
     expect(isErr(result) && result.error.kind).toBe('LegalEntityNotFound');
   });
@@ -160,7 +224,11 @@ describe('createBusinessUnit', () => {
     await unit(asA, le1, 'Caffe bar Šetalište');
 
     const result = await asA(() =>
-      createBusinessUnit(userDb, deps, { legalEntityId: le2, name: 'CAFFE BAR ŠETALIŠTE' }),
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le2,
+        name: 'CAFFE BAR ŠETALIŠTE',
+        industry: 'cafe',
+      }),
     );
 
     expect(isErr(result) && result.error).toEqual({
@@ -175,7 +243,11 @@ describe('createBusinessUnit', () => {
     await asA(() => deactivateBusinessUnit(userDb, closed.id));
 
     const result = await asA(() =>
-      createBusinessUnit(userDb, deps, { legalEntityId: le, name: 'Ljetna terasa' }),
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Ljetna terasa',
+        industry: 'cafe',
+      }),
     );
     expect(isErr(result) && result.error.kind).toBe('BusinessUnitNameAlreadyExists');
   });
@@ -186,9 +258,122 @@ describe('createBusinessUnit', () => {
     await unit(asA, leA, 'Restoran Stari grad');
 
     const result = await asB(() =>
-      createBusinessUnit(userDb, deps, { legalEntityId: leB, name: 'Restoran Stari grad' }),
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: leB,
+        name: 'Restoran Stari grad',
+        industry: 'restaurant',
+      }),
     );
     expect(isOk(result)).toBe(true);
+  });
+});
+
+describe('createBusinessUnit - outlets', () => {
+  it('creates an outlet inside a unit of the same legal entity', async () => {
+    const le = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
+    const hotel = await unit(asA, le, 'Hotel Dunav');
+
+    const result = await asA(() =>
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Restoran Dunav',
+        industry: 'restaurant',
+        parentUnitId: hotel.id,
+      }),
+    );
+
+    if (!isOk(result)) throw new Error(`unexpected err: ${JSON.stringify(result.error)}`);
+    expect(result.value).toMatchObject({
+      legalEntityId: le,
+      industry: 'restaurant',
+      parentUnitId: hotel.id,
+    });
+  });
+
+  it('reports a parent that is unknown or in another tenant as not found, and creates nothing', async () => {
+    const le = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
+    const leB = await legalEntity(asB, 'Tuđi hoteli d.o.o.', OIB_1);
+    const foreign = await unit(asB, leB, 'Hotel Drava');
+
+    for (const parentUnitId of [unsafeBusinessUnitId(UNKNOWN_ID), foreign.id]) {
+      const result = await asA(() =>
+        createBusinessUnit(userDb, deps, {
+          legalEntityId: le,
+          name: 'Lobby bar',
+          industry: 'cafe',
+          parentUnitId,
+        }),
+      );
+      expect(isErr(result) && result.error).toEqual({ kind: 'ParentUnitNotFound', parentUnitId });
+    }
+    expect(await unitCount(ORG_TENANT_A)).toBe(0);
+  });
+
+  it('rejects a deactivated parent', async () => {
+    const le = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
+    const hotel = await unit(asA, le, 'Hotel Dunav');
+    await asA(() => deactivateBusinessUnit(userDb, hotel.id));
+
+    const result = await asA(() =>
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Lobby bar',
+        industry: 'cafe',
+        parentUnitId: hotel.id,
+      }),
+    );
+    expect(isErr(result) && result.error).toEqual({
+      kind: 'ParentUnitInactive',
+      parentUnitId: hotel.id,
+    });
+  });
+
+  it('rejects a parent that belongs to another legal entity', async () => {
+    const le1 = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
+    const le2 = await legalEntity(asA, 'Ugostiteljstvo d.o.o.', OIB_2);
+    const hotel = await unit(asA, le1, 'Hotel Dunav');
+
+    const result = await asA(() =>
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le2,
+        name: 'Restoran Dunav',
+        industry: 'restaurant',
+        parentUnitId: hotel.id,
+      }),
+    );
+
+    expect(isErr(result) && result.error).toEqual({
+      kind: 'ParentUnitInAnotherLegalEntity',
+      parentUnitId: hotel.id,
+    });
+    expect(await unitCount(ORG_TENANT_A)).toBe(1);
+  });
+
+  it('rejects a parent that is itself an outlet', async () => {
+    const le = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
+    const hotel = await unit(asA, le, 'Hotel Dunav');
+    const restaurant = await asA(() =>
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Restoran Dunav',
+        industry: 'restaurant',
+        parentUnitId: hotel.id,
+      }),
+    );
+    if (!isOk(restaurant)) throw new Error('unexpected err');
+
+    const result = await asA(() =>
+      createBusinessUnit(userDb, deps, {
+        legalEntityId: le,
+        name: 'Vinski bar',
+        industry: 'cafe',
+        parentUnitId: restaurant.value.id,
+      }),
+    );
+    expect(isErr(result) && result.error).toEqual({
+      kind: 'ParentUnitIsAnOutlet',
+      parentUnitId: restaurant.value.id,
+    });
   });
 });
 
@@ -243,6 +428,54 @@ describe('updateBusinessUnit', () => {
     expect(result.value).toMatchObject({ name: 'Caffe bar Korzo', metadata: { floor: 1 } });
     expect(result.value.legalEntityId).toBe(le);
     expect(result.value.updatedAt.getTime()).toBeGreaterThanOrEqual(created.updatedAt.getTime());
+  });
+
+  it('changes location and business day, and clears city and address with null', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+
+    const set = await asA(() =>
+      updateBusinessUnit(userDb, created.id, {
+        city: 'Vukovar',
+        address: 'Trg Republike 1',
+        businessDayStartHour: 6,
+      }),
+    );
+    if (!isOk(set)) throw new Error(`unexpected err: ${JSON.stringify(set.error)}`);
+    expect(set.value).toMatchObject({
+      name: 'Caffe bar Centar',
+      city: 'Vukovar',
+      address: 'Trg Republike 1',
+      businessDayStartHour: 6,
+    });
+
+    // Leaving a key out keeps the value; null clears it.
+    const cleared = await asA(() => updateBusinessUnit(userDb, created.id, { address: null }));
+    if (!isOk(cleared)) throw new Error('unexpected err');
+    expect(cleared.value).toMatchObject({
+      city: 'Vukovar',
+      address: null,
+      businessDayStartHour: 6,
+    });
+  });
+
+  it('changes the industry without touching the module switches', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    // The fixture preset for `cafe` switches two modules on.
+    const created = await unit(asA, le, 'Caffe bar Centar', 'cafe');
+    const switchesOn = async () => {
+      const rows = await superuserDb.execute(
+        sql`select module_key from app.business_unit_modules
+            where business_unit_id = ${created.id} and is_enabled order by module_key`,
+      );
+      return rows.map((r) => r.module_key);
+    };
+    expect(await switchesOn()).toEqual(['catalog', 'till']);
+
+    const result = await asA(() => updateBusinessUnit(userDb, created.id, { industry: 'hotel' }));
+
+    expect(isOk(result) && result.value.industry).toBe('hotel');
+    expect(await switchesOn()).toEqual(['catalog', 'till']);
   });
 
   it('treats an empty change as a no-op that returns the current state', async () => {
@@ -402,7 +635,7 @@ describe('database invariants', () => {
 
     for (const name of [' Caffe bar', 'Caffe bar\t', '', tooLong]) {
       await expect(
-        asA(() => createBusinessUnit(userDb, deps, { legalEntityId: le, name })),
+        asA(() => createBusinessUnit(userDb, deps, { legalEntityId: le, name, industry: 'cafe' })),
       ).rejects.toMatchObject({ code: '23514', constraint_name: 'business_units_name_check' });
     }
     // Exactly at the limit is accepted.
@@ -410,6 +643,7 @@ describe('database invariants', () => {
       createBusinessUnit(userDb, deps, {
         legalEntityId: le,
         name: 'x'.repeat(BUSINESS_UNIT_NAME_MAX_LENGTH),
+        industry: 'cafe',
       }),
     );
     expect(isOk(atLimit)).toBe(true);
@@ -432,10 +666,100 @@ describe('database invariants', () => {
   it('rejects a legal entity id that does not exist', async () => {
     await expect(
       serviceDb.execute(
-        sql`insert into app.business_units (tenant_id, legal_entity_id, name)
-            values (${ORG_TENANT_A}, ${UNKNOWN_ID}, 'Bez firme')`,
+        sql`insert into app.business_units (tenant_id, legal_entity_id, name, industry)
+            values (${ORG_TENANT_A}, ${UNKNOWN_ID}, 'Bez firme', 'cafe')`,
       ),
     ).rejects.toMatchObject({ code: '23503', constraint_name: 'business_units_legal_entity_fk' });
+  });
+
+  it('rejects an industry outside the fixed list', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+
+    await expect(
+      serviceDb.execute(
+        sql`update app.business_units set industry = 'bakery' where id = ${created.id}`,
+      ),
+    ).rejects.toMatchObject({ code: '23514', constraint_name: 'business_units_industry_check' });
+    await expect(
+      serviceDb.execute(
+        sql`insert into app.business_units (tenant_id, legal_entity_id, name)
+            values (${ORG_TENANT_A}, ${le}, 'Bez djelatnosti')`,
+      ),
+    ).rejects.toMatchObject({ code: '23502', column_name: 'industry' });
+  });
+
+  it('rejects a business day start hour outside 0 to 23', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+
+    for (const hour of [-1, 24]) {
+      await expect(
+        asA(() => updateBusinessUnit(userDb, created.id, { businessDayStartHour: hour })),
+      ).rejects.toMatchObject({
+        code: '23514',
+        constraint_name: 'business_units_business_day_start_hour_check',
+      });
+    }
+    const lastHour = await asA(() =>
+      updateBusinessUnit(userDb, created.id, { businessDayStartHour: 23 }),
+    );
+    expect(isOk(lastHour) && lastHour.value.businessDayStartHour).toBe(23);
+  });
+
+  it('rejects a city or address that is untrimmed, empty or over-long', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+    const longCity = 'x'.repeat(BUSINESS_UNIT_CITY_MAX_LENGTH + 1);
+    const longAddress = 'x'.repeat(BUSINESS_UNIT_ADDRESS_MAX_LENGTH + 1);
+
+    const bad: { city?: string; address?: string }[] = [
+      { city: ' Osijek' },
+      { city: '' },
+      { city: longCity },
+      { address: 'Županijska 12\n' },
+      { address: '' },
+      { address: longAddress },
+    ];
+    for (const fields of bad) {
+      await expect(asA(() => updateBusinessUnit(userDb, created.id, fields))).rejects.toMatchObject(
+        { code: '23514', constraint_name: 'business_units_location_check' },
+      );
+    }
+    // Exactly at the limits is accepted.
+    const atLimit = await asA(() =>
+      updateBusinessUnit(userDb, created.id, {
+        city: 'x'.repeat(BUSINESS_UNIT_CITY_MAX_LENGTH),
+        address: 'x'.repeat(BUSINESS_UNIT_ADDRESS_MAX_LENGTH),
+      }),
+    );
+    expect(isOk(atLimit)).toBe(true);
+  });
+
+  it('rejects a unit as its own parent, and a parent in another legal entity', async () => {
+    const le1 = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
+    const le2 = await legalEntity(asA, 'Ugostiteljstvo d.o.o.', OIB_2);
+    const hotel = await unit(asA, le1, 'Hotel Dunav');
+    const elsewhere = await unit(asA, le2, 'Restoran Stari grad');
+
+    await expect(
+      serviceDb.execute(
+        sql`update app.business_units set parent_unit_id = id where id = ${hotel.id}`,
+      ),
+    ).rejects.toMatchObject({
+      code: '23514',
+      constraint_name: 'business_units_not_own_parent_check',
+    });
+    // The service checks this first; the foreign key is the database's own
+    // guarantee, for a write that does not go through the service.
+    await expect(
+      serviceDb.execute(
+        sql`update app.business_units set parent_unit_id = ${hotel.id} where id = ${elsewhere.id}`,
+      ),
+    ).rejects.toMatchObject({
+      code: '23503',
+      constraint_name: 'business_units_parent_in_legal_entity_fk',
+    });
   });
 
   it('gives the application roles no DELETE', async () => {

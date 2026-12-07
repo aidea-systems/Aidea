@@ -24,7 +24,14 @@ import {
   legalEntityLookup,
   taxClassLookup,
 } from '@bi/financial';
-import { businessUnitLookup, createBusinessUnit, deactivateBusinessUnit, orgModule } from '@bi/org';
+import {
+  INDUSTRIES,
+  type Preset,
+  businessUnitLookup,
+  createBusinessUnit,
+  deactivateBusinessUnit,
+  orgModule,
+} from '@bi/org';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -68,6 +75,9 @@ const OIB_2 = '12345678903';
 const UNKNOWN_ID = '00000000-0000-0000-0000-000000099999';
 
 const registry = createModuleRegistry([financialModule, orgModule, catalogModule]);
+// The services under test never look at a unit's module switches (the
+// API guard does), so every industry gets an empty preset here.
+const presets: readonly Preset[] = INDUSTRIES.map((key) => ({ key, name: key, modules: [] }));
 const deps = { businessUnits: businessUnitLookup, taxClasses: taxClassLookup };
 
 let userDb: Database;
@@ -97,8 +107,8 @@ async function businessUnit(as: As, legalEntityId: LegalEntityId, name: string) 
   const r = await as(() =>
     createBusinessUnit(
       userDb,
-      { legalEntities: legalEntityLookup, modules: registry, presets: [] },
-      { legalEntityId, name },
+      { legalEntities: legalEntityLookup, modules: registry, presets },
+      { legalEntityId, name, industry: 'cafe' },
     ),
   );
   if (!isOk(r)) throw new Error(`fixture business unit: ${JSON.stringify(r.error)}`);

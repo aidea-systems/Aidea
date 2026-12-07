@@ -1,17 +1,21 @@
 import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
-import { boolean, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, integer, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { businessUnitIdColumn, legalEntityIdColumn } from '../branded-ids.js';
 
 /**
  * `app.business_units` — one operating unit of a legal entity. See
- * migration 0000 for the constraints and docs/modules/org.md for the
- * prose model.
+ * migrations 0000 and 0004 for the constraints and docs/modules/org.md
+ * for the prose model.
  *
  * `legal_entity_id` references `app.legal_entities`, a table owned by the
  * financial module. The foreign key is declared in the migration only:
  * this module does not import the financial module's table definitions,
  * and Drizzle does not need the reference for queries.
+ *
+ * `industry` is plain `text`; the row to domain mapper narrows it to the
+ * `Industry` union. `parent_unit_id` is set for an outlet and points at
+ * another row of this table.
  */
 export const businessUnits = appSchema.table('business_units', {
   id: businessUnitIdColumn('id').primaryKey().default(sql`gen_random_uuid()`),
@@ -20,6 +24,11 @@ export const businessUnits = appSchema.table('business_units', {
     .references(() => tenants.id),
   legalEntityId: legalEntityIdColumn('legal_entity_id').notNull(),
   name: text('name').notNull(),
+  industry: text('industry').notNull(),
+  parentUnitId: businessUnitIdColumn('parent_unit_id'),
+  city: text('city'),
+  address: text('address'),
+  businessDayStartHour: integer('business_day_start_hour').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
   deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),

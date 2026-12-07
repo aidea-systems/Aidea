@@ -94,7 +94,7 @@ async function unit(as: As, legalEntityId: LegalEntityId, name: string): Promise
     createBusinessUnit(
       userDb,
       { legalEntities: legalEntityLookup, modules: fixtureRegistry, presets: fixturePresets },
-      { legalEntityId, name },
+      { legalEntityId, name, industry: 'cafe' },
     ),
   );
   if (!isOk(r)) throw new Error(`fixture business unit: ${JSON.stringify(r.error)}`);

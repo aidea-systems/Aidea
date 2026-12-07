@@ -100,7 +100,9 @@ async function company(name: string, oib: string): Promise<Company> {
 }
 
 async function businessUnit(legalEntityId: string, name: string): Promise<string> {
-  return String((await created('/v1/business-units', { legalEntityId, name })).id);
+  return String(
+    (await created('/v1/business-units', { legalEntityId, name, industry: 'cafe' })).id,
+  );
 }
 
 /** A cash sale: the guest pays net plus tax; every leg carries the unit tag, if any. */

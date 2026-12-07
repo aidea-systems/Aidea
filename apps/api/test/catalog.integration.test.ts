@@ -25,11 +25,11 @@ let superuserDb: Database;
 let tokenA: string;
 let tokenB: string;
 
-/** A company, a drinks tax class, a cafe created from the preset, and a second venue without the catalog. */
+/** A company, a drinks tax class, a cafe (catalog on by its preset) and a hotel (catalog off). */
 let legalEntityId: string;
 let drinksTax: string;
 let cafe: string;
-let office: string;
+let hotel: string;
 
 type Json = Record<string, unknown>;
 
@@ -165,17 +165,24 @@ beforeEach(async () => {
       await created(tokenA, '/v1/business-units', {
         legalEntityId,
         name: 'Caffe bar Centar',
-        preset: 'cafe-bar',
+        industry: 'cafe',
       })
     ).id,
   );
-  office = String(
-    (await created(tokenA, '/v1/business-units', { legalEntityId, name: 'Ured' })).id,
+  // A hotel's preset is empty, so this unit starts with the catalog off.
+  hotel = String(
+    (
+      await created(tokenA, '/v1/business-units', {
+        legalEntityId,
+        name: 'Hotel Dunav',
+        industry: 'hotel',
+      })
+    ).id,
   );
 });
 
 describe('the catalog behind its switch', () => {
-  it('is on for a venue created from the cafe-bar preset, and off for one that was not', async () => {
+  it('is on for a cafe, whose preset contains it, and off for a hotel, whose preset does not', async () => {
     const on = await call('GET', tokenA, catalog(cafe, 'article-groups'));
     expect(on.status).toBe(200);
     expect(on.body).toEqual({ articleGroups: [], nextCursor: null });
@@ -185,7 +192,7 @@ describe('the catalog behind its switch', () => {
       ['GET', 'articles', undefined],
       ['POST', 'article-groups', { name: 'Kava' }],
     ] as const) {
-      const off = await call(method, tokenA, catalog(office, rest), payload);
+      const off = await call(method, tokenA, catalog(hotel, rest), payload);
       expect([off.status, off.body.error, off.body.moduleKey]).toEqual([
         403,
         'module_not_enabled',
@@ -268,7 +275,7 @@ describe('article groups over HTTP', () => {
       [{}, 400, 'invalid_body'],
       [{ name: '   ' }, 400, 'invalid_body'],
       [{ name: 'Pivo', sortOrder: -1 }, 400, 'invalid_body'],
-      [{ name: 'Pivo', businessUnitId: office }, 400, 'invalid_body'], // the unit is the path's
+      [{ name: 'Pivo', businessUnitId: hotel }, 400, 'invalid_body'], // the unit is the path's
       [{ name: 'KAVA' }, 409, 'ArticleGroupNameAlreadyExists'],
     ]);
     await expectAnswers('PATCH', catalog(cafe, `article-groups/${MISSING_UUID}`), [
@@ -390,22 +397,22 @@ describe('articles over HTTP', () => {
 
 describe('catalog boundaries over HTTP', () => {
   it("does not find one venue's group or article under another venue's path", async () => {
-    await call('POST', tokenA, `/v1/business-units/${office}/modules/catalog/enable`, {});
+    await call('POST', tokenA, `/v1/business-units/${hotel}/modules/catalog/enable`, {});
     const coffee = await group('Kava');
     const espresso = await created(tokenA, catalog(cafe, 'articles'), articleBody(coffee));
 
     const answers = [
-      await call('GET', tokenA, catalog(office, `article-groups/${coffee}`)),
-      await call('GET', tokenA, catalog(office, `articles/${String(espresso.id)}`)),
-      await call('PATCH', tokenA, catalog(office, `articles/${String(espresso.id)}`), {
+      await call('GET', tokenA, catalog(hotel, `article-groups/${coffee}`)),
+      await call('GET', tokenA, catalog(hotel, `articles/${String(espresso.id)}`)),
+      await call('PATCH', tokenA, catalog(hotel, `articles/${String(espresso.id)}`), {
         name: 'x',
       }),
-      await call('POST', tokenA, catalog(office, `articles/${String(espresso.id)}/deactivate`), {}),
-      // An article in the office that points at the cafe's group.
-      await call('POST', tokenA, catalog(office, 'articles'), articleBody(coffee)),
+      await call('POST', tokenA, catalog(hotel, `articles/${String(espresso.id)}/deactivate`), {}),
+      // An article in the hotel that points at the cafe's group.
+      await call('POST', tokenA, catalog(hotel, 'articles'), articleBody(coffee)),
     ];
     expect(answers.map((a) => a.status)).toEqual([404, 404, 404, 404, 404]);
-    expect((await call('GET', tokenA, catalog(office, 'articles'))).body.articles).toEqual([]);
+    expect((await call('GET', tokenA, catalog(hotel, 'articles'))).body.articles).toEqual([]);
   });
 
   it("keeps a closed venue's catalog readable and refuses changes to it", async () => {
@@ -444,7 +451,7 @@ describe('catalog boundaries over HTTP', () => {
     const theirUnit = await created(tokenB, '/v1/business-units', {
       legalEntityId: theirLe.id,
       name: 'B bar',
-      preset: 'cafe-bar',
+      industry: 'cafe',
     });
     const theirGroup = await created(tokenB, catalog(String(theirUnit.id), 'article-groups'), {
       name: 'Kava',

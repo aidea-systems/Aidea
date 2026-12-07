@@ -12,10 +12,13 @@ export { businessUnits } from './infrastructure/db/tables/business-units.js';
 export { businessUnitModules } from './infrastructure/db/tables/business-unit-modules.js';
 
 export {
+  BUSINESS_UNIT_ADDRESS_MAX_LENGTH,
+  BUSINESS_UNIT_CITY_MAX_LENGTH,
   BUSINESS_UNIT_NAME_MAX_LENGTH,
   type BusinessUnit,
   type UpdatableBusinessUnitFields,
 } from './domain/business-unit.js';
+export { INDUSTRIES, type Industry, isIndustry } from './domain/industry.js';
 
 export {
   type BusinessUnitCursor,

@@ -34,10 +34,13 @@ import {
  *   POST  /v1/business-units/:id/reactivate   (via registerLifecycleRoutes)
  *
  * Domain errors map to:
- *   400 - validation failures (body, query, ids, cursor), unknown preset
+ *   400 - validation failures (body, query, ids, cursor)
  *   404 - not found, or in another tenant (RLS hides it); also a legal
- *         entity that is missing, inactive or in another tenant
- *   409 - name already used in the tenant, or editing an inactive unit
+ *         entity that is missing, inactive or in another tenant, and a
+ *         parent unit that is missing or in another tenant
+ *   409 - name already used in the tenant, editing an inactive unit, or
+ *         a parent unit that exists but cannot take this outlet
+ *         (inactive, in another legal entity, or itself an outlet)
  */
 export interface BusinessUnitsRoutesOptions {
   userDb: Database;
@@ -90,6 +93,8 @@ export const businessUnitsRoutes: FastifyPluginAsync<BusinessUnitsRoutesOptions>
           return reply.code(400).send({ error: 'invalid_body', issues: e.issues });
         case 'InvalidLegalEntityId':
           return reply.code(400).send({ error: 'invalid_legal_entity_id', details: e.details });
+        case 'InvalidParentUnitId':
+          return reply.code(400).send({ error: 'invalid_parent_unit_id', details: e.details });
       }
     }
 
@@ -100,14 +105,13 @@ export const businessUnitsRoutes: FastifyPluginAsync<BusinessUnitsRoutesOptions>
         switch (e.kind) {
           case 'LegalEntityNotFound':
             return reply.code(404).send({ error: 'legal_entity_not_found', ...e });
+          case 'ParentUnitNotFound':
+            return reply.code(404).send({ error: 'parent_unit_not_found', ...e });
           case 'BusinessUnitNameAlreadyExists':
+          case 'ParentUnitInactive':
+          case 'ParentUnitInAnotherLegalEntity':
+          case 'ParentUnitIsAnOutlet':
             return reply.code(409).send({ error: e.kind, ...e });
-          case 'UnknownPreset':
-            return reply.code(400).send({
-              error: 'unknown_preset',
-              presetKey: e.presetKey,
-              available: opts.deps.presets.map((p) => p.key),
-            });
         }
       },
     });
@@ -183,6 +187,11 @@ function serializeBusinessUnit(unit: BusinessUnit): Record<string, unknown> {
     tenantId: unit.tenantId,
     legalEntityId: unit.legalEntityId,
     name: unit.name,
+    industry: unit.industry,
+    parentUnitId: unit.parentUnitId,
+    city: unit.city,
+    address: unit.address,
+    businessDayStartHour: unit.businessDayStartHour,
     metadata: unit.metadata,
     isActive: unit.isActive,
     deactivatedAt: unit.deactivatedAt === null ? null : unit.deactivatedAt.toISOString(),

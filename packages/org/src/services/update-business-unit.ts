@@ -15,10 +15,20 @@ export type UpdateBusinessUnitError =
 /**
  * Apply a partial update to a business unit per ADR 0013.
  *
- * Only `name` and `metadata` can change. `legalEntityId` cannot: it is
- * not in `UpdatableBusinessUnitFields`, and "moving" a venue to another
- * company is a new business unit (see docs/modules/org.md). `name` must
- * already be trimmed. `metadata` replaces wholesale.
+ * `name`, `industry`, `city`, `address`, `businessDayStartHour` and
+ * `metadata` can change. `legalEntityId` and `parentUnitId` cannot:
+ * neither is in `UpdatableBusinessUnitFields`. "Moving" a venue to
+ * another company, or under another unit, is a new business unit (see
+ * docs/modules/org.md).
+ *
+ * `name`, `city` and `address` must already be trimmed; `city` and
+ * `address` take `null` to clear them. `businessDayStartHour` must be a
+ * whole number from 0 to 23; the caller validates it at its boundary,
+ * and the DB CHECK rejects anything else. `metadata` replaces wholesale.
+ *
+ * Changing `industry` changes which screens the frontend opens. It
+ * leaves the unit's module switches as they are: the preset is applied
+ * once, at creation.
  *
  * An inactive unit is rejected; reactivate it first. An empty `fields`
  * object is a no-op that returns the current state.

@@ -36,9 +36,14 @@ const registry = createModuleRegistry([
   { key: 'till', alwaysOn: false, dependsOn: ['catalog', 'financial', 'org'] },
   { key: 'table-service', alwaysOn: false, dependsOn: ['till'] },
 ]);
+// One per industry, as the real list must have. `hotel` switches nothing
+// on, so it is the industry of a unit that should start with every
+// module off.
 const presets: readonly Preset[] = [
-  { key: 'cafe-bar', name: 'Cafe / bar', modules: ['catalog', 'till'] },
+  { key: 'hotel', name: 'Hotel', modules: [] },
+  { key: 'cafe', name: 'Cafe', modules: ['catalog', 'till'] },
   { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till', 'table-service'] },
+  { key: 'nightclub', name: 'Night club', modules: ['catalog', 'till'] },
 ];
 
 type ModulesBody = { modules: { key: string; alwaysOn: boolean; enabled: boolean }[] };
@@ -144,15 +149,17 @@ async function send<T>(
   return { status: res.statusCode, body: res.json() as T };
 }
 
-async function unit(token: string, name: string, preset?: string): Promise<string> {
+async function unit(token: string, name: string, industry = 'hotel'): Promise<string> {
   const le = await send<{ id: string }>(app, 'POST', token, '/v1/legal-entities', {
     name: `${name} d.o.o.`,
     oib: OIB_1,
   });
   if (le.status !== 201) throw new Error(`fixture legal entity: ${JSON.stringify(le.body)}`);
-  const body: Record<string, unknown> = { legalEntityId: le.body.id, name };
-  if (preset !== undefined) body.preset = preset;
-  const res = await send<{ id: string }>(app, 'POST', token, '/v1/business-units', body);
+  const res = await send<{ id: string }>(app, 'POST', token, '/v1/business-units', {
+    legalEntityId: le.body.id,
+    name,
+    industry,
+  });
   if (res.status !== 201) throw new Error(`fixture business unit: ${JSON.stringify(res.body)}`);
   return res.body.id;
 }
@@ -165,15 +172,12 @@ describe('GET /v1/presets', () => {
   it('lists the presets', async () => {
     const res = await send<{ presets: Preset[] }>(app, 'GET', tokenA, '/v1/presets');
     expect(res.status).toBe(200);
-    expect(res.body.presets).toEqual([
-      { key: 'cafe-bar', name: 'Cafe / bar', modules: ['catalog', 'till'] },
-      { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till', 'table-service'] },
-    ]);
+    expect(res.body.presets).toEqual(presets);
   });
 });
 
-describe('creating a business unit from a preset', () => {
-  it('switches the preset modules on', async () => {
+describe('creating a business unit', () => {
+  it('switches on the modules of the preset of its industry', async () => {
     const id = await unit(tokenA, 'Restoran Stari grad', 'restaurant');
 
     const res = await send<ModulesBody>(app, 'GET', tokenA, `/v1/business-units/${id}/modules`);
@@ -181,22 +185,11 @@ describe('creating a business unit from a preset', () => {
     expect(on(res.body)).toEqual(['financial', 'org', 'catalog', 'till', 'table-service']);
   });
 
-  it('answers 400 for an unknown preset and lists the ones that exist', async () => {
-    const le = await send<{ id: string }>(app, 'POST', tokenA, '/v1/legal-entities', {
-      name: 'Firma d.o.o.',
-      oib: OIB_1,
-    });
-    const res = await send<ErrorBody>(app, 'POST', tokenA, '/v1/business-units', {
-      legalEntityId: le.body.id,
-      name: 'Noćni klub Aurora',
-      preset: 'night-club',
-    });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({
-      error: 'unknown_preset',
-      presetKey: 'night-club',
-      available: ['cafe-bar', 'restaurant'],
-    });
+  it('switches nothing on for an industry whose preset is empty', async () => {
+    const id = await unit(tokenA, 'Hotel Dunav', 'hotel');
+
+    const res = await send<ModulesBody>(app, 'GET', tokenA, `/v1/business-units/${id}/modules`);
+    expect(on(res.body)).toEqual(['financial', 'org']);
   });
 });
 
@@ -283,7 +276,7 @@ describe('switching modules', () => {
   });
 
   it('answers 404 to another tenant and for an unknown unit', async () => {
-    const id = await unit(tokenA, 'Caffe bar Centar', 'cafe-bar');
+    const id = await unit(tokenA, 'Caffe bar Centar', 'cafe');
 
     for (const [token, unitId] of [
       [tokenB, id],
@@ -309,7 +302,7 @@ describe('the module guard', () => {
   const ping = (id: string) => `/v1/business-units/${id}/till/ping`;
 
   it('lets a request through when the module is on, and passes the business unit along', async () => {
-    const id = await unit(tokenA, 'Caffe bar Centar', 'cafe-bar');
+    const id = await unit(tokenA, 'Caffe bar Centar', 'cafe');
 
     const res = await send<{ unit: string }>(guardedApp, 'GET', tokenA, ping(id));
     expect(res.status).toBe(200);
@@ -332,7 +325,7 @@ describe('the module guard', () => {
   });
 
   it('answers 404 for another tenant and an unknown unit, 400 for a malformed id, 401 without a token', async () => {
-    const id = await unit(tokenA, 'Caffe bar Centar', 'cafe-bar');
+    const id = await unit(tokenA, 'Caffe bar Centar', 'cafe');
 
     const foreign = await send<ErrorBody>(guardedApp, 'GET', tokenB, ping(id));
     expect(foreign.status).toBe(404);
