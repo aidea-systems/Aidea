@@ -26,6 +26,18 @@ export type { InclusiveTaxRates, TaxBreakdown } from './included-tax.js';
 export { parseOib } from './oib.js';
 export type { Oib, OibError } from './oib.js';
 
+export {
+  BUSINESS_PREMISES_CODE_MAX_LENGTH,
+  parseBusinessPremisesCode,
+} from './business-premises-code.js';
+export type {
+  BusinessPremisesCode,
+  InvalidBusinessPremisesCodeError,
+} from './business-premises-code.js';
+
+export { parseCashRegisterCode } from './cash-register-code.js';
+export type { CashRegisterCode, InvalidCashRegisterCodeError } from './cash-register-code.js';
+
 export { parseIban } from './iban.js';
 export type { Iban, IbanError } from './iban.js';
 
@@ -61,5 +73,11 @@ export type { BusinessUnitId } from './business-unit-id.js';
 
 export { parseTaxClassId, unsafeTaxClassId } from './tax-class-id.js';
 export type { TaxClassId } from './tax-class-id.js';
+
+export { parseBusinessPremisesId, unsafeBusinessPremisesId } from './business-premises-id.js';
+export type { BusinessPremisesId } from './business-premises-id.js';
+
+export { parseCashRegisterId, unsafeCashRegisterId } from './cash-register-id.js';
+export type { CashRegisterId } from './cash-register-id.js';
 
 export type { InvalidIdError } from './uuid-id.js';
