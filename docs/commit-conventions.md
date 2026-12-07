@@ -71,7 +71,8 @@ This repo uses a **fixed allow-list**. You must pick one of these values - anyth
 | `financial` | The financial module (ledger, posting, accounting) |
 | `financial-api` | The financial module's public interface package |
 | `inventory` | The inventory module |
-| `org` | The org module (`packages/org`): business units, later switches and staff |
+| `org` | The org module (`packages/org`): business units, module switches, later staff |
+| `org-api` | The org module's public interface package |
 | `api` | The Fastify API app (`apps/api`) |
 | `docs` | Documentation, ADRs, READMEs |
 | `infra` | Workspace config, Docker, Supabase config, environment setup |

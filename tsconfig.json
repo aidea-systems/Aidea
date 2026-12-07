@@ -1,11 +1,26 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/core" },
-    { "path": "./packages/db" },
-    { "path": "./packages/financial-api" },
-    { "path": "./packages/financial" },
-    { "path": "./packages/org" },
-    { "path": "./apps/api" }
+    {
+      "path": "./packages/core"
+    },
+    {
+      "path": "./packages/db"
+    },
+    {
+      "path": "./packages/financial-api"
+    },
+    {
+      "path": "./packages/financial"
+    },
+    {
+      "path": "./packages/org-api"
+    },
+    {
+      "path": "./packages/org"
+    },
+    {
+      "path": "./apps/api"
+    }
   ]
 }

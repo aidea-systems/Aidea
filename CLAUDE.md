@@ -361,7 +361,7 @@ Conventional Commits with module scope:
 - `chore(infra): bump supabase CLI to 1.227.0`
 - `refactor(api): extract lifecycle endpoint helper`
 
-**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `org`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
+**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `org`, `org-api`, `api`, `docs`, `infra`, `deps`, `release`. A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
 
 **Allowed types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `style`, `revert`.
 

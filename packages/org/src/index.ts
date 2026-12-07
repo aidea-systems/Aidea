@@ -7,6 +7,7 @@
  */
 
 export { orgModule } from './module.js';
+export { businessUnitLookup } from './api/business-unit-lookup.js';
 export { orgMigrations } from './infrastructure/db/module-migrations.js';
 export { businessUnits } from './infrastructure/db/tables/business-units.js';
 export { businessUnitModules } from './infrastructure/db/tables/business-unit-modules.js';

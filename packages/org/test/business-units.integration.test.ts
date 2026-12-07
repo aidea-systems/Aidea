@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   BUSINESS_UNIT_NAME_MAX_LENGTH,
+  businessUnitLookup,
   createBusinessUnit,
   deactivateBusinessUnit,
   findBusinessUnitById,
@@ -448,5 +449,38 @@ describe('database invariants', () => {
         ),
       ).rejects.toMatchObject({ code: '42501' });
     }
+  });
+});
+
+describe('businessUnitLookup (the interface other modules call)', () => {
+  const lookup = (as: typeof asA, id: Parameters<typeof businessUnitLookup.findBusinessUnit>[1]) =>
+    as(() =>
+      withExplicitTenant(userDb, as === asA ? ORG_TENANT_A : ORG_TENANT_B, ORG_USER_A, (tx) =>
+        businessUnitLookup.findBusinessUnit(tx, id),
+      ),
+    );
+
+  it('returns the unit with its legal entity, and reports an inactive one rather than hiding it', async () => {
+    const le = await legalEntity(asA, 'Ugostiteljstvo d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+
+    expect(await lookup(asA, created.id)).toEqual({
+      id: created.id,
+      legalEntityId: le,
+      name: 'Caffe bar Centar',
+      isActive: true,
+    });
+
+    const off = await asA(() => deactivateBusinessUnit(userDb, created.id));
+    expect(isOk(off)).toBe(true);
+    expect(await lookup(asA, created.id)).toMatchObject({ id: created.id, isActive: false });
+  });
+
+  it('finds nothing for an unknown id or a unit of another tenant', async () => {
+    const le = await legalEntity(asA, 'Ugostiteljstvo d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+
+    expect(await lookup(asA, unsafeBusinessUnitId(UNKNOWN_ID))).toBeNull();
+    expect(await lookup(asB, created.id)).toBeNull();
   });
 });

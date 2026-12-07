@@ -11,6 +11,7 @@ export default {
         'financial-api',
         'inventory',
         'org',
+        'org-api',
         'api',
         'docs',
         'infra',
