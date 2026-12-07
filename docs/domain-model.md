@@ -34,7 +34,8 @@ The financial core contains the following entities:
 - **Party** - anyone on the other side of a transaction (customer, supplier, employee, tax authority, self)
 - **Account** - a bucket in the chart of accounts (e.g., "Cash", "Revenue from coffee sales")
 - **BankAccount** - an actual bank account where money sits
-- **CashRegister** - an actual till where physical cash sits
+- **BusinessPremises** - a place of business registered with the tax authority, where receipts are issued
+- **CashRegister** - a till inside a business premises: part of a receipt's identity, and where physical cash sits
 - **TaxClass** - a named combination of tax rates that a price can be sold under
 - **Transaction** - an atomic, balanced posting to the ledger
 - **TransactionLeg** - one side of a transaction (a debit or credit to one account)
@@ -179,26 +180,90 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 ---
 
-## CashRegister
+## BusinessPremises
 
-**Purpose.** A physical till. For coffee shops, each shop typically has one or more cash registers where physical cash accumulates. Needed for reconciling daily cash takings against POS reports and for handling cash deposits to the bank.
+**Purpose.** A place of business as the tax authority knows it (poslovni prostor): a cafe, a restaurant, a shop, or the registered seat for a business that sells from no fixed place. Every fiscalized receipt names the premises it was issued in; the premises' code is the middle part of the receipt number (`1234/POSL1/2`).
 
-**Required by the till.** Every receipt issued by the `till` module names the cash register it was issued on; together with the business premises, that is the receipt's fiscal identity (ADR 0017). This section predates that decision and describes only the cash-holding side. The fiscal fields and the business-premises entity are added to this document before they are implemented. Tax classes have their own section below.
+**Why it is in the financial core.** It is part of the legal identity of a receipt and belongs to a legal entity, not to a module (ADR 0017). The till refers to it; it does not define its own.
+
+**How it relates to a business unit.** It does not, here. A business unit (`org`) is how the owner looks at the business; a business premises is how the tax authority does. One venue is usually both, but a hotel may register one premises for several outlets. Which business unit sells from which premises and register is recorded by the module that sells (the till), because the financial core must not know about business units.
 
 **Fields.**
 
-- `id` - UUID.
-- `legal_entity_id` - owner.
-- `name` - display name (e.g., "Shop A - Main till").
-- `location_tag` - jsonb tag linking this register to a business unit (`{"org.unit_id": "..."}`, see ADR 0018). A tag rather than a foreign key, because the `org` module depends on the financial module and not the other way round. Keeps the financial module ignorant of what a venue is while still allowing meaningful reporting.
-- `currency` - usually the LegalEntity's default currency.
-- `linked_account_id` - GL Account for cash in till (typically "1010 - Cash on hand" or a per-register sub-account).
-- `is_active` - closures.
-- `opening_balance`, `created_at`, `updated_at`, `archived_at`.
+- `id` - UUID. `BusinessPremisesId` in `@bi/core`.
+- `tenant_id` - tenant scope.
+- `legal_entity_id` - the company the premises belongs to. Set at creation and never changed.
+- `code` - the code under which the premises is registered with the tax authority (oznaka poslovnog prostora). Letters and digits only (`0-9`, `a-z`, `A-Z`), 1 to 20 characters. `BusinessPremisesCode` in `@bi/core`. Set at creation and never changed: issued receipts carry it.
+- `name` - display name, e.g. "Caffe bar Centar". Stored trimmed, 1 to 120 characters.
+- `address` - `street` (with the house number), `postal_code`, `city` and `country` (ISO 3166-1 alpha-2). All required and stored trimmed. Printed on receipts.
+- `is_active`, `deactivated_at` - lifecycle per ADR 0009.
+- `metadata` - jsonb. Holds `lifecycle_history` (ADR 0013); otherwise free for callers.
+- `created_at`, `updated_at`.
 
 **Invariants.**
 
-- Same as BankAccount regarding currency and linked account.
+- A premises belongs to exactly one legal entity, in the same tenant.
+- `code` is unique within the legal entity, counting deactivated premises. The rule in law is uniqueness per taxpayer (OIB); we also ignore letter case, so `POSL1` and `posl1` cannot coexist.
+- `code` and `legal_entity_id` are immutable. A premises registered under a new code is a new premises.
+- A premises is never deleted. It is deactivated, and can be reactivated.
+- A deactivated premises cannot be edited, and no cash register can be added to it. Reactivate it first.
+
+**Source of the code format.** Pravilnik o fiskalizaciji računa u krajnjoj potrošnji (NN 153/2025), Privitak 1: "Može sadržavati samo znamenke i slova 0-9, a-z, A-Z", "Mora biti jedinstvena na razini OIB-a obveznika", Varchar(20).
+
+**Operations.**
+
+- `createBusinessPremises` - requires an existing, active legal entity in the caller's tenant.
+- `updateBusinessPremises` - changes `name`, `address` and/or `metadata`. `address` is replaced as a whole.
+- `deactivateBusinessPremises`, `reactivateBusinessPremises` - idempotent, with an optional reason. Deactivating a premises does not deactivate its cash registers.
+
+**Deferred.**
+
+- Registering the premises with the tax authority. The taxpayer does that in ePorezna; we store the code they were given.
+- Working hours, working days and the activity carried out, which the taxpayer also reports there.
+- Whether receipt numbers run per premises or per cash register (oznaka slijednosti). Decided with the till's receipt numbering.
+
+---
+
+## CashRegister
+
+**Purpose.** A till inside a business premises (naplatni uređaj). It has two roles. Its code is the last part of the receipt number, so together with the premises it is the fiscal identity of a receipt (ADR 0017). And it is where physical cash sits, so cash takings and deposits can be reconciled per register.
+
+**Fields.**
+
+- `id` - UUID. `CashRegisterId` in `@bi/core`.
+- `tenant_id` - tenant scope.
+- `legal_entity_id` - the company. Always the legal entity of the premises; stored on the row so that other tables can require "same legal entity" with a foreign key.
+- `business_premises_id` - the premises the register is in. Set at creation and never changed.
+- `code` - the register's number within the premises (oznaka naplatnog uređaja). Digits only, no leading zero, 1 to 20 digits. `CashRegisterCode` in `@bi/core`. Set at creation and never changed.
+- `name` - display name, e.g. "Šank". Stored trimmed, 1 to 120 characters.
+- `currency` - the currency of the cash in the register.
+- `linked_account_id` - nullable. The ledger Account the register's cash is posted to (typically "Cash on hand" or a sub-account per register).
+- `is_active`, `deactivated_at` - lifecycle per ADR 0009.
+- `metadata` - jsonb. Holds `lifecycle_history` (ADR 0013); otherwise free for callers.
+- `created_at`, `updated_at`.
+
+**Invariants.**
+
+- A register belongs to exactly one premises, and its legal entity is the premises' legal entity. The database enforces the second with a composite foreign key.
+- `code` is unique within the premises, counting deactivated registers.
+- `code`, `business_premises_id` and `legal_entity_id` are immutable. A register moved to another premises is a new register.
+- The linked Account, if set, belongs to the same legal entity. If that Account is pinned to a currency, it is the register's currency.
+- A register is never deleted. It is deactivated, and can be reactivated.
+- A deactivated register cannot be edited. Reactivate it first.
+
+**No opening balance.** Unlike BankAccount, a register carries no balance of its own. The float a shift starts with belongs to the shift, which the till owns; the cash in a register at any moment is the balance of its ledger legs.
+
+**Changing the linked account** is an ordinary edit. It decides where postings go from then on; legs already posted keep the account they were posted to.
+
+**Source of the code format.** NN 153/2025, Privitak 1: "Može sadržavati samo znamenke 0-9. Nisu dozvoljene vodeće nule", "Mora biti jedinstvena na razini jednog poslovnog prostora obveznika", Varchar(20). We also refuse the single digit `0`, which the text does not settle either way.
+
+**Operations.**
+
+- `createCashRegister` - requires an existing, active premises in the caller's tenant; the legal entity is taken from it.
+- `updateCashRegister` - changes `name`, `linked_account_id` and/or `metadata`.
+- `deactivateCashRegister`, `reactivateCashRegister` - idempotent, with an optional reason.
+
+**On ledger legs.** A TransactionLeg may name the cash register it concerns (`cash_register_id`). The register must belong to the Transaction's legal entity; the database enforces it.
 
 ---
 
@@ -298,7 +363,7 @@ Every rule is checked before anything is written. A refused posting therefore le
 - The legal entity exists and is active.
 - There are at least two legs, every amount is positive, all legs are in one currency, and debits equal credits. The balance trigger stays as the database's own check of the last rule.
 - Every leg's Account exists in that legal entity, is active and postable, and, if the Account is pinned to a currency, that currency is the Transaction's.
-- A leg's Party or BankAccount, if given, exists in that legal entity. Neither has to be active: money still moves with a customer we no longer trade with.
+- A leg's Party, BankAccount or CashRegister, if given, exists in that legal entity. None has to be active: money still moves with a customer we no longer trade with, and a shortage in a closed till is still booked against it.
 - The effective date does not fall inside a closed or locked Period.
 - The effective date is a calendar date (UTC midnight). Anything else is a programming error and throws, because a timestamp would silently land on the wrong business day.
 
@@ -310,7 +375,7 @@ The source kinds a caller may use today are `adjustment`, `opening_balance` and 
 
 **Reversal (`reverseTransaction`).** The only correction mechanism. It also runs inside the caller's transaction.
 
-- The reversal is a new Transaction with the original's legs, each with its direction flipped. Accounts, parties, bank accounts, amounts and tags are copied unchanged, so every total sliced by account or by tag nets to zero.
+- The reversal is a new Transaction with the original's legs, each with its direction flipped. Accounts, parties, bank accounts, cash registers, amounts and tags are copied unchanged, so every total sliced by account or by tag nets to zero.
 - Its effective date is the original's, unless the caller gives another. The Period rule applies to that date: to reverse an entry whose Period has since been closed, give a date in an open one.
 - The original becomes `reversed` and points to the reversal; the reversal has `source_kind = 'reversal'` and points back.
 - A Transaction can be reversed once. A reversal cannot itself be reversed: reversing a reversal would leave the original pointing at a cancelled cancellation. To undo a reversal made by mistake, post the original's content again.
@@ -348,7 +413,7 @@ The source kinds a caller may use today are `adjustment`, `opening_balance` and 
 - `amount` - positive bigint, minor units. Always positive. Currency is the parent Transaction's `currency` (single-currency-per-Transaction in Phase 2).
 - `party_id` - nullable. The counterparty for this specific leg. Usually matches the Transaction's overall counterparty but can differ for complex splits (e.g., a payment covering two different suppliers' invoices). Composite FK MATCH SIMPLE so the FK is skipped when null.
 - `bank_account_id` - nullable. If this leg involves a specific bank account (most cash-movement legs), the link. Enables bank reconciliation. Composite FK to `bank_accounts(legal_entity_id, id)` MATCH SIMPLE.
-- `cash_register_id` - nullable, no FK. The CashRegister entity doesn't exist yet; when it lands, a future migration adds the FK. See `docs/backlog.md`.
+- `cash_register_id` - nullable. If this leg concerns a specific cash register (cash taken at a till, a deposit from it), the link. Enables cash reconciliation per register. Composite FK to `cash_registers(legal_entity_id, id)` MATCH SIMPLE.
 - `tags` - jsonb. This is the critical field for module integration. Every leg posted on behalf of a business unit carries `org.unit_id`, which is what the owner's overview groups by; modules add their own tags under their module key (e.g., `till.shift_id`) and filter the ledger with them. See *Tagging conventions* and ADR 0018. GIN-indexed.
 - `description` - optional free text for this leg specifically.
 - `created_at` - audit timestamp.
@@ -360,7 +425,6 @@ The source kinds a caller may use today are `adjustment`, `opening_balance` and 
 - `line_number > 0` always.
 - `account_id` must reference an Account where `is_postable = true` and `is_active = true` at the time of posting. The legs of a reversal are exempt (see Transaction, *Reversal*).
 - If the Account is pinned to a currency, the leg is in that currency.
-- `cash_register_id` is not accepted by the posting service until the CashRegister entity exists.
 
 **Deferred (Phase 3).** Leg-level `currency`, `fx_rate`, and `amount_in_base_currency` columns reintroduced for multi-currency Transactions. The Transaction header carries the currency in Phase 2; Phase 3's reintroduction of leg-level currency is paired with FX rate ingestion, functional-currency declaration on LegalEntity, and revaluation workflows. See the Transaction section's Deferred subsection and `docs/backlog.md`.
 
@@ -622,7 +686,7 @@ The `superseded` status on `reconciliation_status` is the corrective path for ty
 
 Tags are the mechanism that lets other modules slice the ledger without the financial core knowing anything about them.
 
-**Storage.** JSONB field on TransactionLeg, Invoice header, InvoiceLine, and CashRegister. GIN-indexed.
+**Storage.** JSONB field on TransactionLeg, Invoice header and InvoiceLine. GIN-indexed.
 
 **Namespace discipline.** Each module owns the namespace equal to its module key: the till uses `till.*` (e.g., `till.shift_id`, `till.payment_method`), a future projects module would use `projects.*`. This prevents collisions when several modules attach tags to the same Transaction.
 

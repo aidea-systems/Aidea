@@ -555,18 +555,6 @@ adapter.
 
 ---
 
-### CashRegister entity + FK from `transaction_legs.cash_register_id`
-
-**Why it's here.** Surfaced in Session 2.1. `transaction_legs.cash_register_id` is shipped as a nullable `uuid` with no FK constraint because the CashRegister entity doesn't exist yet (`docs/domain-model.md` describes it but Phase 1 deferred it). The migration's comment block flags this as a deliberate-no-FK pending the entity. Cash-handling LOB modules (coffee shop) will eventually need till-based posting.
-
-**What it'd take.** New migration creates `app.cash_registers` per the domain-model.md prose (id, tenant_id, legal_entity_id, name, location_tag jsonb, currency, linked_account_id, opening_balance, is_active, deactivated_at, audit timestamps). Composite-target unique index on `(id, legal_entity_id)`. Then a follow-up migration (or same change set if landed atomically) adds the composite FK on `transaction_legs.(legal_entity_id, cash_register_id) → cash_registers(legal_entity_id, id) MATCH SIMPLE`. Branded `CashRegisterId` in `@bi/core/values`; column type bridge in `branded-ids.ts`. CRUD service + HTTP routes in line with BankAccount.
-
-**Cost of not fixing.** `cash_register_id` rows can reference any UUID at the DB layer. Unconstrained until a real consumer writes legs with this column populated. Bounded.
-
-**Trigger.** First cash-handling LOB module needs till-based posting (likely the coffee shop module's first end-of-day reconciliation feature).
-
----
-
 ### Override for posting into closed Periods
 
 **Why it's here.** Surfaced in Session 2.1, decided for now on 2026-12-04. `postTransaction` and `reverseTransaction` refuse any effective date inside a closed or locked Period (`PeriodNotOpen`). `docs/domain-model.md` and ADR 0015 describe a "special authorization" that would let a closed (not locked) Period accept a posting; that path does not exist.
@@ -664,6 +652,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `CashRegister entity + FK from transaction_legs.cash_register_id` — closed 2026-12-07. Migration 0018 in `financial` ships `app.business_premises` and `app.cash_registers` and adds `transaction_legs_cash_register_in_legal_entity_fk`; the posting service accepts a cash register on a leg. The register carries no `location_tag` and no opening balance: which business unit uses a register is recorded by the till, and the float belongs to a shift (see `docs/domain-model.md`, CashRegister).
 
 - `Reversal-of-reversal guard` — closed 2026-12-04. `reverseTransaction` refuses a Transaction whose `source_kind` is `reversal` (`CannotReverseAReversal`) and one that is already reversed (`TransactionAlreadyReversed`); the rule is written down in `docs/domain-model.md`, Transaction, *Reversal*.
 
