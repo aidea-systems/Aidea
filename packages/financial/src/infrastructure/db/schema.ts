@@ -31,3 +31,4 @@ export { periods } from './tables/periods.js';
 export { sourceRecords } from './tables/source-records.js';
 export { transactions } from './tables/transactions.js';
 export { transactionLegs } from './tables/transaction-legs.js';
+export { taxClasses } from './tables/tax-classes.js';

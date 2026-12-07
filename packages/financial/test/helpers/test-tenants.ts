@@ -23,7 +23,7 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
 
 /**
  * Removes all rows belonging to the financial test tenants from
- * `transaction_legs`, `transactions`, `source_records`, `periods`,
+ * `transaction_legs`, `transactions`, `source_records`, `tax_classes`, `periods`,
  * `bank_accounts`, `accounts`, `party_tax_ids`, `parties`, and
  * `legal_entities`. Uses the superuser connection because `app_service`
  * does not have DELETE on these tables (ADR 0009 — no hard deletes via
@@ -66,6 +66,11 @@ export async function cleanupFinancialTestData(superuserDb: Database): Promise<v
     await tx.execute(
       sql.raw(
         `delete from app.source_records where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
+      ),
+    );
+    await tx.execute(
+      sql.raw(
+        `delete from app.tax_classes where tenant_id in ('${FINANCIAL_TENANT_A}', '${FINANCIAL_TENANT_B}')`,
       ),
     );
     await tx.execute(

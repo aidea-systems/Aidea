@@ -120,6 +120,13 @@
       "when": 1796385602000,
       "tag": "0016_rls_policies_tolerate_empty_guc",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796632793674,
+      "tag": "0017_tax_classes",
+      "breakpoints": true
     }
   ]
 }

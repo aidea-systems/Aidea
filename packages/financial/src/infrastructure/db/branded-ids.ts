@@ -6,6 +6,7 @@ import type {
   PartyTaxIdId,
   PeriodId,
   SourceRecordId,
+  TaxClassId,
   TransactionId,
   TransactionLegId,
 } from '@bi/core';
@@ -27,12 +28,13 @@ import { brandedIdColumn } from '@bi/db';
  *      (`legalEntityIdColumn`, `partyIdColumn`, `partyTaxIdIdColumn`,
  *      `accountIdColumn`, `bankAccountIdColumn`, `periodIdColumn`,
  *      `sourceRecordIdColumn`, `transactionIdColumn`,
- *      `transactionLegIdColumn`, and other modules' equivalents).
+ *      `transactionLegIdColumn`, `taxClassIdColumn`, and other modules'
+ *      equivalents).
  *   4. One `parse<Entity>Id` tail-attach per branded ID type
  *      (`parseLegalEntityId`, `parsePartyId`, `parsePartyTaxIdId`,
  *      `parseAccountId`, `parseBankAccountId`, `parsePeriodId`,
  *      `parseSourceRecordId`, `parseTransactionId`,
- *      `parseTransactionLegId`).
+ *      `parseTransactionLegId`, `parseTaxClassId`).
  *   5. One `unsafe<Entity>Id` per branded ID type — the documented
  *      escape hatch.
  *   6. Structural-parser tail-attaches inside
@@ -41,6 +43,8 @@ import { brandedIdColumn } from '@bi/db';
  *      `parsePartyTaxIdKind`, `parsePartyTaxIdPartyType`). Per ADR 0014,
  *      jsonb hydration parses-not-casts, and the brand-attach happens at
  *      the validated-membership boundary inside each parser.
+ *   7. `parseBasisPoints` tail-attach (`@bi/core/values/basis-points.ts`),
+ *      after the integer and range checks.
  *
  * Each `as` is safe because validation precedes it: the column is
  * `uuid` (Drizzle narrows driver output to `string`; values originate
@@ -107,3 +111,9 @@ export const transactionIdColumn = brandedIdColumn<TransactionId>();
  * `legalEntityIdColumn` for the rationale; the contract is identical.
  */
 export const transactionLegIdColumn = brandedIdColumn<TransactionLegId>();
+
+/**
+ * Drizzle column type bridge for `TaxClassId`. See `legalEntityIdColumn`
+ * for the rationale; the contract is identical.
+ */
+export const taxClassIdColumn = brandedIdColumn<TaxClassId>();

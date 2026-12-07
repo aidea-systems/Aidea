@@ -60,6 +60,7 @@ export {
   LEG_DIRECTIONS,
   type LegDirection,
 } from './infrastructure/db/tables/transaction-legs.js';
+export { taxClasses } from './infrastructure/db/tables/tax-classes.js';
 
 // Domain types.
 export type { LegalEntity } from './domain/legal-entity.js';
@@ -93,6 +94,12 @@ export {
 } from './domain/transaction.js';
 export type { TransactionLeg } from './domain/transaction-leg.js';
 export { parseLegDirection, rowToTransactionLeg } from './domain/transaction-leg.js';
+export type {
+  RateHistoryEntry,
+  TaxClass,
+  UpdatableTaxClassFields,
+} from './domain/tax-class.js';
+export { TAX_CLASS_NAME_MAX_LENGTH } from './domain/tax-class.js';
 
 // Repositories.
 export {
@@ -222,6 +229,15 @@ export {
   listTransactionLegsByTags,
 } from './infrastructure/repositories/transaction-leg-repository.js';
 
+export {
+  type TaxClassInsertData,
+  type TaxClassListFilters,
+  type TaxClassCursor,
+  type TaxClassPage,
+  findTaxClassById,
+  listTaxClasses,
+} from './infrastructure/repositories/tax-class-repository.js';
+
 // Services.
 export {
   type CreateLegalEntityInput,
@@ -302,6 +318,21 @@ export {
   type UpdatePeriodNotesError,
   updatePeriodNotes,
 } from './services/update-period-notes.js';
+
+export {
+  type CreateTaxClassInput,
+  type CreateTaxClassError,
+  createTaxClass,
+} from './services/create-tax-class.js';
+export { type UpdateTaxClassError, updateTaxClass } from './services/update-tax-class.js';
+export {
+  type DeactivateTaxClassError,
+  deactivateTaxClass,
+} from './services/deactivate-tax-class.js';
+export {
+  type ReactivateTaxClassError,
+  reactivateTaxClass,
+} from './services/reactivate-tax-class.js';
 
 // Ledger writes. These two take the caller's open TenantTx, not a
 // Database: see the JSDoc on postTransaction.
