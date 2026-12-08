@@ -639,15 +639,27 @@ adapter.
 
 ---
 
-### Cash taken out of or put into a drawer during a shift is not recorded
+### Everything paid out of a drawer goes to one expense account
 
-**Why it's here.** Decided on 2026-12-08 with the user (ADR 0022, "Shifts"): to be built next, as its own slice. A till shift knows its float and its receipts. It does not know that the owner took the morning's cash, that a supplier was paid from the drawer, or that change was brought in. Until it does, the expected cash at closing is wrong whenever that happens, the count needs a note, and the difference says nothing about whether cash is actually missing. The Act also requires every payout of cash to a citizen to be recorded (čl. 30 st. 5).
+**Why it's here.** Decided on 2026-12-08 with the user, without the accountant (ADR 0022, "Cash movements"). A payout from a till is booked to the one "paid out" account of the till's settings, which must be an expense account, so that the owner's overview shows it as the venue's cost. Two things follow. The owner sees one figure for flowers, the window cleaner and an emergency crate of lemons alike. And anything recorded as "paid out" that is not a cost of the venue (cash the owner took for himself, a deposit that will come back) shows as one; the screen has to steer such cash to "to the safe".
 
-**What it'd take.** A record per movement on the open shift (in or out, amount, reason, who, when), counted into the expected cash and shown in the shift's totals. And its ledger side, which is the part that needs deciding with the accountant: which account a pay-out debits (a supplier, an expense, the safe, the owner), and that cash moved to the safe or the bank leaves the register's account.
+**What it'd take.** The accountant's view of which accounts payouts should land on, then a short list of payout categories per venue, each with its account, chosen when the payout is recorded. Possibly the supplier's receipt attached.
 
-**Cost of not fixing.** Differences that are not differences, every day, in any venue where cash leaves the drawer during a shift. The ledger's balance per register also drifts from the drawer, because nothing ever books cash leaving it.
+**Cost of not fixing.** The overview's expenses from the till are right in total and say nothing about what they were. A mis-recorded owner's draw overstates a venue's costs until someone reverses it, which is only possible while that shift is open.
 
-**Trigger.** Agreed as the next slice.
+**Trigger.** The accountant's answer; or the tablet app's screen for cash movements, which is where the wording that steers people is decided.
+
+---
+
+### Cash paid to a business above 700 EUR is not refused
+
+**Why it's here.** Surfaced on 2026-12-08. The Act allows cash to be paid to another taxpayer only up to 700,00 EUR per receipt (čl. 30 st. 3). A payout from a till records an amount and a description; it does not know whether the person paid is a business, so nothing is checked.
+
+**What it'd take.** A question on the payout ("paid to a business?"), and then a refusal or a warning above the limit. Or the supplier as a Party on the movement.
+
+**Cost of not fixing.** A venue can record a payout the law does not allow, and nothing tells it. A payout of that size from a cafe's drawer is rare.
+
+**Trigger.** Payout categories being built, or a question from an accountant.
 
 ---
 
@@ -892,6 +904,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Cash taken out of or put into a drawer during a shift is not recorded` — closed 2026-12-08 by till migration 0003 and `recordCashMovement` / `reverseCashMovement`. Three kinds (to the safe, from the safe, paid out), each a record on the open shift and a ledger entry, each counted in the cash the shift expects. Booking cash out of a register also ends the drift in which a register's ledger balance only grew. What stayed open has its own entries: one expense account for every payout, and the 700 EUR limit.
 
 - `The database does not check that a receipt's lines add up to its totals` — closed 2026-12-08 by till migration 0001. `app.check_receipt_consistency()` runs as a deferred constraint trigger on `receipts`, `receipt_lines` and `receipt_taxes`: at commit a receipt must have lines and tax lines that add up to its totals, quantities of the sign its kind needs, and a cancellation must be the negative of the sale it cancels. The trigger it waited for was the second code path that writes receipts, which cancelling is.
 
