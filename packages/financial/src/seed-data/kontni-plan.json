@@ -53,6 +53,14 @@
     "description": "Cash on hand"
   },
   {
+    "code": "1010",
+    "name": "Glavna blagajna",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "10",
+    "description": "The safe: cash kept outside the till drawers"
+  },
+  {
     "code": "1020",
     "name": "Žiro račun",
     "accountType": "asset",
@@ -288,6 +296,14 @@
     "isPostable": true,
     "parent": "62",
     "description": "Rent expense"
+  },
+  {
+    "code": "6290",
+    "name": "Isplate iz blagajne",
+    "accountType": "expense",
+    "isPostable": true,
+    "parent": "62",
+    "description": "Paid out of a till drawer; for the accountant to sort"
   },
   {
     "code": "65",

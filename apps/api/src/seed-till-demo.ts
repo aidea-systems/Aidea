@@ -67,7 +67,8 @@ import {
  *   - a small price list at the venue;
  *   - a business premises and a cash register whose cash goes to the
  *     chart's `Blagajna` account;
- *   - the venue's till settings and its register;
+ *   - the venue's till settings (the accounts for cash movements
+ *     included) and its register;
  *   - a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set.
  *
  * Everything goes through the modules' own services on the user-mode
@@ -87,6 +88,9 @@ const ACCOUNT_CODES = {
   revenue: '4110',
   vat: '2410',
   consumptionTax: '2420',
+  // For cash movements: the safe, and what is paid out of a drawer.
+  safe: '1010',
+  paidOut: '6290',
 } as const;
 
 const TAX_CLASSES = [
@@ -185,6 +189,8 @@ export async function seedTillDemo(
     revenue: await accountId(ACCOUNT_CODES.revenue),
     vat: await accountId(ACCOUNT_CODES.vat),
     consumptionTax: await accountId(ACCOUNT_CODES.consumptionTax),
+    safe: await accountId(ACCOUNT_CODES.safe),
+    paidOut: await accountId(ACCOUNT_CODES.paidOut),
   };
 
   // --- Tax classes (placeholder rates, see the note at the top). -----------
@@ -326,10 +332,30 @@ export async function seedTillDemo(
           vatAccountId: accounts.vat,
           consumptionTaxAccountId: accounts.consumptionTax,
           cardReceivablesAccountId: accounts.cardReceivables,
+          safeAccountId: accounts.safe,
+          paidOutAccountId: accounts.paidOut,
         }),
       ),
     );
     console.info(`Seed: set the till's ledger accounts for "${VENUE}".`);
+  } else if (settings.safeAccountId === null || settings.paidOutAccountId === null) {
+    // Settings from before cash movements existed: the four accounts of
+    // a sale stay as they are, and the two missing ones are filled in.
+    must(
+      'till settings',
+      await asSystem(() =>
+        setTillSettings(userDb, deps, {
+          businessUnitId: unitId,
+          revenueAccountId: settings.revenueAccountId,
+          vatAccountId: settings.vatAccountId,
+          consumptionTaxAccountId: settings.consumptionTaxAccountId,
+          cardReceivablesAccountId: settings.cardReceivablesAccountId,
+          safeAccountId: settings.safeAccountId ?? accounts.safe,
+          paidOutAccountId: settings.paidOutAccountId ?? accounts.paidOut,
+        }),
+      ),
+    );
+    console.info(`Seed: added the accounts for cash movements to the till of "${VENUE}".`);
   }
 
   const attached = await read((tx) =>
