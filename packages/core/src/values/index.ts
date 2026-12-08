@@ -11,6 +11,7 @@ export {
   isPositive,
   isZero,
   money,
+  multiply,
   negate,
   sub,
   toDebugString,
@@ -19,6 +20,9 @@ export type { CurrencyMismatchError, Money } from './money.js';
 
 export { BASIS_POINTS_MAX, parseBasisPoints } from './basis-points.js';
 export type { BasisPoints, InvalidBasisPointsError } from './basis-points.js';
+
+export { TIME_ZONE_MAX_LENGTH, parseTimeZone } from './time-zone.js';
+export type { InvalidTimeZoneError, TimeZone } from './time-zone.js';
 
 export { splitTaxInclusive } from './included-tax.js';
 export type { InclusiveTaxRates, TaxBreakdown } from './included-tax.js';

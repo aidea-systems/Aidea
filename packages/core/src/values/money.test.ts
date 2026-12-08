@@ -10,6 +10,7 @@ import {
   isPositive,
   isZero,
   money,
+  multiply,
   negate,
   sub,
   toDebugString,
@@ -65,6 +66,23 @@ describe('sub', () => {
     if (isErr(r)) {
       expect(r.error).toEqual({ kind: 'CurrencyMismatch', left: 'EUR', right: 'USD' });
     }
+  });
+});
+
+describe('multiply', () => {
+  it('multiplies the amount by a whole number and keeps the currency', () => {
+    // Three coffees at 1,80.
+    expect(multiply(money(180n, 'EUR'), 3n)).toEqual(money(540n, 'EUR'));
+    expect(multiply(money(180n, 'USD'), 1n)).toEqual(money(180n, 'USD'));
+  });
+
+  it('is total: zero and negative factors, and amounts beyond the safe integer range', () => {
+    expect(multiply(money(180n, 'EUR'), 0n)).toEqual(money(0n, 'EUR'));
+    // A returned item: the same price, taken back.
+    expect(multiply(money(180n, 'EUR'), -2n)).toEqual(money(-360n, 'EUR'));
+    expect(multiply(money(9_007_199_254_740_993n, 'EUR'), 1000n)).toEqual(
+      money(9_007_199_254_740_993_000n, 'EUR'),
+    );
   });
 });
 

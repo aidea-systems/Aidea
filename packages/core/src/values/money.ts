@@ -45,6 +45,22 @@ export function negate(m: Money): Money {
   return money(-m.amount, m.currency);
 }
 
+/**
+ * An amount times a whole number: a price times the quantity sold.
+ *
+ * `factor` is a `bigint`, so it is a whole number by construction and
+ * nothing is rounded. It may be zero or negative. A caller that holds a
+ * quantity as a `number` validates it as an integer at its own boundary
+ * and converts it.
+ *
+ * Multiplying by a rate or a fraction is deliberately not offered here:
+ * that needs a rounding rule, and each has its own function (see
+ * `splitTaxInclusive`).
+ */
+export function multiply(m: Money, factor: bigint): Money {
+  return money(m.amount * factor, m.currency);
+}
+
 export function equals(a: Money, b: Money): boolean {
   return a.currency === b.currency && a.amount === b.amount;
 }
