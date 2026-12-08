@@ -8,10 +8,14 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
 
 /**
  * The till's settings for a business unit: the four ledger accounts a
- * sale is posted to (docs/modules/till.md, "TillSettings").
+ * sale is posted to, and optionally the two that cash movements need
+ * (docs/modules/till.md, "TillSettings").
  *
  *   GET .../till/settings    404 until the till is set up for the unit
- *   PUT .../till/settings    all four accounts; creates or replaces
+ *   PUT .../till/settings    the four accounts of a sale, and
+ *                            `safeAccountId` / `paidOutAccountId` if
+ *                            wanted; creates or replaces, so the two
+ *                            are cleared when left out
  *
  * Status codes, after the guard's own 400 / 404 / 403:
  *   400 - malformed body or account id
@@ -80,6 +84,9 @@ function serializeTillSettings(settings: TillSettings): Record<string, unknown> 
     vatAccountId: settings.vatAccountId,
     consumptionTaxAccountId: settings.consumptionTaxAccountId,
     cardReceivablesAccountId: settings.cardReceivablesAccountId,
+    // For cash movements; null until someone sets them.
+    safeAccountId: settings.safeAccountId,
+    paidOutAccountId: settings.paidOutAccountId,
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),
   };

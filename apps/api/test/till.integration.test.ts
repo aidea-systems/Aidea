@@ -43,7 +43,16 @@ type Answer = { status: number; body: Json };
 
 /** What `beforeEach` builds: a cafe that has everything a till needs, but no till set up yet. */
 let legalEntityId: string;
-let accounts: { cash: string; card: string; revenue: string; vat: string; consumptionTax: string };
+let accounts: {
+  cash: string;
+  card: string;
+  revenue: string;
+  vat: string;
+  consumptionTax: string;
+  /** For cash movements. */
+  safe: string;
+  paidOut: string;
+};
 let cafe: string;
 let hotel: string;
 let cashRegisterId: string;
@@ -56,6 +65,7 @@ async function cleanupTestData(db: Database): Promise<void> {
       'receipt_taxes',
       'receipt_lines',
       'receipts',
+      'till_cash_movements',
       'till_shifts',
       'till_register_years',
       'till_registers',
@@ -121,6 +131,8 @@ function settingsBody(overrides: Json = {}): Json {
     vatAccountId: accounts.vat,
     consumptionTaxAccountId: accounts.consumptionTax,
     cardReceivablesAccountId: accounts.card,
+    safeAccountId: accounts.safe,
+    paidOutAccountId: accounts.paidOut,
     ...overrides,
   };
 }
@@ -222,6 +234,8 @@ beforeEach(async () => {
     revenue: await account('7500', 'revenue'),
     vat: await account('2400', 'liability'),
     consumptionTax: await account('2410', 'liability'),
+    safe: await account('1010', 'asset'),
+    paidOut: await account('6290', 'expense'),
   };
   const drinksTax = String(
     (
@@ -306,6 +320,17 @@ describe('the till behind its switch', () => {
       ['GET', 'shifts', undefined],
       ['GET', `shifts/${MISSING_UUID}`, undefined],
       ['POST', `shifts/${MISSING_UUID}/close`, { countedCash: 0 }],
+      [
+        'POST',
+        `registers/${MISSING_UUID}/cash-movements`,
+        { kind: 'to_safe', amount: 1, clientRequestId: MISSING_UUID },
+      ],
+      [
+        'POST',
+        `cash-movements/${MISSING_UUID}/reverse`,
+        { reason: 'x', clientRequestId: MISSING_UUID },
+      ],
+      ['GET', 'cash-movements', undefined],
     ] as const) {
       const off = await call(method, tokenA, till(hotel, rest), payload);
       expect([method, rest, off.status, off.body.error]).toEqual([
@@ -1411,6 +1436,320 @@ describe('till shifts over HTTP', () => {
     expect(foreignClose.status).toBe(404);
 
     expect((await call('PATCH', tokenA, url, { openingFloat: 1 })).status).toBe(404);
+    expect((await call('DELETE', tokenA, url)).status).toBe(404);
+  });
+});
+
+describe('cash movements over HTTP', () => {
+  const movementBody = (overrides: Json = {}): Json => ({
+    kind: 'to_safe',
+    amount: 2000,
+    clientRequestId: randomUUID(),
+    ...overrides,
+  });
+  const currentTotals = async (registerId: string): Promise<Json> =>
+    (await call('GET', tokenA, till(cafe, `registers/${registerId}/shifts/current`))).body
+      .totals as Json;
+
+  it('records cash taken to the safe and cash paid out, and takes a wrong one back', async () => {
+    const { registerId, session, shiftId } = await openTill();
+    const recordUrl = till(cafe, `registers/${registerId}/cash-movements`);
+    const post = (url: string, body: Json) =>
+      call('POST', tokenA, url, body, { staffSession: session });
+
+    // The settings carry the two accounts the movements are booked to.
+    expect((await call('GET', tokenA, till(cafe, 'settings'))).body).toMatchObject({
+      safeAccountId: accounts.safe,
+      paidOutAccountId: accounts.paidOut,
+    });
+
+    const toSafe = await post(recordUrl, movementBody());
+    expect(toSafe.status).toBe(201);
+    expect(toSafe.body).toMatchObject({
+      businessUnitId: cafe,
+      tillRegisterId: registerId,
+      shiftId,
+      kind: 'to_safe',
+      currency: 'EUR',
+      amount: 2000,
+      description: null,
+      occurredAt: NOW.toISOString(),
+      by: { staffMemberId: waiter, name: 'Ana' },
+      reversesMovementId: null,
+      reversalReason: null,
+      reversedByMovementId: null,
+      repeated: false,
+    });
+
+    // 60.00 typed for a payout of 6.00.
+    const payoutBody = movementBody({
+      kind: 'paid_out',
+      amount: 6000,
+      description: '  window cleaner  ',
+    });
+    const payout = await post(recordUrl, payoutBody);
+    expect([payout.status, payout.body.kind, payout.body.amount, payout.body.description]).toEqual([
+      201,
+      'paid_out',
+      6000,
+      'window cleaner',
+    ]);
+    const retry = await post(recordUrl, payoutBody);
+    expect([retry.status, retry.body]).toEqual([200, { ...payout.body, repeated: true }]);
+
+    expect(await currentTotals(registerId)).toMatchObject({
+      cashMovements: [
+        { kind: 'to_safe', count: 1, total: 2000 },
+        { kind: 'from_safe', count: 0, total: 0 },
+        { kind: 'paid_out', count: 1, total: 6000 },
+      ],
+      // 50.00 - 20.00 - 60.00
+      expectedCash: -3000,
+    });
+
+    // The owner sees the payout as the cafe's expense; the cash in the safe not at all.
+    const overviewOfCafe = async (): Promise<unknown> => {
+      const overview = await call(
+        'GET',
+        tokenA,
+        '/v1/overview?from=2026-12-01&to=2026-12-31&granularity=day',
+      );
+      return (overview.body.businessUnits as Json[]).find(
+        (l) => (l.businessUnit as Json).id === cafe,
+      )?.totals;
+    };
+    expect(await overviewOfCafe()).toEqual([
+      { currency: 'EUR', revenue: 0, expenses: 6000, result: -6000 },
+    ]);
+
+    // Take the wrong payout back and record the right one.
+    const reverseUrl = till(cafe, `cash-movements/${String(payout.body.id)}/reverse`);
+    const reverseBody = { reason: ' 60.00 typed for 6.00 ', clientRequestId: randomUUID() };
+    const undone = await post(reverseUrl, reverseBody);
+    expect(undone.status).toBe(201);
+    expect(undone.body).toMatchObject({
+      shiftId,
+      kind: 'paid_out',
+      amount: -6000,
+      description: 'window cleaner',
+      reversesMovementId: payout.body.id,
+      reversalReason: '60.00 typed for 6.00',
+      repeated: false,
+    });
+    const undoneAgain = await post(reverseUrl, reverseBody);
+    expect([undoneAgain.status, undoneAgain.body.repeated]).toEqual([200, true]);
+    await post(
+      recordUrl,
+      movementBody({ kind: 'paid_out', amount: 600, description: 'window cleaner' }),
+    );
+
+    expect(await currentTotals(registerId)).toMatchObject({
+      cashMovements: [
+        { kind: 'to_safe', count: 1, total: 2000 },
+        { kind: 'from_safe', count: 0, total: 0 },
+        { kind: 'paid_out', count: 1, total: 600 },
+      ],
+      expectedCash: 2400,
+    });
+    expect(await overviewOfCafe()).toEqual([
+      { currency: 'EUR', revenue: 0, expenses: 600, result: -600 },
+    ]);
+
+    // Four records: three movements and one reversal.
+    const list = await call('GET', tokenA, till(cafe, `cash-movements?shiftId=${String(shiftId)}`));
+    const listed = list.body.cashMovements as Json[];
+    expect(listed).toHaveLength(4);
+    expect(listed.find((m) => m.id === payout.body.id)?.reversedByMovementId).toBe(undone.body.id);
+    const payouts = await call('GET', tokenA, till(cafe, 'cash-movements?kind=paid_out'));
+    expect((payouts.body.cashMovements as Json[]).map((m) => m.amount).sort()).toEqual(
+      [-6000, 600, 6000].sort(),
+    );
+
+    // An honest count now closes the shift without a note.
+    const closed = await post(till(cafe, `shifts/${String(shiftId)}/close`), { countedCash: 2400 });
+    expect([closed.status, (closed.body.closing as Json).difference]).toEqual([200, 0]);
+  });
+
+  it('refuses malformed and unknown input with distinct answers, and nobody logged in with 403', async () => {
+    const { registerId, session } = await openTill();
+    const recordUrl = till(cafe, `registers/${registerId}/cash-movements`);
+    const reverseOf = (id: string) => till(cafe, `cash-movements/${id}/reverse`);
+    const reason = { reason: 'typo', clientRequestId: randomUUID() };
+
+    const noSession = await call('POST', tokenA, recordUrl, movementBody());
+    expect([noSession.status, noSession.body]).toEqual([403, { error: 'staff_session_not_valid' }]);
+
+    const cases: Array<['POST' | 'GET', string, Json | undefined, number, string]> = [
+      ['POST', recordUrl, movementBody({ amount: 0 }), 400, 'invalid_body'],
+      ['POST', recordUrl, movementBody({ amount: -5 }), 400, 'invalid_body'],
+      ['POST', recordUrl, movementBody({ amount: 12.5 }), 400, 'invalid_body'],
+      ['POST', recordUrl, movementBody({ kind: 'tip' }), 400, 'invalid_body'],
+      ['POST', recordUrl, movementBody({ description: '   ' }), 400, 'invalid_body'],
+      ['POST', recordUrl, movementBody({ currency: 'USD' }), 400, 'invalid_body'],
+      ['POST', recordUrl, { kind: 'to_safe', amount: 1 }, 400, 'invalid_body'],
+      [
+        'POST',
+        recordUrl,
+        movementBody({ clientRequestId: 'm-1' }),
+        400,
+        'invalid_client_request_id',
+      ],
+      // A payout says what it was for.
+      ['POST', recordUrl, movementBody({ kind: 'paid_out' }), 400, 'description_required'],
+      [
+        'POST',
+        till(cafe, 'registers/nope/cash-movements'),
+        movementBody(),
+        400,
+        'invalid_till_register_id',
+      ],
+      [
+        'POST',
+        till(cafe, `registers/${MISSING_UUID}/cash-movements`),
+        movementBody(),
+        404,
+        'till_register_not_found',
+      ],
+      ['POST', reverseOf('nope'), reason, 400, 'invalid_cash_movement_id'],
+      ['POST', reverseOf(MISSING_UUID), reason, 404, 'cash_movement_not_found'],
+      ['POST', reverseOf(MISSING_UUID), { clientRequestId: randomUUID() }, 400, 'invalid_body'],
+      ['GET', till(cafe, 'cash-movements?kind=tip'), undefined, 400, 'invalid_query'],
+      ['GET', till(cafe, 'cash-movements?shiftId=nope'), undefined, 400, 'invalid_till_shift_id'],
+      [
+        'GET',
+        till(cafe, 'cash-movements?tillRegisterId=nope'),
+        undefined,
+        400,
+        'invalid_till_register_id',
+      ],
+      ['GET', till(cafe, 'cash-movements?cursor=nope'), undefined, 400, 'invalid_cursor'],
+    ];
+    for (const [method, url, payload, status, error] of cases) {
+      const res = await call(method, tokenA, url, payload, { staffSession: session });
+      expect([
+        method,
+        url,
+        JSON.stringify(payload)?.slice(0, 60),
+        res.status,
+        res.body.error,
+      ]).toEqual([method, url, JSON.stringify(payload)?.slice(0, 60), status, error]);
+    }
+    expect((await call('GET', tokenA, till(cafe, 'cash-movements'))).body.cashMovements).toEqual(
+      [],
+    );
+  });
+
+  it('refuses a movement that cannot be made, with 409 and the reason', async () => {
+    const { registerId, session, shiftId } = await openTill();
+    const recordUrl = till(cafe, `registers/${registerId}/cash-movements`);
+    const post = (url: string, body: Json) =>
+      call('POST', tokenA, url, body, { staffSession: session });
+    const reverseOf = (id: unknown) => till(cafe, `cash-movements/${String(id)}/reverse`);
+    const reason = (): Json => ({ reason: 'typo', clientRequestId: randomUUID() });
+
+    const movement = await post(recordUrl, movementBody());
+    const undone = await post(reverseOf(movement.body.id), reason());
+    expect(undone.status).toBe(201);
+
+    const again = await post(reverseOf(movement.body.id), reason());
+    expect([again.status, again.body]).toEqual([
+      409,
+      {
+        error: 'CashMovementAlreadyReversed',
+        kind: 'CashMovementAlreadyReversed',
+        movementId: movement.body.id,
+        reversedByMovementId: undone.body.id,
+      },
+    ]);
+    const ofReversal = await post(reverseOf(undone.body.id), reason());
+    expect([ofReversal.status, ofReversal.body.error]).toEqual([409, 'CannotReverseAReversal']);
+    const reused = await post(
+      recordUrl,
+      movementBody({ clientRequestId: undone.body.clientRequestId }),
+    );
+    expect([reused.status, reused.body.error]).toEqual([409, 'ClientRequestIdAlreadyUsed']);
+
+    // Settings without the safe account: that kind is refused, a payout is not.
+    const noSafe = await call(
+      'PUT',
+      tokenA,
+      till(cafe, 'settings'),
+      settingsBody({ safeAccountId: null }),
+    );
+    expect([noSafe.status, noSafe.body.safeAccountId]).toEqual([200, null]);
+    const unbookable = await post(recordUrl, movementBody());
+    expect([unbookable.status, unbookable.body]).toEqual([
+      409,
+      {
+        error: 'CashMovementAccountNotSet',
+        kind: 'CashMovementAccountNotSet',
+        movementKind: 'to_safe',
+        role: 'safe',
+      },
+    ]);
+    const payout = await post(
+      recordUrl,
+      movementBody({ kind: 'paid_out', amount: 100, description: 'ice' }),
+    );
+    expect(payout.status).toBe(201);
+
+    // The accounts are checked when the settings are saved.
+    const wrongType = await call(
+      'PUT',
+      tokenA,
+      till(cafe, 'settings'),
+      settingsBody({ paidOutAccountId: accounts.safe }),
+    );
+    expect([wrongType.status, wrongType.body]).toMatchObject([
+      409,
+      { error: 'TillAccountWrongType', role: 'paidOut', expected: 'expense', actual: 'asset' },
+    ]);
+    const badId = await call(
+      'PUT',
+      tokenA,
+      till(cafe, 'settings'),
+      settingsBody({ safeAccountId: 'nope' }),
+    );
+    expect([badId.status, badId.body.error, badId.body.field]).toEqual([
+      400,
+      'invalid_account_id',
+      'safeAccountId',
+    ]);
+
+    // Once the shift is closed: no movement, and no taking one back.
+    const closed = await post(till(cafe, `shifts/${String(shiftId)}/close`), { countedCash: 4900 });
+    expect(closed.status).toBe(200);
+    const late = await post(
+      recordUrl,
+      movementBody({ kind: 'paid_out', amount: 1, description: 'x' }),
+    );
+    expect([late.status, late.body.error]).toEqual([409, 'NoOpenShift']);
+    const lateUndo = await post(reverseOf(payout.body.id), reason());
+    expect([lateUndo.status, lateUndo.body]).toEqual([
+      409,
+      {
+        error: 'CashMovementShiftClosed',
+        kind: 'CashMovementShiftClosed',
+        movementId: payout.body.id,
+        shiftId,
+      },
+    ]);
+  });
+
+  it('is unknown to another tenant, and a movement cannot be changed or deleted', async () => {
+    const { registerId, session } = await openTill();
+    const movement = await call(
+      'POST',
+      tokenA,
+      till(cafe, `registers/${registerId}/cash-movements`),
+      movementBody(),
+      { staffSession: session },
+    );
+    const foreign = await call('GET', tokenB, till(cafe, 'cash-movements'));
+    expect([foreign.status, foreign.body.error]).toEqual([404, 'business_unit_not_found']);
+
+    const url = till(cafe, `cash-movements/${String(movement.body.id)}`);
+    expect((await call('PATCH', tokenA, url, { amount: 1 })).status).toBe(404);
     expect((await call('DELETE', tokenA, url)).status).toBe(404);
   });
 });

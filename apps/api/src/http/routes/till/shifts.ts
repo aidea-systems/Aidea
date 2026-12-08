@@ -305,7 +305,14 @@ function serializeShiftWithTotals(
         cancellationCount: s.cancellationCount,
         total: cash(s.total, 'totals.byStaffMember.total'),
       })),
-      // The float plus what was taken in cash: what the drawer should hold now.
+      // Cash moved without a sale, per kind; a reversed movement is not counted.
+      cashMovements: totals.cashMovements.map((movement) => ({
+        kind: movement.kind,
+        count: movement.count,
+        total: cash(movement.total, 'totals.cashMovements.total'),
+      })),
+      // What the drawer should hold now: the float, plus cash sales,
+      // plus cash brought in, minus cash taken out and paid out.
       expectedCash: cash(totals.expectedCash, 'totals.expectedCash'),
     },
   };

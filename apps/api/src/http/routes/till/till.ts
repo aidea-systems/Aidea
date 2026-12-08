@@ -3,6 +3,7 @@ import type { ModuleSwitchDeps } from '@bi/org';
 import type { TillDeps } from '@bi/till';
 import type { FastifyPluginAsync } from 'fastify';
 import { registerModuleGuard } from '../../lib/module-guard.js';
+import { registerCashMovementRoutes } from './cash-movements.js';
 import type { TillRouteContext } from './context.js';
 import { registerReceiptRoutes } from './receipts.js';
 import { registerTillRegisterRoutes } from './registers.js';
@@ -43,5 +44,6 @@ export const tillRoutes: FastifyPluginAsync<TillRoutesOptions> = async (app, opt
   registerTillSettingsRoutes(app, context);
   registerTillRegisterRoutes(app, context);
   registerTillShiftRoutes(app, context);
+  registerCashMovementRoutes(app, context);
   registerReceiptRoutes(app, context);
 };
