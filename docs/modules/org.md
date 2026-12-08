@@ -207,7 +207,7 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **Starting** (`startStaffSession`). Given a business unit, a staff member and a PIN: the PIN is checked exactly as `verifyStaffPin` does, with the same answers for a wrong PIN, a lockout and "no such staff member here". On success a session is stored and its token returned with the time it expires.
 
-**Ending** (`endStaffSession`). Given a token: the session it belongs to is ended with reason `logout`. A token that names no open session is not an error; the answer is the same either way, so the call cannot be used to test tokens.
+**Ending** (`endStaffSession`). Given a business unit and a token: the session the token names at that unit is ended with reason `logout`. A token that names no open session there is not an error; the answer is the same either way, so the call cannot be used to test tokens. `ended_at` is the database's clock: it records when the row was ended and is never compared with anything, unlike `started_at` and `expires_at`, which come from the application's clock because validity is judged against it.
 
 **Resolving** (`resolveStaffSession`). Given a business unit, a token and the current time: the staff member whose valid session this is, or "not valid". There is one answer for every way of being not valid (unknown token, ended, expired, another venue, person or venue no longer active), so nothing can be learned from it. Other modules call it through `StaffSessionLookup` in `@bi/org-api`, inside their own transaction.
 

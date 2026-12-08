@@ -591,27 +591,39 @@ adapter.
 
 ---
 
-### Source kind for postings made by operational modules
+### Closing hour and trading hours of a business unit
 
-**Why it's here.** Noticed 2026-12-04 while building the posting service. `transactions.source_kind` is a closed set built around Invoice and Payment. The kinds a caller can use today are `adjustment`, `opening_balance` and `system`; none of them says "a till receipt caused this", and `source_id` is not accepted because no reachable kind gives it a meaning.
+**Why it's here.** Surfaced on 2026-12-07 with the organization fields (org migration 0004). A business unit stores the hour its business day starts and, since 2026-12-08, its time zone. The frontend's organization screen also shows the hour the business day ends, trading hours and departments; none of those is stored, so the screen leaves them out.
 
-**What it'd take.** Decide the value(s) when the till is designed: one generic kind for every module (with the module named in `metadata`), or one kind per cause (`sale`, ...). Then a migration that recreates `transactions_source_kind_check`, the matching change to `SOURCE_KINDS`, and `sourceId` on `PostTransactionInput` in `@bi/financial-api` so a receipt can be found from its Transaction and back.
+**What it'd take.** Closing hour and trading hours are plain columns once it is decided whether they are one pair or one per weekday. Departments belong with staff, not with the unit. Remaris X refuses to issue a receipt outside a venue's working hours; whether we want that is a product decision to take with them.
 
-**Cost of not fixing.** None until a module posts. The till cannot be finished without it.
+**Cost of not fixing.** The Administration organization screen shows less than the original does. Nothing is wrong.
 
-**Trigger.** The till slice (`catalog` and `till`), before its first posting.
+**Trigger.** Shifts in the till, or the owner asking for trading hours on that screen.
 
 ---
 
-### Time zone, closing hour and trading hours of a business unit
+### A period can be closed a day too early for a venue west of UTC
 
-**Why it's here.** Surfaced on 2026-12-07 with the organization fields (org migration 0004). A business unit stores only the hour its business day starts, "in the venue's local time", and nothing says which time zone that is. The frontend's organization screen also shows the hour the business day ends, trading hours and departments; none of those is stored, so the screen cannot show them from real data yet.
+**Why it's here.** Surfaced on 2026-12-08 with the rule that a Period cannot be closed until two days after its last day (`PERIOD_CLOSE_MARGIN_DAYS` in `packages/financial/src/services/close-period.ts`). The rule judges "today" by the UTC date. For a venue at or ahead of UTC that is safe. For one behind UTC the local date can be a day earlier than the UTC date, so with a business day that starts late its sales could still be dated into a Period that was closable for a few hours.
 
-**What it'd take.** A `time_zone` column on `app.business_units` (IANA name, validated against a list), and a function that turns a moment into a business date for a unit, with tests around midnight, the start hour and both daylight-saving changes. Closing hour and trading hours are plain columns once it is decided whether they are one pair or one per weekday. Departments belong with staff, not with the unit.
+**What it'd take.** Three days in place of two, or judging the margin by the latest time zone among the legal entity's business units. The second needs the financial core to ask `org`, which it must not do directly.
 
-**Cost of not fixing.** None until something stamps a sale or a shift with a business date. From then on a wrong or missing time zone puts late-night sales on the wrong day in every report.
+**Cost of not fixing.** None in Europe. A night club in the Americas could have a sale refused in the small hours two days after a month ends, if someone closed that month at that moment.
 
-**Trigger.** The till's first-sale slice, where "which day does this sale belong to" is answered; or moving the Administration organization screen into `apps/web`, whichever comes first.
+**Trigger.** The first business unit with a time zone west of UTC.
+
+---
+
+### Fiscalization: the tax authority's test environment
+
+**Why it's here.** Decided to leave open on 2026-12-07 (ADR 0022, decision 6). The till's first fiscalization is a simulator of our own. The tax authority also runs a test environment (`cistest.apis-it.hr`) that checks receipt messages against the real rules and answers with a JIR, with no legal effect. Using it needs a DEMO certificate issued by FINA for a real OIB. Asked whether someone should apply for one, the user did not know yet.
+
+**What it'd take.** A company to apply in (ours or the client's), the application to FINA, then a second implementation of the fiscalization port: the real message format, signing, and the ZKI as an actual signature. The simulator stays for tests and local work.
+
+**Cost of not fixing.** We can show that receipts follow the published rules, not that the tax authority accepts them. For "proving ourselves" in front of someone who knows fiscalization, that difference will be asked about.
+
+**Trigger.** The user deciding whose OIB to use, or the first conversation with a prospect's accountant.
 
 ---
 
@@ -736,6 +748,10 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Source kind for postings made by operational modules` — closed 2026-12-08 (ADR 0022, decision 4). One kind for every module, `module_document`, with the module's key in the new column `source_module` and the document's id in `source_id` (financial migration 0019). `PostTransactionInput` accepts both with that kind. A document causes at most one Transaction: `postTransaction` refuses a second with `SourceDocumentAlreadyPosted`, and a unique index catches a race.
+
+- `Time zone of a business unit` — closed 2026-12-08. `app.business_units.time_zone` (org migration 0005, default `Europe/Zagreb`), `TimeZone` and `parseTimeZone` in `@bi/core`, and `businessDateOf` there, tested at midnight, at the start hour, across month and year ends and at both daylight-saving changes. Closing hour and trading hours stay open under their own entry.
 
 - `CashRegister entity + FK from transaction_legs.cash_register_id` — closed 2026-12-07. Migration 0018 in `financial` ships `app.business_premises` and `app.cash_registers` and adds `transaction_legs_cash_register_in_legal_entity_fk`; the posting service accepts a cash register on a leg. The register carries no `location_tag` and no opening balance: which business unit uses a register is recorded by the till, and the float belongs to a shift (see `docs/domain-model.md`, CashRegister).
 
