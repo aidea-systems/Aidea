@@ -1,3 +1,4 @@
+import type { ArticleForSale } from '@bi/catalog-api';
 import type {
   ArticleGroupId,
   ArticleId,
@@ -7,8 +8,9 @@ import type {
   TaxClassId,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { type SQL, and, eq, sql } from 'drizzle-orm';
+import { type SQL, and, eq, inArray, sql } from 'drizzle-orm';
 import { type Article, rowToArticle } from '../../domain/article.js';
+import { articleGroups } from '../db/tables/article-groups.js';
 import { articles } from '../db/tables/articles.js';
 import { MAX_LIST_LIMIT } from './article-group-repository.js';
 
@@ -69,6 +71,48 @@ export async function findArticleById(
     .limit(1);
   const row = rows[0];
   return row ? rowToArticle(row) : null;
+}
+
+/**
+ * The articles with these ids **in this business unit**, each with the
+ * name of its group, for a module that sells them. Active or not; ids
+ * that name nothing in this unit are absent. No particular order.
+ *
+ * The group is joined on `(id, business_unit_id)`, the pair the foreign
+ * key `articles_group_in_business_unit_fk` guarantees, so every article
+ * has exactly one row here.
+ */
+export async function findArticlesForSale(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  ids: readonly ArticleId[],
+): Promise<ArticleForSale[]> {
+  if (ids.length === 0) return [];
+  const rows = await tx
+    .select({ article: articles, groupName: articleGroups.name })
+    .from(articles)
+    .innerJoin(
+      articleGroups,
+      and(
+        eq(articleGroups.id, articles.articleGroupId),
+        eq(articleGroups.businessUnitId, articles.businessUnitId),
+      ),
+    )
+    .where(and(eq(articles.businessUnitId, businessUnitId), inArray(articles.id, [...ids])));
+
+  return rows.map((row) => {
+    const article = rowToArticle(row.article);
+    return {
+      id: article.id,
+      businessUnitId: article.businessUnitId,
+      name: article.name,
+      articleGroupId: article.articleGroupId,
+      articleGroupName: row.groupName,
+      price: article.price,
+      taxClassId: article.taxClassId,
+      isActive: article.isActive,
+    };
+  });
 }
 
 export type UpdatableArticleRowFields = {

@@ -19,6 +19,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@bi/catalog-api": "workspace:*",
     "@bi/core": "workspace:*",
     "@bi/db": "workspace:*",
     "@bi/financial-api": "workspace:*",

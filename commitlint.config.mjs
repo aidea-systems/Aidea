@@ -13,6 +13,7 @@ export default {
         'org',
         'org-api',
         'catalog',
+        'catalog-api',
         'api',
         'web',
         'docs',

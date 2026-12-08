@@ -37,6 +37,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type Article,
   type ArticleGroup,
+  articleLookup,
   catalogModule,
   createArticle,
   createArticleGroup,
@@ -623,6 +624,86 @@ describe('catalog: business unit and tenant boundaries', () => {
       }),
     );
     expect(isErr(crossTax) && crossTax.error.kind).toBe('TaxClassNotFound');
+  });
+});
+
+describe('articleLookup: what a module that sells is told', () => {
+  it('returns the asked articles of the unit with group name and price, active or not', async () => {
+    const coffee = await group('Kava');
+    const juices = await group('Sokovi');
+    const espresso = await article(coffee.id, 'Espresso', 180n);
+    const juice = await article(juices.id, 'Sok od naranče', 350n);
+    const unasked = await article(coffee.id, 'Cappuccino', 220n);
+    const gone = await article(coffee.id, 'Bijela kava', 240n);
+    const off = await asA(() => deactivateArticle(userDb, deps, cafe, gone.id));
+    expect(isOk(off)).toBe(true);
+
+    const found = await asA(() =>
+      withTenantTx(userDb, (tx) =>
+        articleLookup.findArticles(tx, cafe, [
+          espresso.id,
+          juice.id,
+          gone.id,
+          unsafeArticleId(UNKNOWN_ID),
+        ]),
+      ),
+    );
+
+    const byName = [...found].sort((a, b) => a.name.localeCompare(b.name));
+    expect(byName).toEqual([
+      {
+        id: gone.id,
+        businessUnitId: cafe,
+        name: 'Bijela kava',
+        articleGroupId: coffee.id,
+        articleGroupName: 'Kava',
+        price: money(240n, 'EUR'),
+        taxClassId: drinksTax,
+        isActive: false,
+      },
+      {
+        id: espresso.id,
+        businessUnitId: cafe,
+        name: 'Espresso',
+        articleGroupId: coffee.id,
+        articleGroupName: 'Kava',
+        price: money(180n, 'EUR'),
+        taxClassId: drinksTax,
+        isActive: true,
+      },
+      {
+        id: juice.id,
+        businessUnitId: cafe,
+        name: 'Sok od naranče',
+        articleGroupId: juices.id,
+        articleGroupName: 'Sokovi',
+        price: money(350n, 'EUR'),
+        taxClassId: drinksTax,
+        isActive: true,
+      },
+    ]);
+    expect(found.map((a) => a.id)).not.toContain(unasked.id);
+  });
+
+  it('answers with nothing for an empty list, another unit, or another tenant', async () => {
+    const coffee = await group('Kava');
+    const espresso = await article(coffee.id, 'Espresso', 180n);
+    const restaurant = await businessUnit(asA, company, 'Restoran');
+
+    const none = await asA(() =>
+      withTenantTx(userDb, (tx) => articleLookup.findArticles(tx, cafe, [])),
+    );
+    expect(none).toEqual([]);
+
+    const otherUnit = await asA(() =>
+      withTenantTx(userDb, (tx) => articleLookup.findArticles(tx, restaurant, [espresso.id])),
+    );
+    expect(otherUnit).toEqual([]);
+
+    const otherTenant = await asB(() =>
+      withTenantTx(userDb, (tx) => articleLookup.findArticles(tx, cafe, [espresso.id])),
+    );
+    expect(otherTenant).toEqual([]);
   });
 });
 

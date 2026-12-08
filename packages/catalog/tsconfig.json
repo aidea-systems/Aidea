@@ -18,6 +18,9 @@
     },
     {
       "path": "../org-api"
+    },
+    {
+      "path": "../catalog-api"
     }
   ]
 }

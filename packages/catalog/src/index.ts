@@ -12,6 +12,10 @@ export { catalogMigrations } from './infrastructure/db/module-migrations.js';
 export { articleGroups } from './infrastructure/db/tables/article-groups.js';
 export { articles } from './infrastructure/db/tables/articles.js';
 
+// Implementations of the interfaces in @bi/catalog-api, for the
+// composition root to hand to other modules.
+export { articleLookup } from './api/article-lookup.js';
+
 // Domain types.
 export type { ArticleGroup, UpdatableArticleGroupFields } from './domain/article-group.js';
 export { ARTICLE_GROUP_NAME_MAX_LENGTH } from './domain/article-group.js';
