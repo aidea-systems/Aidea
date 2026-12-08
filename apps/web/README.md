@@ -26,7 +26,7 @@ pnpm db:seed                 # the dev company, if not done yet
 pnpm db:seed:organization    # venues and the sign-in account
 
 # daily
-pnpm dev                     # API on :3000 and this app on :5173, among the watchers
+pnpm dev                     # API on :3000, this app on :5173 and the till on :5174, among the watchers
 ```
 
 Open http://localhost:5173 and sign in with the email and password from the root `.env`.
@@ -60,6 +60,12 @@ Three places are what make this app different from the original:
 - **`src/data/repositories`** asks the API. In the original these functions answer from generated sample data; here each one is written when its backend exists. `src/data/api` holds the sign-in client, the request helper and the API's answer types (written by hand from the routes in `apps/api`).
 - **`src/core/connected`** lists which screens have arrived. A screen that is not listed cannot be opened and is not in the navigation, whatever a role allows.
 - **`src/data/repositories/entitlements.ts`** says which backend module a screen module follows (`menu` → `catalog`). A module without a line there has no switch on the server and is shown as planned.
+
+## Read by the till app
+
+`apps/till` has no design system and no sign-in of its own. It reads four things of this app where they are (ADR 0021, "The till app and the design system"): `src/design`, `src/index.css`, and three files, `src/data/api/http.ts`, `src/data/api/types.ts` and `src/data/repositories/session.ts` (with `src/data/api/supabase.ts` behind them). A change to any of them changes the till: run `pnpm --filter @bi/till-app typecheck` and `test` as well, or the root scripts.
+
+Two things in `http.ts` exist for the till and are unused here: extra headers on a request, and `payload` on `ApiError`.
 
 ## Moving the next piece
 

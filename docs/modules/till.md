@@ -300,6 +300,6 @@ Amounts are integer minor units. A PIN never appears on a till route. The operat
 - Tips. The law requires them to be reported, as a message of their own tied to a fiscalized receipt.
 - Tables and tabs, and the pre-bill, which must carry »OVO NIJE FISKALIZIRANI RAČUN«.
 - Discounts, consumption on the house, receipts for a buyer with an OIB, packaging deposit.
-- Printing, and the tablet app.
+- Printing. In the tablet app (`apps/till`, built 2026-12-08: log-in, shift, sale, receipt): cancelling a receipt, cash movements and a list of past receipts, which the routes above already serve.
 - Numbers that run per premises instead of per register.
 - The official test environment and the real tax-authority client; resending `pending` receipts on a schedule; working without a connection.

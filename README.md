@@ -43,15 +43,16 @@ pnpm db:migrate
 # 8. Seed development data
 pnpm db:seed
 
-# 9. For the web app: its two public settings, then venues and an account
-#    to sign in with. Set BI_DEV_USER_EMAIL and BI_DEV_USER_PASSWORD in .env
-#    first. See apps/web/README.md. The same seed makes one cafe ready to
-#    sell; set BI_DEV_STAFF_PIN (4 to 8 digits) to get a demo waiter too.
+# 9. For the web app and the till: their two public settings, then venues
+#    and an account to sign in with. Set BI_DEV_USER_EMAIL and
+#    BI_DEV_USER_PASSWORD in .env first. See apps/web/README.md. The same
+#    seed makes one cafe ready to sell; set BI_DEV_STAFF_PIN (4 to 8 digits)
+#    to get a demo waiter to log in as at the till (apps/till/README.md).
 cp apps/web/.env.example apps/web/.env.local   # fill in the anon key
 set -a; source .env; set +a
 pnpm db:seed:organization
 
-# 10. Start the API (:3000) and the web app (:5173)
+# 10. Start the API (:3000), the web app (:5173) and the till (:5174)
 pnpm dev
 ```
 
@@ -121,7 +122,7 @@ Supabase Studio (DB browser) runs on http://localhost:54323.
 
 ```bash
 pnpm supabase:start   # if not already running
-pnpm dev              # start the API (:3000) and the web app (:5173) with hot reload
+pnpm dev              # start the API (:3000), the web app (:5173) and the till (:5174) with hot reload
 ```
 
 To reset the local database (drops everything, re-runs migrations and seeds):
@@ -136,6 +137,7 @@ pnpm db:seed
 
 - `apps/api` - the deployable API process (Fastify).
 - `apps/web` - the web app (React and Vite). Its screens arrive piece by piece from a separate repository; it keeps its own TypeScript, test and lint tools. See `apps/web/README.md` and `docs/adr/0021`.
+- `apps/till` - the till: a small app for a tablet at the counter (log in with a PIN, open a shift, sell, close the shift). It reads the web app's design system in place and uses the same tools. See `apps/till/README.md`.
 - `packages/core` - shared primitives (Money, Result, tenant context, event bus, Supabase client).
 - `packages/db` - shared database code: connection factories, tenant-scoped transactions, migration runner.
 - `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.
@@ -169,14 +171,14 @@ Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-sh
 - `pnpm dev` - watch mode for all packages.
 - `pnpm test` - run all tests.
 - `pnpm typecheck` - TypeScript checks across all packages.
-- `pnpm lint` - Biome linting, and oxlint for `apps/web`.
+- `pnpm lint` - Biome linting, and oxlint for `apps/web` and `apps/till`.
 - `pnpm lint:fix` - auto-fix.
 - `pnpm supabase:start` / `supabase:stop` / `supabase:status` - manage local Supabase.
 - `pnpm supabase:reset` - wipe local DB and re-run migrations.
 - `pnpm db:migrate` - run Drizzle migrations.
 - `pnpm db:generate` - generate new migration from schema changes.
 - `pnpm db:seed` - seed development data.
-- `pnpm db:seed:organization` - venues and a sign-in account for the web app, and one cafe whose till is ready to sell (placeholder tax rates). Local stack only; run after `pnpm db:seed`.
+- `pnpm db:seed:organization` - venues and a sign-in account for the web app and the till, and one cafe whose till is ready to sell (placeholder tax rates). Local stack only; run after `pnpm db:seed`.
 
 ## Commits
 

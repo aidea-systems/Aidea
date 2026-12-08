@@ -39,7 +39,7 @@ Almost none of what it shows has a backend yet. Of its 150 data functions, this 
 
 ## What this does not decide
 
-- Tooling inside `apps/web` (package manager lockfile, linter, TypeScript version), how its design system is shared with the till app, and how API response shapes are kept in step between the two sides. These are settled in the proposal for the first piece that moves. (Tooling and API shapes were; see "Settled with the first piece" below.)
+- Tooling inside `apps/web` (package manager lockfile, linter, TypeScript version), how its design system is shared with the till app, and how API response shapes are kept in step between the two sides. These are settled in the proposal for the first piece that moves. (Tooling and API shapes were; see "Settled with the first piece" below. The design system was settled when the till app was built; see "The till app and the design system".)
 - Hosting of either app.
 - How permissions are enforced on the server. The frontend simulates "a role at a place" in the browser; a real version arrives with the first area where different people must see different things.
 
@@ -54,7 +54,31 @@ The first piece moved on 2026-12-07: sign-in, the shell, and Administration > Or
 - **API shapes.** The answers the app reads are typed by hand in `src/data/api/types.ts`, from the routes in `apps/api`. No shared package and no generation yet; the backlog says when to revisit.
 - **Development.** The dev server passes `/v1` on to the API, so the browser sees one origin and the API has no CORS rules.
 
-Still open: hosting of either app, and how the design system is shared with the till app.
+Still open: hosting of either app. (How the design system is shared with the till app was settled on 2026-12-08; see the next section.)
+
+## The till app and the design system (added 2026-12-08)
+
+The till's tablet app was built on 2026-12-08 as `apps/till` (package `@bi/till-app`): one working day at one register, from signing the tablet in to counting the drawer out. It settled the last open point about tooling.
+
+- **The till reads the design system where it is.** `apps/till` has no design files. Its build and its TypeScript configuration resolve `@/design/...` to `apps/web/src/design`, and its stylesheet imports `apps/web/src/index.css`. There is one copy in this repository, in the folder where it is identical to the original, and the till looks like the web app because it is drawn by the same files.
+- **Sign-in and the request helper are read the same way.** Three files of `apps/web` are imported as `@web/...`: `data/api/http`, `data/api/types` and `data/repositories/session`. A lint rule in `apps/till` refuses every other import from `apps/web`, so the till cannot come to depend on the web app's screens or its data functions. The request helper gained two things for the till, both optional and unused by the web app: extra headers on a request (the staff session), and the server's whole answer on an error (how many PIN tries are left).
+- **Same tools as `apps/web`.** TypeScript 7, Vitest 5, oxlint, the same formatting; Biome skips the folder. It follows from the first point: shared files must compile the same way in both apps.
+- **One settings file.** The till reads `apps/web/.env.local`; it has the same two public settings and nothing of its own.
+- **One person at a tablet at a time** (decided with the user). A staff member logs in with a PIN and stays logged in until they log out; a colleague logs in after that. Several people sharing one tablet at once, each tapping their name before a sale, is not built.
+- **No backend change was needed.** The app uses the routes the till, catalog and org modules already had.
+
+Alternatives considered for the design system:
+
+- **Copy the design files into `apps/till`.** Rejected. It makes a second copy inside one repository, beside the original in the other, and the two would drift with the first change.
+- **Move the design system into a shared package now.** Rejected for now. It takes 58 files out of the folder where they are identical to the original and changes the name every screen imports them by, while most screens have yet to arrive and import `@/design/...`. It becomes the right step once the move is finished or a third app needs the design system.
+
+What it costs:
+
+- The till cannot be built without `apps/web`, and the packages the design files need are installed for `apps/web`. The till declares `@bi/web` as a workspace dependency so that a filtered install brings them.
+- A change to the design system or to the three shared files changes two apps. Both apps' checks run from the root scripts and in CI.
+- In `apps/till`, `@/` names two folders: `@/design/...` is the web app's, everything else is the till's own.
+
+Still open: hosting of either app.
 
 ## Alternatives considered
 

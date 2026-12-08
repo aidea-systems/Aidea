@@ -51,6 +51,18 @@ If an item has been here for more than ~5 sessions without being picked up, that
 
 ---
 
+### The RLS policy test can trip over another test file's fixture table
+
+**Why it's here.** Surfaced on 2026-12-08: one failure in a full `pnpm test`, in `apps/api/test/rls-policies.integration.test.ts`, "return no rows outside a tenant transaction on a connection that has run one", with `relation "app._test_tenant_scoped" does not exist`. The suite passed twice when run again. The test lists every policy in the `app` schema in its `beforeAll` and queries each table later. `app._test_tenant_scoped` is created and dropped by another test file (`test/helpers/rls-fixture.ts`), and vitest runs test files side by side: when that file finishes between the listing and the query, the table is gone.
+
+**What it'd take.** Leave the fixture table out of the list (`TEST_FIXTURE_TABLE` is exported), or list the tables at the moment they are queried and skip one that has vanished. Not a product bug: no migration creates that table.
+
+**Cost of not fixing.** A red CI run now and then that a rerun turns green, which teaches people to rerun.
+
+**Trigger.** The second time it is seen, in CI or locally.
+
+---
+
 ### Drizzle-kit auto-generation broken
 
 **Why it's here.** Surfaced in Session 0.5 Part 1's report; documented as a workaround in CLAUDE.md. drizzle-kit 0.28's loader fails on NodeNext `.js` relative imports in our schema files, so `pnpm db:generate` doesn't work. Migrations and journal entries are hand-written.
@@ -671,7 +683,7 @@ adapter.
 
 **Cost of not fixing.** A forgotten shift muddles two days' cash. An owner is not told that the drawer holds more than the law allows overnight.
 
-**Trigger.** The tablet app's closing screen, or cash movements being built.
+**Trigger.** A shift found open the next morning at a real venue, or the accountant's answer about the cash maximum. (The tablet app's closing screen and cash movements, the triggers named first, were both built on 2026-12-08 without either.)
 
 ---
 
@@ -707,7 +719,7 @@ adapter.
 
 **Cost of not fixing.** More cancellations than a venue would otherwise have, each of which looks like a taken-back sale in the list of cancellations.
 
-**Trigger.** The tablet app's payment screen, or a venue complaining about how often it cancels for this reason.
+**Trigger.** Cancelling a receipt arriving in the tablet app, which is where a wrong payment method is corrected today; or a venue complaining about how often it cancels for this reason.
 
 ---
 
@@ -827,19 +839,19 @@ adapter.
 
 **Cost of not fixing.** An owner who tries to switch the Menu off for a venue that sells gets a message that explains nothing. Switching it off for a hotel still works.
 
-**Trigger.** The till's tablet app arriving, or the user asking for the switch.
+**Trigger.** The user asking for the switch, or the next change to Administration > Modules. (The tablet app arrived on 2026-12-08; it lists only venues whose till is on and does not switch anything.)
 
 ---
 
-### Web app: no test opens it in a browser
+### Web app and till app: no test opens them in a browser
 
-**Why it's here.** Surfaced on 2026-12-07. The original frontend has Playwright tests; they depend on its sample data and did not move. The first piece was checked in a headless browser by hand (sign-in, organization, a module switch, sign-out), and CI runs only its unit tests, typecheck, lint and build.
+**Why it's here.** Surfaced on 2026-12-07, and again on 2026-12-08 with `apps/till`. The original frontend has Playwright tests; they depend on its sample data and did not move. The first piece of the web app was checked in a headless browser by hand (sign-in, organization, a module switch, sign-out). The till app was checked by a script that works a whole day at the till against the real API with real sign-in: a wrong and a right PIN, a shift opened, a cash and a card sale, a reload, a close with a difference, log-out and sign-out. Neither check is in the repository, and CI runs only unit tests, typecheck, lint and build for both apps. The till matters more of the two: its screens are where a sale is made, and they share the design system and the request helper with the web app, so a change made for one can break the other.
 
-**What it'd take.** Playwright in `apps/web`, a CI job that starts Supabase, the API and the built app, seeds an account, and runs the sign-in flow and one screen per piece.
+**What it'd take.** Playwright in the workspace, a CI job that starts Supabase, the API and the built apps, runs `pnpm db:seed:organization` with a PIN, and runs the web app's sign-in flow with one screen per piece and the till's day.
 
-**Cost of not fixing.** A change that breaks sign-in or routing in the browser passes CI.
+**Cost of not fixing.** A change that breaks sign-in, routing or a sale in the browser passes CI.
 
-**Trigger.** The second piece that moves, or anyone other than the author changing `apps/web`.
+**Trigger.** The next screen added to either app, or anyone other than the author changing `apps/web` or `apps/till`.
 
 ---
 
@@ -852,6 +864,54 @@ adapter.
 **Cost of not fixing.** None in development. It must not go to a public address as it is.
 
 **Trigger.** Choosing hosting, or the first address someone outside can open.
+
+---
+
+### Till app: the tablet is signed in with an ordinary account
+
+**Why it's here.** Surfaced on 2026-12-08 while building `apps/till`. The tablet signs in with an email and password of the tenant, like the web app, and stays signed in on a counter. Until the server has roles, that account can do everything in the tenant: anyone who opens the browser's tools on the tablet holds a token that reads the ledger and changes staff PINs. The staff session token is in the browser's local storage beside it. Nothing is exposed that the design did not already accept ("the tablet is signed in once, with an account of the tenant", `docs/modules/org.md`), but the app makes it concrete.
+
+**What it'd take.** A kind of account, or a role, for a till device: it may read one venue's price list, staff names and registers and call the till's routes, and nothing else. Then the decisions that come with hosting (the entry above), and for a real tablet a browser locked to the app.
+
+**Cost of not fixing.** None in development. A real tablet on a real counter would be a way into the whole tenant.
+
+**Trigger.** Roles arriving on the server, or the first tablet used outside development.
+
+---
+
+### Till app: the list of names comes from a route that says more than names
+
+**Why it's here.** Surfaced on 2026-12-08 while building `apps/till`. To show the names to tap, the tablet asks `GET /v1/staff?businessUnitId=...`, the route the owner's staff administration uses. Its answer holds each person's OIB, their other venues and their metadata. The app keeps only id and name (`listStaff` in `apps/till/src/data/api.ts`), but the rest has travelled to a tablet on a counter.
+
+**What it'd take.** A route under the venue that returns the id and name of the active staff assigned to it and nothing else, and the app switched to it. Or, once roles exist, the listing leaving the OIB out for everyone but the owner.
+
+**Cost of not fixing.** Tax ids of staff reach a device that needs only their names.
+
+**Trigger.** The same as the entry above; they are best done together.
+
+---
+
+### Till app: one person at a tablet at a time
+
+**Why it's here.** Decided with the user on 2026-12-08 for the first version of `apps/till`. A staff member logs in and stays logged in until they log out; a colleague logs in after that. Where several waiters share one till and each rings up their own sales, that means logging out and in between sales, or selling under whoever is logged in, which puts the wrong name and OIB on the receipt.
+
+**What it'd take.** The tablet keeping several staff sessions at once (the server already allows a person several, and several people one venue) and a quick way to say who is selling: a tap on the name before a ticket, and a decision with the user on when the PIN is asked again.
+
+**Cost of not fixing.** Sales under the wrong person: a shift's figures per staff member are wrong, and so is the operator the receipt reports to the tax authority.
+
+**Trigger.** The first venue with more than one waiter at a till, or tables arriving (a tab belongs to a waiter).
+
+---
+
+### Till app: what the first version leaves out
+
+**Why it's here.** Agreed with the user on 2026-12-08: the first version of `apps/till` covers one working day (log-in, shift, sale, receipt, close). The server already does more than the tablet offers: cancelling a receipt, cash put into and taken out of the drawer, and the list of receipts. Until the first two have screens, a wrong sale and a payout can only be recorded by calling the API. Also not there: printing a receipt (the buyer must be given one), working without a connection, and installing to the home screen.
+
+**What it'd take.** Cancelling and cash movements are screens over existing routes: a list of the shift's receipts with a "cancel" that asks for the reason, and a form for the three kinds of movement whose wording steers the owner's own cash to "to the safe" (see "Everything paid out of a drawer goes to one expense account"). Printing needs a decision on the printer and how the tablet reaches it. Offline is a design of its own (ADR 0017 postpones it).
+
+**Cost of not fixing.** The tablet cannot yet be the only tool at a counter: a mistake needs someone at the API, and a buyer gets no paper.
+
+**Trigger.** The next slice of the tablet app; cancelling and cash movements first.
 
 ---
 
