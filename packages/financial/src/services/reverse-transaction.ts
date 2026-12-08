@@ -39,6 +39,11 @@ import type { PostedTransaction } from './post-transaction.js';
  *   - Accounts are deliberately not re-checked. A correction has to
  *     stay possible after an account was deactivated or made
  *     non-postable.
+ *   - A Transaction caused by a module's document is reversed only by
+ *     that module (`onBehalfOfModule`), as part of cancelling its own
+ *     document. Anyone else gets `TransactionOwnedByModule`: a reversal
+ *     from outside would take a sale out of the books while its
+ *     receipt still stands.
  *
  * Returns the reversal, not the original.
  */
@@ -57,6 +62,24 @@ export async function reverseTransaction(
   }
   if (original.sourceKind === 'reversal') {
     return err({ kind: 'CannotReverseAReversal', transactionId: original.id });
+  }
+  if (original.sourceKind === 'module_document') {
+    if (original.sourceModule === null) {
+      // transactions_module_document_source_check says it is set.
+      throw new Error(`reverseTransaction: module document ${original.id} names no module`);
+    }
+    if (input.onBehalfOfModule !== original.sourceModule) {
+      return err({
+        kind: 'TransactionOwnedByModule',
+        transactionId: original.id,
+        sourceModule: original.sourceModule,
+      });
+    }
+  } else if (input.onBehalfOfModule !== undefined) {
+    // A module only ever reverses what it posted for its own document.
+    throw new Error(
+      `reverseTransaction: module "${input.onBehalfOfModule}" asked to reverse ${original.id}, which is not a module's document`,
+    );
   }
   if (original.reversedByTransactionId !== null) {
     return err({

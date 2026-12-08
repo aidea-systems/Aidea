@@ -8,6 +8,7 @@ import {
   deactivateAccount,
   findTransactionById,
   findTransactionLegsByTransactionId,
+  reverseTransaction,
 } from '../src/index.js';
 import { getTestDbClients } from './helpers/db-clients.js';
 import {
@@ -278,5 +279,82 @@ describe('reverseTransaction: refusals', () => {
       'TransactionAlreadyReversed',
     ]);
     expect((await countLedgerRows(serviceDb)).transactions).toBe(2);
+  });
+});
+
+describe("reverseTransaction: an entry caused by a module's document", () => {
+  const RECEIPT = '00000000-0000-0000-0000-0000000d0c01';
+
+  /** The cash sale, posted by a module for one of its documents. */
+  function documentSale(): PostTransactionInput {
+    const { sourceKind: _manual, ...rest } = sale();
+    return { ...rest, sourceKind: 'module_document', sourceModule: 'till', sourceId: RECEIPT };
+  }
+
+  it('is refused to anyone but the module that caused it, and nothing is written', async () => {
+    const original = await postOk(userDb, documentSale());
+    const owned = {
+      kind: 'TransactionOwnedByModule',
+      transactionId: original.transaction.id,
+      sourceModule: 'till',
+    };
+
+    // By hand: no module named.
+    const byHand = await reverse(userDb, { transactionId: original.transaction.id });
+    expect(isErr(byHand) && byHand.error).toEqual(owned);
+
+    // Another module.
+    const byAnother = await reverse(userDb, {
+      transactionId: original.transaction.id,
+      onBehalfOfModule: 'table-service',
+    });
+    expect(isErr(byAnother) && byAnother.error).toEqual(owned);
+
+    expect(await countLedgerRows(serviceDb)).toEqual({ transactions: 1, legs: 3 });
+    const untouched = await as(ACTOR_A, () =>
+      withTenantTx(userDb, (tx) => findTransactionById(tx, original.transaction.id)),
+    );
+    expect(untouched).toMatchObject({ status: 'posted', reversedByTransactionId: null });
+  });
+
+  it('leaves the caller’s transaction usable after the refusal', async () => {
+    const original = await postOk(userDb, documentSale());
+    const other = await postOk(userDb, sale());
+
+    const outcome = await as(ACTOR_A, () =>
+      withTenantTx(userDb, async (tx) => {
+        const refused = await reverseTransaction(tx, { transactionId: original.transaction.id });
+        const fine = await reverseTransaction(tx, { transactionId: other.transaction.id });
+        return { refused, fine };
+      }),
+    );
+    expect(isErr(outcome.refused) && outcome.refused.error.kind).toBe('TransactionOwnedByModule');
+    expect(isOk(outcome.fine)).toBe(true);
+  });
+
+  it('is reversed by the module that caused it, like any other entry', async () => {
+    const original = await postOk(userDb, documentSale());
+    const r = await reverse(userDb, {
+      transactionId: original.transaction.id,
+      effectiveDate: day(2026, 3, 16),
+      reason: 'receipt cancelled',
+      onBehalfOfModule: 'till',
+    });
+    expect(isOk(r) && r.value.transaction).toMatchObject({
+      sourceKind: 'reversal',
+      sourceModule: null,
+      sourceId: null,
+      reversesTransactionId: original.transaction.id,
+      effectiveDate: day(2026, 3, 16),
+      metadata: { reversal_reason: 'receipt cancelled' },
+    });
+  });
+
+  it('throws when a module asks to reverse an entry that is not a module’s document', async () => {
+    const manual = await postOk(userDb, sale());
+    await expect(
+      reverse(userDb, { transactionId: manual.transaction.id, onBehalfOfModule: 'till' }),
+    ).rejects.toThrow(/not a module's document/);
+    expect(await countLedgerRows(serviceDb)).toEqual({ transactions: 1, legs: 3 });
   });
 });

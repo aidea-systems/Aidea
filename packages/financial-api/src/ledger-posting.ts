@@ -131,13 +131,29 @@ export type PostTransactionError =
  * `effectiveDate` defaults to the original's. Give another date to
  * reverse an entry whose Period has since been closed. `reason` is
  * stored on the reversal.
+ *
+ * `onBehalfOfModule` is the key of the module that is reversing an
+ * entry it caused itself, as part of cancelling its own document (the
+ * till, cancelling a receipt). A Transaction caused by a module's
+ * document is reversed only this way: without the module's name, or
+ * with another module's, the reversal is refused with
+ * `TransactionOwnedByModule`. A caller that is not a module leaves it
+ * out. Naming a module for a Transaction that is not a module's
+ * document is a programming error and throws.
  */
 export type ReverseTransactionInput = {
   transactionId: TransactionId;
   effectiveDate?: Date;
   reason?: string;
+  onBehalfOfModule?: string;
 };
 
+/**
+ * `TransactionOwnedByModule`: the Transaction was caused by a document
+ * of `sourceModule`, and only that module may reverse it. Reversing it
+ * from outside would take the document's effect out of the ledger while
+ * the document itself still stands.
+ */
 export type ReverseTransactionError =
   | { kind: 'TransactionNotFound'; transactionId: TransactionId }
   | { kind: 'CannotReverseAReversal'; transactionId: TransactionId }
@@ -146,6 +162,7 @@ export type ReverseTransactionError =
       transactionId: TransactionId;
       reversedByTransactionId: TransactionId;
     }
+  | { kind: 'TransactionOwnedByModule'; transactionId: TransactionId; sourceModule: string }
   | PeriodNotOpenError;
 
 /**

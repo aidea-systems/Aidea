@@ -385,6 +385,7 @@ The source kinds a caller may use today are `adjustment`, `opening_balance`, `sy
 - A Transaction can be reversed once. A reversal cannot itself be reversed: reversing a reversal would leave the original pointing at a cancelled cancellation. To undo a reversal made by mistake, post the original's content again.
 - Accounts are not re-checked. A correction must stay possible after an Account has been deactivated.
 - An optional reason is stored in the reversal's `metadata.reversal_reason`.
+- **A Transaction caused by a module's document is reversed only by that module.** Such a Transaction (`source_kind = 'module_document'`) is half of something the module owns: the till's receipt and its entry exist together. Reversing the entry by hand would take a sale out of the books while its receipt still stands. So `reverseTransaction` refuses it (`TransactionOwnedByModule`) unless the caller names the module that caused it, which only that module does, as part of cancelling its own document. The manual endpoint names no module.
 
 **Not done at posting yet.** No event is published (the outbox does not exist; see *Event contracts*), and tag keys are not checked against a registry.
 

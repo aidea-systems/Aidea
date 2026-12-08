@@ -56,7 +56,9 @@ import {
  *         party, bank account or cash register named in the request
  *   409 - the request is well formed but the ledger's state refuses it:
  *         period closed or locked, account inactive, not postable or in
- *         another currency, already reversed, or itself a reversal
+ *         another currency, already reversed, itself a reversal, or
+ *         caused by a module's document (a receipt is cancelled at the
+ *         till, not reversed here)
  */
 export interface TransactionsRoutesOptions {
   userDb: Database;
@@ -218,6 +220,9 @@ function replyWithReverseError(reply: FastifyReply, e: ReverseTransactionError):
       return reply.code(404).send({ error: 'transaction_not_found', ...e });
     case 'CannotReverseAReversal':
     case 'TransactionAlreadyReversed':
+    // An entry a module posted for one of its documents (a till's
+    // receipt). It is corrected in that module, never from here.
+    case 'TransactionOwnedByModule':
       return reply.code(409).send({ error: e.kind, ...e });
     case 'PeriodNotOpen':
       return replyWithPeriodNotOpen(reply, e);

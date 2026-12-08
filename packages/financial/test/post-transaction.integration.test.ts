@@ -644,7 +644,11 @@ describe("postTransaction: a module's document as the cause", () => {
 
   it('keeps the document posted after its Transaction is reversed', async () => {
     const posted = await postOk(userDb, documentSale(RECEIPT_1));
-    const reversed = await reverse(userDb, { transactionId: posted.transaction.id });
+    // Only the module that caused it may reverse it.
+    const reversed = await reverse(userDb, {
+      transactionId: posted.transaction.id,
+      onBehalfOfModule: 'till',
+    });
     if (!isOk(reversed)) throw new Error('unexpected err');
 
     // The reversal is found through the original, and names no module.
