@@ -639,15 +639,39 @@ adapter.
 
 ---
 
-### The database does not check that a receipt's lines add up to its totals
+### Anyone logged in at a till can cancel a receipt
 
-**Why it's here.** Surfaced on 2026-12-08. Row by row the schema holds the arithmetic (`receipts_totals_add_up_check`, `receipt_lines_line_total_check`, `receipt_taxes_parts_add_up_check`), and the application roles cannot change a receipt after the insert. What it does not hold is the relation between rows: that the lines of a receipt sum to its `total`, that its tax lines do, and that a receipt has at least one line. One function computes all of it (`computeReceiptAmounts`) and one service writes it, both tested.
+**Why it's here.** Decided on 2026-12-08 (ADR 0022, "Cancelling a receipt"). Permissions per staff member do not exist, and the user chose to build cancelling now and let any logged-in staff member with an OIB do it, with a required reason. Cancelling after taking the cash is the classic way money leaves a till. What stands against it today: every cancellation records who made it and why, and `GET .../till/receipts?kind=cancellation` lists them.
 
-**What it'd take.** A deferred constraint trigger on the three tables, like `app.check_transaction_balance()` in the ledger, comparing the sums at commit.
+**What it'd take.** A permission ("may cancel"), which needs the roles the hotel slice is to bring. Or the route Remaris offers: a cancellation is requested at the till and approved by the owner. And a place where the owner sees cancellations without asking for them: a count on the day's figures, or a notice.
 
-**Cost of not fixing.** A future second writer of receipts (cancellation, an import) could store a receipt whose parts disagree, and only a test would notice.
+**Cost of not fixing.** An owner has to look at the list to notice a waiter who cancels often.
 
-**Trigger.** The second code path that inserts receipts, which cancelling a receipt will be.
+**Trigger.** Roles arriving on the server, the cafe screens showing a day's receipts, or the first owner asking who may cancel.
+
+---
+
+### A receipt's payment method can only be corrected by cancelling it
+
+**Why it's here.** Surfaced on 2026-12-08 while checking the rulebook for cancellations. "Paid by card, rung up as cash" has a correction of its own in the law: a message that changes the payment method (and the buyer's OIB) of an already fiscalized receipt, accepted only on the day the receipt was issued (Rulebook čl. 11, Privitak 2 and 3). We have no such operation. The only way here is to cancel the receipt and ring it up again, which is allowed but puts two extra receipts into the sequence.
+
+**What it'd take.** A model first: a receipt is immutable in our database, so the correction is a record beside it (what was changed, when, by whom), a second ledger entry that moves the amount between the cash and card accounts, a second kind of fiscalization request on the port, and the same-day rule.
+
+**Cost of not fixing.** More cancellations than a venue would otherwise have, each of which looks like a taken-back sale in the list of cancellations.
+
+**Trigger.** The tablet app's payment screen, or a venue complaining about how often it cancels for this reason.
+
+---
+
+### A receipt can only be cancelled on the register that issued it
+
+**Why it's here.** Decided on 2026-12-08 (ADR 0022). The ledger entry of a cash sale names its register and the reversal copies it, so cancelling elsewhere would book cash against the wrong drawer. The foreign key `receipts_cancels_receipt_fk` holds the rule. Two things follow: a venue with several tills must walk to the right one, and a receipt from a register that was deactivated cannot be cancelled until that register is reactivated.
+
+**What it'd take.** For another register: a posting of the cancellation's own (not a reversal), with the cash leg on the register that pays out, which then needs the original's accounts through the financial module's API; and replacing the foreign key. For a deactivated register: either the same, or letting a cancellation be issued from an inactive register, which the fiscal side does not obviously allow.
+
+**Cost of not fixing.** None in a cafe with one till. An inconvenience in a night club; a dead end for receipts of a register that was physically replaced.
+
+**Trigger.** The first venue that replaces a till, or shifts being built (they count cash per register and will make the rule visible).
 
 ---
 
@@ -832,6 +856,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `The database does not check that a receipt's lines add up to its totals` — closed 2026-12-08 by till migration 0001. `app.check_receipt_consistency()` runs as a deferred constraint trigger on `receipts`, `receipt_lines` and `receipt_taxes`: at commit a receipt must have lines and tax lines that add up to its totals, quantities of the sign its kind needs, and a cancellation must be the negative of the sale it cancels. The trigger it waited for was the second code path that writes receipts, which cancelling is.
 
 - `Source kind for postings made by operational modules` — closed 2026-12-08 (ADR 0022, decision 4). One kind for every module, `module_document`, with the module's key in the new column `source_module` and the document's id in `source_id` (financial migration 0019). `PostTransactionInput` accepts both with that kind. A document causes at most one Transaction: `postTransaction` refuses a second with `SourceDocumentAlreadyPosted`, and a unique index catches a race.
 
