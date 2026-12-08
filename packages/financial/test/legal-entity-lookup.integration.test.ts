@@ -60,7 +60,12 @@ describe('legalEntityLookup.findLegalEntity', () => {
       legalEntityLookup.findLegalEntity(tx, created.id),
     );
 
-    expect(found).toEqual({ id: created.id, name: 'Lookup Co', isActive: true });
+    expect(found).toEqual({
+      id: created.id,
+      name: 'Lookup Co',
+      oib: '18683136487',
+      isActive: true,
+    });
   });
 
   it('returns null for an id that does not exist', async () => {
@@ -95,6 +100,11 @@ describe('legalEntityLookup.findLegalEntity', () => {
       legalEntityLookup.findLegalEntity(tx, created.id),
     );
 
-    expect(found).toEqual({ id: created.id, name: 'Dormant Co', isActive: false });
+    expect(found).toEqual({
+      id: created.id,
+      name: 'Dormant Co',
+      oib: '18683136487',
+      isActive: false,
+    });
   });
 });

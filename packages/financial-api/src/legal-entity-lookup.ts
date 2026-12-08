@@ -1,10 +1,15 @@
-import type { LegalEntityId } from '@bi/core';
+import type { LegalEntityId, Oib } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 
-/** What another module is allowed to know about a legal entity. */
+/**
+ * What another module is allowed to know about a legal entity. `oib` is
+ * the company's tax number: whoever issues a document in its name
+ * (the till, a receipt) needs it.
+ */
 export type LegalEntitySummary = {
   readonly id: LegalEntityId;
   readonly name: string;
+  readonly oib: Oib;
   readonly isActive: boolean;
 };
 

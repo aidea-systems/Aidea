@@ -12,6 +12,8 @@
  */
 
 export type { LegalEntityLookup, LegalEntitySummary } from './legal-entity-lookup.js';
+export type { AccountLookup, AccountSummary } from './account-lookup.js';
+export type { CashRegisterLookup, CashRegisterSummary } from './cash-register-lookup.js';
 export type { TaxClassLookup, TaxClassSummary } from './tax-class-lookup.js';
 export type {
   LedgerPosting,

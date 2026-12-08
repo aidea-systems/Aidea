@@ -13,6 +13,11 @@ export const legalEntityLookup: LegalEntityLookup = {
   async findLegalEntity(tx, id) {
     const legalEntity = await findLegalEntityById(tx, id);
     if (legalEntity === null) return null;
-    return { id: legalEntity.id, name: legalEntity.name, isActive: legalEntity.isActive };
+    return {
+      id: legalEntity.id,
+      name: legalEntity.name,
+      oib: legalEntity.oib,
+      isActive: legalEntity.isActive,
+    };
   },
 };
