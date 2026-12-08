@@ -8,7 +8,7 @@ import {
   unsafePartyId,
 } from '@bi/core';
 import type { LegalEntity } from '@bi/financial';
-import type { BusinessUnit } from '@bi/org';
+import { type BusinessUnit, DEFAULT_BUSINESS_UNIT_TIME_ZONE } from '@bi/org';
 import { describe, expect, it } from 'vitest';
 import { buildOrganization, organizationUnits } from './build-organization.js';
 
@@ -60,6 +60,7 @@ function unit(
     city: null,
     address: null,
     businessDayStartHour: 0,
+    timeZone: DEFAULT_BUSINESS_UNIT_TIME_ZONE,
     isActive,
     deactivatedAt: isActive ? null : AT,
     metadata: {},

@@ -31,6 +31,7 @@ type UnitBody = {
   city: string | null;
   address: string | null;
   businessDayStartHour: number;
+  timeZone: string;
   metadata: Record<string, unknown>;
   isActive: boolean;
   deactivatedAt: string | null;
@@ -154,6 +155,7 @@ describe('POST /v1/business-units', () => {
       city: ' Osijek ',
       address: ' Županijska 12 ',
       businessDayStartHour: 18,
+      timeZone: 'Europe/London',
       metadata: { capacity: 400 },
     });
 
@@ -167,6 +169,7 @@ describe('POST /v1/business-units', () => {
       city: 'Osijek',
       address: 'Županijska 12',
       businessDayStartHour: 18,
+      timeZone: 'Europe/London',
       metadata: { capacity: 400 },
       isActive: true,
       deactivatedAt: null,
@@ -177,7 +180,7 @@ describe('POST /v1/business-units', () => {
     expect(fetched.body).toEqual(res.body);
   });
 
-  it('leaves location empty and starts the business day at midnight when not told otherwise', async () => {
+  it('leaves location empty and starts the business day at midnight, Croatian time, when not told otherwise', async () => {
     const le = await legalEntity(tokenA, 'Ugostiteljstvo d.o.o.', OIB_1);
     const created = await unit(tokenA, le, 'Caffe bar Centar');
     expect(created).toMatchObject({
@@ -186,7 +189,36 @@ describe('POST /v1/business-units', () => {
       city: null,
       address: null,
       businessDayStartHour: 0,
+      timeZone: 'Europe/Zagreb',
     });
+  });
+
+  it.each([
+    ['a zone that does not exist', 'Europe/Atlantis'],
+    ['an abbreviation', 'CET'],
+    ['an offset', '+01:00'],
+    ['wrong letter case', 'europe/zagreb'],
+  ])('answers 400 invalid_time_zone for %s, on create and on edit', async (_label, timeZone) => {
+    const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
+    const existing = await unit(tokenA, le, 'Caffe bar Centar');
+
+    const created = await send<{ error: string }>('POST', tokenA, '/v1/business-units', {
+      legalEntityId: le,
+      name: 'Restoran',
+      industry: 'restaurant',
+      timeZone,
+    });
+    expect(created.status).toBe(400);
+    expect(created.body.error).toBe('invalid_time_zone');
+
+    const edited = await send<{ error: string }>(
+      'PATCH',
+      tokenA,
+      `/v1/business-units/${existing.id}`,
+      { timeZone },
+    );
+    expect(edited.status).toBe(400);
+    expect(edited.body.error).toBe('invalid_time_zone');
   });
 
   it.each([
@@ -402,6 +434,7 @@ describe('PATCH /v1/business-units/:id', () => {
       city: ' Vukovar ',
       address: ' Trg Republike 1 ',
       businessDayStartHour: 18,
+      timeZone: 'UTC',
     });
     expect(set.status).toBe(200);
     expect(set.body).toMatchObject({
@@ -410,6 +443,7 @@ describe('PATCH /v1/business-units/:id', () => {
       city: 'Vukovar',
       address: 'Trg Republike 1',
       businessDayStartHour: 18,
+      timeZone: 'UTC',
     });
 
     const cleared = await send<UnitBody>('PATCH', tokenA, url, { city: null, address: null });

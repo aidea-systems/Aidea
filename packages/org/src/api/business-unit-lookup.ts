@@ -18,6 +18,8 @@ export const businessUnitLookup: BusinessUnitLookup = {
       legalEntityId: unit.legalEntityId,
       name: unit.name,
       isActive: unit.isActive,
+      businessDayStartHour: unit.businessDayStartHour,
+      timeZone: unit.timeZone,
     };
   },
 };

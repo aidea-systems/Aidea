@@ -1,8 +1,10 @@
 import {
   type LegalEntityId,
+  type TimeZone,
   isErr,
   isOk,
   parseOib,
+  parseTimeZone,
   runWithTenantContext,
   unsafeBusinessUnitId,
   unsafeLegalEntityId,
@@ -107,6 +109,12 @@ async function unitCount(tenantId: string): Promise<unknown> {
   return rows[0]?.n;
 }
 
+function zone(name: string): TimeZone {
+  const parsed = parseTimeZone(name);
+  if (!isOk(parsed)) throw new Error(`bad fixture time zone ${name}`);
+  return parsed.value;
+}
+
 function historyOf(metadata: Record<string, unknown>): unknown[] {
   const history = metadata.lifecycle_history;
   return Array.isArray(history) ? history : [];
@@ -131,11 +139,13 @@ describe('createBusinessUnit', () => {
       legalEntityId: le,
       name: 'Caffe bar Centar',
       industry: 'cafe',
-      // What is left out: no parent, no location, a day that starts at midnight.
+      // What is left out: no parent, no location, a day that starts at
+      // midnight, on Croatian time.
       parentUnitId: null,
       city: null,
       address: null,
       businessDayStartHour: 0,
+      timeZone: 'Europe/Zagreb',
       isActive: true,
       deactivatedAt: null,
       metadata: { seats: 40 },
@@ -153,6 +163,7 @@ describe('createBusinessUnit', () => {
         city: 'Osijek',
         address: 'Županijska 12',
         businessDayStartHour: 18,
+        timeZone: zone('Europe/London'),
       }),
     );
 
@@ -162,6 +173,7 @@ describe('createBusinessUnit', () => {
       city: 'Osijek',
       address: 'Županijska 12',
       businessDayStartHour: 18,
+      timeZone: 'Europe/London',
     });
     const reread = await withExplicitTenant(userDb, ORG_TENANT_A, ORG_USER_A, (tx) =>
       findBusinessUnitById(tx, result.value.id),
@@ -459,6 +471,17 @@ describe('updateBusinessUnit', () => {
     });
   });
 
+  it('changes the time zone', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+    expect(created.timeZone).toBe('Europe/Zagreb');
+
+    const result = await asA(() =>
+      updateBusinessUnit(userDb, created.id, { timeZone: zone('America/New_York') }),
+    );
+    expect(isOk(result) && result.value.timeZone).toBe('America/New_York');
+  });
+
   it('changes the industry without touching the module switches', async () => {
     const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
     // The fixture preset for `cafe` switches two modules on.
@@ -736,6 +759,39 @@ describe('database invariants', () => {
     expect(isOk(atLimit)).toBe(true);
   });
 
+  it('rejects a time zone that does not have the shape of one', async () => {
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+
+    for (const bad of ['europe/zagreb', 'CET', '+01:00', '', `Europe/${'x'.repeat(64)}`]) {
+      await expect(
+        serviceDb.execute(
+          sql`update app.business_units set time_zone = ${bad} where id = ${created.id}`,
+        ),
+      ).rejects.toMatchObject({ code: '23514', constraint_name: 'business_units_time_zone_check' });
+    }
+    await serviceDb.execute(
+      sql`update app.business_units set time_zone = 'UTC' where id = ${created.id}`,
+    );
+  });
+
+  it('refuses to read a unit whose stored time zone no runtime knows', async () => {
+    // The CHECK tests the shape only; which zones exist is the application's
+    // knowledge. A value written around the application surfaces as a loud
+    // failure on read, never as a unit with a silently wrong business day.
+    const le = await legalEntity(asA, 'A d.o.o.', OIB_1);
+    const created = await unit(asA, le, 'Caffe bar Centar');
+    await serviceDb.execute(
+      sql`update app.business_units set time_zone = 'Europe/Atlantis' where id = ${created.id}`,
+    );
+
+    await expect(
+      withExplicitTenant(userDb, ORG_TENANT_A, ORG_USER_A, (tx) =>
+        findBusinessUnitById(tx, created.id),
+      ),
+    ).rejects.toThrow(/"Europe\/Atlantis" is not a known time zone/);
+  });
+
   it('rejects a unit as its own parent, and a parent in another legal entity', async () => {
     const le1 = await legalEntity(asA, 'Hoteli d.o.o.', OIB_1);
     const le2 = await legalEntity(asA, 'Ugostiteljstvo d.o.o.', OIB_2);
@@ -793,6 +849,9 @@ describe('businessUnitLookup (the interface other modules call)', () => {
       legalEntityId: le,
       name: 'Caffe bar Centar',
       isActive: true,
+      // What a module needs to work out the unit's business day.
+      businessDayStartHour: 0,
+      timeZone: 'Europe/Zagreb',
     });
 
     const off = await asA(() => deactivateBusinessUnit(userDb, created.id));

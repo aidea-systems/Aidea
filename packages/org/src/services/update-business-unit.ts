@@ -15,8 +15,8 @@ export type UpdateBusinessUnitError =
 /**
  * Apply a partial update to a business unit per ADR 0013.
  *
- * `name`, `industry`, `city`, `address`, `businessDayStartHour` and
- * `metadata` can change. `legalEntityId` and `parentUnitId` cannot:
+ * `name`, `industry`, `city`, `address`, `businessDayStartHour`,
+ * `timeZone` and `metadata` can change. `legalEntityId` and `parentUnitId` cannot:
  * neither is in `UpdatableBusinessUnitFields`. "Moving" a venue to
  * another company, or under another unit, is a new business unit (see
  * docs/modules/org.md).

@@ -1,4 +1,4 @@
-import type { BusinessUnitId, LegalEntityId } from '@bi/core';
+import type { BusinessUnitId, LegalEntityId, TimeZone } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import { type SQL, and, eq, sql } from 'drizzle-orm';
 import {
@@ -21,6 +21,7 @@ export type BusinessUnitInsertData = {
   city: string | null;
   address: string | null;
   businessDayStartHour: number;
+  timeZone: TimeZone;
   metadata: Record<string, unknown>;
 };
 
@@ -49,6 +50,7 @@ export async function insertBusinessUnit(
       city: data.city,
       address: data.address,
       businessDayStartHour: data.businessDayStartHour,
+      timeZone: data.timeZone,
       metadata: data.metadata,
     })
     .returning();
@@ -107,6 +109,7 @@ export async function updateBusinessUnitFields(
   if (fields.businessDayStartHour !== undefined) {
     set.businessDayStartHour = fields.businessDayStartHour;
   }
+  if (fields.timeZone !== undefined) set.timeZone = fields.timeZone;
   if (fields.metadata !== undefined) set.metadata = fields.metadata;
 
   if (Object.keys(set).length === 0) return;

@@ -1,4 +1,10 @@
-import type { BusinessUnitId, LegalEntityId } from '@bi/core';
+import {
+  type BusinessUnitId,
+  type LegalEntityId,
+  type TimeZone,
+  isOk,
+  parseTimeZone,
+} from '@bi/core';
 import type { businessUnits } from '../infrastructure/db/tables/business-units.js';
 import { type Industry, parseIndustryFromDb } from './industry.js';
 
@@ -12,6 +18,13 @@ export const BUSINESS_UNIT_CITY_MAX_LENGTH = 100;
 export const BUSINESS_UNIT_ADDRESS_MAX_LENGTH = 200;
 
 /**
+ * The time zone of a business unit that was not given one: Croatia,
+ * where the first venues are. Paired with the column default in org
+ * migration 0005.
+ */
+export const DEFAULT_BUSINESS_UNIT_TIME_ZONE: TimeZone = timeZoneFromDb('Europe/Zagreb', 'default');
+
+/**
  * Domain shape of a BusinessUnit row. See docs/modules/org.md.
  *
  * `legalEntityId` and `parentUnitId` are create-only: both are absent
@@ -23,7 +36,9 @@ export const BUSINESS_UNIT_ADDRESS_MAX_LENGTH = 200;
  * data: backend code must not branch on it to decide what a unit can
  * do. That is what the module switches are for.
  *
- * `businessDayStartHour` is 0 to 23, in the venue's local time.
+ * `businessDayStartHour` is 0 to 23, in the venue's local time, and
+ * `timeZone` says which local time that is. Together they turn a moment
+ * into the unit's business day (`businessDateOf` in `@bi/core`).
  *
  * `name`, `city` and `address` are stored trimmed. Callers trim at
  * their boundary (the HTTP layer does); the DB CHECKs reject a value
@@ -39,6 +54,7 @@ export type BusinessUnit = {
   readonly city: string | null;
   readonly address: string | null;
   readonly businessDayStartHour: number;
+  readonly timeZone: TimeZone;
   readonly isActive: boolean;
   readonly deactivatedAt: Date | null;
   readonly metadata: Record<string, unknown>;
@@ -60,13 +76,14 @@ export type UpdatableBusinessUnitFields = {
   city: string | null;
   address: string | null;
   businessDayStartHour: number;
+  timeZone: TimeZone;
   metadata: Record<string, unknown>;
 };
 
 /**
  * Row to domain mapper. The branded column types already brand the ids,
- * and the table declares `metadata` as an untyped record; only
- * `industry` needs narrowing.
+ * and the table declares `metadata` as an untyped record; `industry`
+ * and `timeZone` need narrowing.
  */
 export function rowToBusinessUnit(row: typeof businessUnits.$inferSelect): BusinessUnit {
   return {
@@ -79,10 +96,27 @@ export function rowToBusinessUnit(row: typeof businessUnits.$inferSelect): Busin
     city: row.city,
     address: row.address,
     businessDayStartHour: row.businessDayStartHour,
+    timeZone: timeZoneFromDb(row.timeZone, row.id),
     isActive: row.isActive,
     deactivatedAt: row.deactivatedAt,
     metadata: row.metadata,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+/**
+ * A stored time zone is one the application accepted when it was
+ * written. A value that no longer parses means the column was written
+ * around the application, or the runtime lost a zone it used to know:
+ * a broken invariant, not bad input, so it throws.
+ */
+function timeZoneFromDb(raw: string, rowId: string): TimeZone {
+  const parsed = parseTimeZone(raw);
+  if (!isOk(parsed)) {
+    throw new Error(
+      `business_units.time_zone: ${JSON.stringify(raw)} is not a known time zone (row ${rowId})`,
+    );
+  }
+  return parsed.value;
 }

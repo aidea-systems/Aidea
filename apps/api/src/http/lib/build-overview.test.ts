@@ -6,7 +6,7 @@ import {
   unsafeLegalEntityId,
 } from '@bi/core';
 import type { RevenueAndExpensesRow } from '@bi/financial';
-import type { BusinessUnit } from '@bi/org';
+import { type BusinessUnit, DEFAULT_BUSINESS_UNIT_TIME_ZONE } from '@bi/org';
 import { describe, expect, it } from 'vitest';
 import { buildOverview, enumeratePeriods } from './build-overview.js';
 
@@ -33,6 +33,7 @@ function unit(
     city: null,
     address: null,
     businessDayStartHour: 0,
+    timeZone: DEFAULT_BUSINESS_UNIT_TIME_ZONE,
     isActive,
     deactivatedAt: isActive ? null : new Date('2026-01-01T00:00:00.000Z'),
     metadata: {},

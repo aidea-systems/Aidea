@@ -1,13 +1,16 @@
 import {
   type BusinessUnitId,
   type InvalidIdError,
+  type InvalidTimeZoneError,
   type LegalEntityId,
   type Result,
+  TIME_ZONE_MAX_LENGTH,
   err,
   isOk,
   ok,
   parseBusinessUnitId,
   parseLegalEntityId,
+  parseTimeZone,
 } from '@bi/core';
 import {
   BUSINESS_UNIT_ADDRESS_MAX_LENGTH,
@@ -39,6 +42,12 @@ const addressSchema = z.string().trim().min(1).max(BUSINESS_UNIT_ADDRESS_MAX_LEN
 const industrySchema = z.enum(INDUSTRIES);
 /** A whole hour of the day, 0 (midnight) to 23. */
 const businessDayStartHourSchema = z.number().int().min(0).max(23);
+/**
+ * A string here; whether it names a time zone is `parseTimeZone`'s
+ * question, asked after Zod, so that a bad zone gets its own answer.
+ * Not trimmed: a time zone is chosen from a list, not typed.
+ */
+const timeZoneSchema = z.string().min(1).max(TIME_ZONE_MAX_LENGTH);
 
 // -----------------------------------------------------------------------------
 // GET /v1/business-units query
@@ -149,6 +158,7 @@ const createBusinessUnitBodySchema = z
     city: citySchema.optional(),
     address: addressSchema.optional(),
     businessDayStartHour: businessDayStartHourSchema.optional(),
+    timeZone: timeZoneSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
@@ -156,7 +166,8 @@ const createBusinessUnitBodySchema = z
 export type CreateBusinessUnitValidationError =
   | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
   | { kind: 'InvalidLegalEntityId'; details: InvalidIdError }
-  | { kind: 'InvalidParentUnitId'; details: InvalidIdError };
+  | { kind: 'InvalidParentUnitId'; details: InvalidIdError }
+  | { kind: 'InvalidTimeZone'; details: InvalidTimeZoneError };
 
 export function parseCreateBusinessUnitBody(
   raw: unknown,
@@ -189,6 +200,13 @@ export function parseCreateBusinessUnitBody(
   if (body.businessDayStartHour !== undefined) {
     input.businessDayStartHour = body.businessDayStartHour;
   }
+  if (body.timeZone !== undefined) {
+    const timeZoneResult = parseTimeZone(body.timeZone);
+    if (!isOk(timeZoneResult)) {
+      return err({ kind: 'InvalidTimeZone', details: timeZoneResult.error });
+    }
+    input.timeZone = timeZoneResult.value;
+  }
   if (body.metadata !== undefined) input.metadata = body.metadata;
   return ok(input);
 }
@@ -208,14 +226,14 @@ const updateBusinessUnitBodySchema = z
     city: citySchema.nullable().optional(),
     address: addressSchema.nullable().optional(),
     businessDayStartHour: businessDayStartHourSchema.optional(),
+    timeZone: timeZoneSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
-export type UpdateBusinessUnitValidationError = {
-  kind: 'InvalidBody';
-  issues: z.core.$ZodIssue[];
-};
+export type UpdateBusinessUnitValidationError =
+  | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+  | { kind: 'InvalidTimeZone'; details: InvalidTimeZoneError };
 
 export function parseUpdateBusinessUnitBody(
   raw: unknown,
@@ -232,6 +250,13 @@ export function parseUpdateBusinessUnitBody(
   if (body.address !== undefined) fields.address = body.address;
   if (body.businessDayStartHour !== undefined) {
     fields.businessDayStartHour = body.businessDayStartHour;
+  }
+  if (body.timeZone !== undefined) {
+    const timeZoneResult = parseTimeZone(body.timeZone);
+    if (!isOk(timeZoneResult)) {
+      return err({ kind: 'InvalidTimeZone', details: timeZoneResult.error });
+    }
+    fields.timeZone = timeZoneResult.value;
   }
   if (body.metadata !== undefined) fields.metadata = body.metadata;
   return ok(fields);

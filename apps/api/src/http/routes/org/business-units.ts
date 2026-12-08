@@ -95,6 +95,8 @@ export const businessUnitsRoutes: FastifyPluginAsync<BusinessUnitsRoutesOptions>
           return reply.code(400).send({ error: 'invalid_legal_entity_id', details: e.details });
         case 'InvalidParentUnitId':
           return reply.code(400).send({ error: 'invalid_parent_unit_id', details: e.details });
+        case 'InvalidTimeZone':
+          return reply.code(400).send({ error: 'invalid_time_zone', details: e.details });
       }
     }
 
@@ -127,7 +129,13 @@ export const businessUnitsRoutes: FastifyPluginAsync<BusinessUnitsRoutesOptions>
     }
     const body = parseUpdateBusinessUnitBody(request.body);
     if (!isOk(body)) {
-      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+      const e = body.error;
+      switch (e.kind) {
+        case 'InvalidBody':
+          return reply.code(400).send({ error: 'invalid_body', issues: e.issues });
+        case 'InvalidTimeZone':
+          return reply.code(400).send({ error: 'invalid_time_zone', details: e.details });
+      }
     }
 
     const result = await updateBusinessUnit(opts.userDb, path.id, body.value);
@@ -192,6 +200,7 @@ function serializeBusinessUnit(unit: BusinessUnit): Record<string, unknown> {
     city: unit.city,
     address: unit.address,
     businessDayStartHour: unit.businessDayStartHour,
+    timeZone: unit.timeZone,
     metadata: unit.metadata,
     isActive: unit.isActive,
     deactivatedAt: unit.deactivatedAt === null ? null : unit.deactivatedAt.toISOString(),

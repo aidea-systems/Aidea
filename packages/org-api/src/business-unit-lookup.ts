@@ -1,12 +1,20 @@
-import type { BusinessUnitId, LegalEntityId } from '@bi/core';
+import type { BusinessUnitId, LegalEntityId, TimeZone } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 
-/** What another module is allowed to know about a business unit. */
+/**
+ * What another module is allowed to know about a business unit.
+ *
+ * `businessDayStartHour` (0 to 23) and `timeZone` are what a module
+ * needs to turn a moment into the unit's business day, with
+ * `businessDateOf` from `@bi/core`.
+ */
 export type BusinessUnitSummary = {
   readonly id: BusinessUnitId;
   readonly legalEntityId: LegalEntityId;
   readonly name: string;
   readonly isActive: boolean;
+  readonly businessDayStartHour: number;
+  readonly timeZone: TimeZone;
 };
 
 /**

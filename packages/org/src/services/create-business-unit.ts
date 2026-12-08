@@ -3,13 +3,14 @@ import {
   type LegalEntityId,
   type ModuleRegistry,
   type Result,
+  type TimeZone,
   err,
   getCurrentTenantContext,
   ok,
 } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import type { LegalEntityLookup } from '@bi/financial-api';
-import type { BusinessUnit } from '../domain/business-unit.js';
+import { type BusinessUnit, DEFAULT_BUSINESS_UNIT_TIME_ZONE } from '../domain/business-unit.js';
 import type { Industry } from '../domain/industry.js';
 import { type SwitchHistoryEntry, buildMetadataWithSwitchEntry } from '../domain/module-switch.js';
 import { type Preset, presetModulesInOrder } from '../domain/preset.js';
@@ -40,7 +41,8 @@ export type CreateBusinessUnitDeps = {
  * `name`, `city` and `address` must already be trimmed. `industry` is
  * required and also decides which preset of modules is switched on.
  * `parentUnitId` makes the new unit an outlet of that unit.
- * `businessDayStartHour` defaults to 0 (midnight), `metadata` to `{}`.
+ * `businessDayStartHour` defaults to 0 (midnight), `timeZone` to
+ * `DEFAULT_BUSINESS_UNIT_TIME_ZONE`, `metadata` to `{}`.
  */
 export type CreateBusinessUnitInput = {
   legalEntityId: LegalEntityId;
@@ -50,6 +52,7 @@ export type CreateBusinessUnitInput = {
   city?: string;
   address?: string;
   businessDayStartHour?: number;
+  timeZone?: TimeZone;
   metadata?: Record<string, unknown>;
 };
 
@@ -138,6 +141,7 @@ export async function createBusinessUnit(
         city: input.city ?? null,
         address: input.address ?? null,
         businessDayStartHour: input.businessDayStartHour ?? 0,
+        timeZone: input.timeZone ?? DEFAULT_BUSINESS_UNIT_TIME_ZONE,
         metadata: input.metadata ?? {},
       });
 
