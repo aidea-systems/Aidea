@@ -8,6 +8,7 @@ import {
   receiptIdColumn,
   staffMemberIdColumn,
   tillRegisterIdColumn,
+  tillShiftIdColumn,
   transactionIdColumn,
 } from '../branded-ids.js';
 
@@ -59,6 +60,8 @@ export const receipts = appSchema.table('receipts', {
   kind: text('kind').notNull(),
   cancelsReceiptId: receiptIdColumn('cancels_receipt_id'),
   cancellationReason: text('cancellation_reason'),
+  // Migration 0002: the till shift the receipt was issued in.
+  shiftId: tillShiftIdColumn('shift_id').notNull(),
   fiscalStatus: text('fiscal_status').notNull().default('pending'),
   fiscalMode: text('fiscal_mode').notNull(),
   zki: text('zki'),

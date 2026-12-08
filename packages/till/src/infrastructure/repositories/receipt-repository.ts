@@ -5,6 +5,7 @@ import {
   type ReceiptId,
   type StaffMemberId,
   type TillRegisterId,
+  type TillShiftId,
   type TransactionId,
   unsafeReceiptId,
 } from '@bi/core';
@@ -128,6 +129,8 @@ export type ReceiptInsertData = {
   /** On a cancellation: the sale it takes back, and why. Null on a sale. */
   cancelsReceiptId: ReceiptId | null;
   cancellationReason: string | null;
+  /** The register's open shift. The database refuses a closed one. */
+  shiftId: TillShiftId;
   fiscalMode: FiscalMode;
   lines: readonly ReceiptLine[];
   taxes: readonly ReceiptTax[];
@@ -365,6 +368,8 @@ export type ReceiptListFilters = {
   staffMemberId?: StaffMemberId;
   /** Only sales, or only cancellations. */
   kind?: ReceiptKind;
+  /** Only the receipts issued in this till shift. */
+  shiftId?: TillShiftId;
 };
 
 export type ReceiptCursor = {
@@ -410,6 +415,9 @@ export async function listReceipts(
   }
   if (filters.kind !== undefined) {
     conditions.push(eq(receipts.kind, filters.kind));
+  }
+  if (filters.shiftId !== undefined) {
+    conditions.push(eq(receipts.shiftId, filters.shiftId));
   }
   if (cursor !== null) {
     conditions.push(

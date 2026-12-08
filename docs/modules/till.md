@@ -4,7 +4,7 @@ The prose model for the `till` module. Code implements this document; when they 
 
 `till` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `catalog` (what is sold), `org` (where, and by whom) and `financial` (tax classes, cash registers, the ledger).
 
-**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, issuing a receipt, cancelling a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
+**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, shifts, issuing a receipt, cancelling a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -16,6 +16,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 
 - **TillSettings** - per business unit: the ledger accounts a sale posts to.
 - **TillRegister** - a cash register the business unit sells from.
+- **TillShift** - from counting the cash in a register's drawer in, to counting it out.
 - **Receipt** - one sale, with its lines and its tax breakdown; or the cancellation of one.
 - **Fiscal record** - on the receipt: what fiscalization has done with it.
 
@@ -77,6 +78,49 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 
 **The first number of a year** is kept per register and year (`till_register_years`): `first_number`, 1 unless set, at most 1,000,000,000. It can be set, and set again, only while the register has issued no receipt in that year.
 
+## TillShift
+
+**Purpose.** The time a register's cash drawer is in someone's care: from the moment the cash in it is counted in, to the moment it is counted out. Every receipt of the register is issued in a shift, so that at the end the cash that should be in the drawer can be compared with the cash that is.
+
+It is called a *till shift* here and in the code (`till_shifts`). A *shift* in the staff rota, who works when, is a different thing and belongs to another module.
+
+The law does not know shifts: the Fiscalization Act has no rule on an opening float or a daily closing. This is our tool, as it is in every till. What the law does have is a limit on the cash that may stay in a till overnight (ADR 0022, "Shifts"); the count at closing is the number that rule needs.
+
+**Fields.**
+
+- `id` - UUID. `TillShiftId` in `@bi/core`.
+- `business_unit_id`, `till_register_id` - the register it runs on.
+- `currency` - the register's, copied when the shift is opened.
+- `opened_at`, `opened_by_staff_member_id`, `opened_by_name` - when and by whom; the name is copied, like the operator's name on a receipt.
+- `opening_float` - the cash in the drawer when the shift is opened, as counted by whoever opens it. Zero is allowed.
+- `closed_at`, `closed_by_staff_member_id`, `closed_by_name` - set when the shift is closed.
+- `expected_cash` - what should be in the drawer at closing: the float, plus cash sales, minus cash cancellations.
+- `counted_cash` - what was counted.
+- `closing_note` - 1 to 500 characters. Required when the count differs from the expected amount.
+- `created_at`.
+
+There is no `is_active`: a shift is open until it is closed, and then closed for good.
+
+**Invariants.**
+
+- A register has at most one open shift.
+- A receipt, sale or cancellation, is issued only while its register has an open shift, and records that shift. A receipt cannot be written into a closed shift. The database holds both.
+- A closed shift does not change: it cannot be reopened, and its count cannot be corrected. The database refuses any update of a closed row.
+- The difference, `counted_cash - expected_cash`, is not stored; it is the two numbers.
+- A shift posts nothing to the ledger. The float and the count are records. A difference is shown, not booked.
+
+**Operations.**
+
+- **Open.** A logged-in staff member (an OIB is not needed for this) opens a shift on a register and gives the float. The unit's till must be set up and the register must be one a sale could be made from, so that a till that cannot sell says so at the start of the day and not at the first guest. Refused when the register already has an open shift.
+- **Close.** A logged-in staff member, not necessarily the one who opened it, gives the counted cash. The expected amount is worked out at that moment and stored with the count. When the two differ, a note is required. Closing is always possible: it asks nothing of the register's state.
+- **Totals.** For a shift, open or closed: how many sales and cancellations; the total by payment method; net amount and taxes, and the tax per pair of rates; the total per staff member; the expected cash. For a closed shift these never change, because its receipts cannot.
+
+Opening and closing take the register's numbering lock, the one a sale takes, so a shift cannot be closed in the middle of a sale.
+
+A shift is not closed by the clock. It stays open until someone closes it and may run past midnight; each receipt keeps its own business day.
+
+**Not built.** Cash taken out of the drawer or put into it during a shift (paying a supplier, the owner taking the day's cash, change brought in): until that exists, such cash shows up as a difference and has to be explained in the note. Checking the cash maximum. Booking a difference to the ledger. Closing by the clock. A report for the whole day across registers. A blind count, where the person counting does not see the expected amount: it needs permissions per staff member.
+
 ## Receipt
 
 **Purpose.** One sale. Issued once, never edited. A mistake is corrected by cancelling it with a receipt of its own (a storno; see "Cancelling a receipt"), which is itself a row here: a receipt is either a `sale` or a `cancellation`.
@@ -96,6 +140,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - `total_net`, `total_vat`, `total_consumption_tax` - the three always add up to `total`.
 - `client_request_id` - an id the client makes up for each sale or cancellation it sends. A UUID.
 - `transaction_id` - the ledger entry.
+- `shift_id` - the till shift it was issued in.
 - `kind` - `sale` or `cancellation`.
 - `cancels_receipt_id`, `cancellation_reason` - on a cancellation only: the receipt it cancels, and why (1 to 500 characters, required).
 - Fiscal record: `fiscal_status` (`pending`, `fiscalized`), `fiscal_mode` (`simulated`; later `test`, `production`), `zki`, `jir`, `fiscalized_at`, `fiscal_attempts`, `fiscal_last_error`. `fiscal_mode` is set when the receipt is issued, from the fiscalization the server runs with, so that a receipt still `pending` already says what kind of receipt it is.
@@ -126,7 +171,7 @@ Given a business unit, a staff session, a till register, a payment method, lines
 3. **Where.** The unit is active, has till settings, and the register is usable (see TillRegister).
 4. **What.** Every article belongs to the unit and is active; its tax class is active; its price is in the register's currency. Each quantity is a whole number from 1 to 9999. The same article may appear on several lines.
 5. **Amounts.** A line's total is its price times its quantity. Lines are grouped by their pair of rates; each group's gross amount is split once with `splitTaxInclusive` (ADR 0020). The receipt's totals are the sums over the groups. A total of zero is refused.
-6. **Lock.** The register's numbering lock is taken, and held until the transaction ends. Everything above happens before it, so a sale holds the lock only for the steps below. A copy of the same request that was issued while this one waited is found here and returned (step 2 again).
+6. **Lock.** The register's numbering lock is taken, and held until the transaction ends. Everything above happens before it, so a sale holds the lock only for the steps below. A copy of the same request that was issued while this one waited is found here and returned (step 2 again). Then the register's open shift is looked up; without one the sale is refused. The receipt records that shift.
 7. **Time.** `issued_at` is the server's clock, read while the lock is held: on one register a higher number never carries an earlier time. `business_date` comes from the unit's time zone and the hour its business day starts. `number_year` is the calendar year of `issued_at` in that time zone.
 8. **Number.** The next number of the register in that year: one more than its last, or the year's first number. Because it is read under the lock and stored in the same transaction, a failure leaves no gap.
 9. **Post** to the ledger, dated `business_date`, with the receipt as the cause:
@@ -136,7 +181,7 @@ Given a business unit, a staff session, a till register, a payment method, lines
 10. **Store** the receipt, its lines and tax lines, with `fiscal_status = pending`, and **commit**. Steps 2 to 10 are one database transaction. If the ledger refuses the entry, nothing is stored and no number is used. (The entry is posted before the receipt row is written because the row names the entry; the receipt's id is asked of the database first, because the entry names the receipt.)
 11. **Fiscalize**, after the commit: compute the ZKI, send the receipt, store the JIR. If that fails the receipt stays `pending` and is sent again later; the sale is not undone and the guest gets their receipt (ADR 0022).
 
-**What is refused, and how it reads.** Each of these is a distinct error: session not valid; staff member has no OIB; the till is not set up for this unit; register not usable (with the reason); an article is not found, not active, or priced in another currency (with the line); an article's tax class is not active; a quantity is not a whole number from 1 to 9999; no lines; total is zero; the accounting period of the business day is closed; the ledger refused the entry for another reason. The period cannot be closed in normal use: a period cannot be closed until two days after it ends (`docs/domain-model.md`, Period). The last means the till's setup no longer fits the ledger, for example an account of the settings was deactivated since.
+**What is refused, and how it reads.** Each of these is a distinct error: session not valid; staff member has no OIB; the till is not set up for this unit; register not usable (with the reason); an article is not found, not active, or priced in another currency (with the line); an article's tax class is not active; a quantity is not a whole number from 1 to 9999; no lines; total is zero; the register has no open shift; the accounting period of the business day is closed; the ledger refused the entry for another reason. The period cannot be closed in normal use: a period cannot be closed until two days after it ends (`docs/domain-model.md`, Period). The last means the till's setup no longer fits the ledger, for example an account of the settings was deactivated since.
 
 ### Cancelling a receipt
 
@@ -148,7 +193,7 @@ Given a business unit, a staff session, the receipt to cancel, a reason and a cl
 2. **Repeat.** A request with a client request id the unit has seen returns the cancellation issued for it. If that id belongs to some other receipt, the request is refused.
 3. **What.** The receipt exists in this unit, is a sale, and has not been cancelled. A receipt still `pending` at fiscalization can be cancelled like any other.
 4. **Where.** On the register that issued it. That register must be active here and in the financial core, and its premises active. A linked account is not asked for: the ledger entry is a reversal and uses the accounts of the original.
-5. **Lock, time, number.** As for a sale: the register's numbering lock, then the clock, then the next number of the same sequence. "Not cancelled yet" is checked again under the lock, so two cancellations of one receipt cannot both pass.
+5. **Lock, time, number.** As for a sale: the register's numbering lock, then the clock, then the next number of the same sequence. "Not cancelled yet" is checked again under the lock, so two cancellations of one receipt cannot both pass. The register must have an open shift, as for a sale; the cancellation belongs to that shift, not to the shift of the sale, because that is the drawer the money leaves now.
 6. **Reverse** the receipt's ledger entry (`reverseTransaction`), dated with the business day of the cancellation, with the reason. The sale's day keeps its figures; the cancellation's day is reduced by them.
 7. **Store** the cancellation and commit: the lines and tax lines of the original with every quantity and amount negated, copied from the original and not read again from the catalog. One transaction with the steps above; an error leaves nothing behind and uses no number.
 8. **Fiscalize** after the commit, as for a sale.
@@ -185,14 +230,17 @@ Under the business unit and behind the module guard, `/v1/business-units/:unitId
 - `GET`, `POST registers`; `POST registers/:id/deactivate`, `/reactivate`; `PUT registers/:id/years/:year` - the first number of a year. A register comes with the cash register behind it and `canSell`.
 - `POST receipts` - issue. The staff session token travels in the header `x-staff-session`. 201 for a new receipt, 200 with `"repeated": true` for a repeated request. A missing or invalid staff session is 403, never 401.
 - `POST receipts/:id/cancel` - cancel, with `reason` and `clientRequestId`. Answers like a sale, with the cancellation.
-- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`, `kind`. A receipt says which receipt it cancels and which receipt cancelled it.
+- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`, `kind`, `shiftId`. A receipt says which receipt it cancels and which receipt cancelled it.
+- `POST registers/:id/shifts` - open a shift, with `openingFloat`. `GET registers/:id/shifts/current` - the open shift with its totals, or 404.
+- `POST shifts/:id/close` - close, with `countedCash` and, when it differs from the expected amount, `note`.
+- `GET shifts`, `GET shifts/:id` - newest first; filters `tillRegisterId`, `status`. One shift comes with its totals.
 
 Amounts are integer minor units. A PIN never appears on a till route. The operator's OIB is stored for the tax authority and is not returned. A receipt handled by the simulator carries the sentence it must be shown with in `fiscal.notice`.
 
 ## Deferred
 
 - Taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation, and changing a receipt's payment method without cancelling it.
-- Shifts, the float, cash counts, the X and Z reports.
+- Cash taken out of or put into a drawer during a shift, the cash maximum, booking a count's difference, closing a shift by the clock, a day's report across registers, a blind count.
 - Tips. The law requires them to be reported, as a message of their own tied to a fiscalized receipt.
 - Tables and tabs, and the pre-bill, which must carry »OVO NIJE FISKALIZIRANI RAČUN«.
 - Discounts, consumption on the house, receipts for a buyer with an OIB, packaging deposit.

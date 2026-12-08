@@ -1,13 +1,5 @@
-import {
-  type BasisPoints,
-  type Currency,
-  type Money,
-  add,
-  isOk,
-  money,
-  multiply,
-  splitTaxInclusive,
-} from '@bi/core';
+import { type BasisPoints, type Currency, type Money, multiply, splitTaxInclusive } from '@bi/core';
+import { sumOf } from './money-sum.js';
 import type { ReceiptTax } from './receipt.js';
 
 /** What the arithmetic needs to know about one line. */
@@ -30,21 +22,6 @@ export type ReceiptAmounts = {
   readonly totalVat: Money;
   readonly totalConsumptionTax: Money;
 };
-
-/** Sum in one currency. A second currency here is a bug in the caller. */
-function sumOf(currency: Currency, amounts: readonly Money[]): Money {
-  let total = money(0n, currency);
-  for (const amount of amounts) {
-    const next = add(total, amount);
-    if (!isOk(next)) {
-      throw new Error(
-        `computeReceiptAmounts: expected ${currency}, got an amount in ${amount.currency}`,
-      );
-    }
-    total = next.value;
-  }
-  return total;
-}
 
 /**
  * The amounts of a receipt (ADR 0022, decision 3; ADR 0020).

@@ -12,6 +12,7 @@ import {
   parseReceiptId,
   parseStaffMemberId,
   parseTillRegisterId,
+  parseTillShiftId,
 } from '@bi/core';
 import {
   CANCELLATION_REASON_MAX_LENGTH,
@@ -155,6 +156,7 @@ const listQuerySchema = z.object({
   tillRegisterId: z.string().optional(),
   staffMemberId: z.string().optional(),
   kind: z.enum(RECEIPT_KINDS).optional(),
+  shiftId: z.string().optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).optional(),
 });
@@ -163,6 +165,7 @@ export type ListReceiptsValidationError =
   | { kind: 'InvalidQuery'; issues: z.core.$ZodIssue[] }
   | { kind: 'InvalidTillRegisterId'; details: InvalidIdError }
   | { kind: 'InvalidStaffMemberId'; details: InvalidIdError }
+  | { kind: 'InvalidTillShiftId'; details: InvalidIdError }
   | { kind: 'InvalidCursor'; details: InvalidCursorError };
 
 export type ParsedListReceiptsQuery = {
@@ -218,6 +221,13 @@ export function parseListReceiptsQuery(
     filters.staffMemberId = parsed.value;
   }
   if (q.kind !== undefined) filters.kind = q.kind;
+  if (q.shiftId !== undefined) {
+    const parsed = parseTillShiftId(q.shiftId);
+    if (!isOk(parsed)) {
+      return err({ kind: 'InvalidTillShiftId', details: parsed.error });
+    }
+    filters.shiftId = parsed.value;
+  }
 
   let cursor: ReceiptCursor | null = null;
   if (q.cursor !== undefined) {

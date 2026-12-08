@@ -13,6 +13,7 @@ import {
   type StaffMemberId,
   type TaxClassId,
   type TillRegisterId,
+  type TillShiftId,
   type TransactionId,
   isOk,
   money,
@@ -136,6 +137,8 @@ export type Receipt = {
   readonly cancelsReceiptId: ReceiptId | null;
   readonly cancellationReason: string | null;
   readonly cancelledByReceiptId: ReceiptId | null;
+  /** The till shift the receipt was issued in. */
+  readonly shiftId: TillShiftId;
   readonly fiscalStatus: FiscalStatus;
   readonly fiscalMode: FiscalMode;
   readonly zki: string | null;
@@ -297,6 +300,7 @@ export function rowToReceipt(
     cancelsReceiptId: row.cancelsReceiptId,
     cancellationReason: row.cancellationReason,
     cancelledByReceiptId,
+    shiftId: row.shiftId,
     fiscalStatus,
     fiscalMode,
     zki: row.zki,

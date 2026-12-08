@@ -15,6 +15,7 @@ import type { CashRegisterSummary } from '@bi/financial-api';
 import type { BusinessUnitSummary } from '@bi/org-api';
 import type { ReceiptWithDetails } from '../domain/receipt.js';
 import type { TillRegister } from '../domain/till-register.js';
+import type { TillShift, TillShiftActor } from '../domain/till-shift.js';
 import {
   findLastReceiptNumber,
   isReceiptRaceViolation,
@@ -23,6 +24,7 @@ import {
   findRegisterYear,
   findTillRegisterById,
 } from '../infrastructure/repositories/till-register-repository.js';
+import { findOpenTillShift } from '../infrastructure/repositories/till-shift-repository.js';
 import { fiscalizeReceipt } from './fiscalize-receipt.js';
 import type { TillDeps } from './till-deps.js';
 
@@ -76,6 +78,28 @@ export async function requireOperator(
     return err({ kind: 'StaffMemberHasNoOib', staffMemberId: holder.staffMemberId });
   }
   return ok({ staffMemberId: holder.staffMemberId, name: holder.name, oib: holder.oib });
+}
+
+/**
+ * Who is at the till, for something that is not a receipt: opening or
+ * closing a shift. A valid staff session is enough; no OIB is asked
+ * for, because nothing here goes to the tax authority.
+ */
+export async function requireLoggedIn(
+  tx: TenantTx,
+  deps: Pick<TillDeps, 'clock' | 'staffSessions'>,
+  businessUnitId: BusinessUnitId,
+  staffSessionToken: string,
+): Promise<Result<TillShiftActor, { kind: 'StaffSessionNotValid' }>> {
+  const holder = await deps.staffSessions.resolveStaffSession(tx, {
+    businessUnitId,
+    token: staffSessionToken,
+    now: deps.clock(),
+  });
+  if (holder === null) {
+    return err({ kind: 'StaffSessionNotValid' });
+  }
+  return ok({ staffMemberId: holder.staffMemberId, name: holder.name });
 }
 
 // ---------------------------------------------------------------------------
@@ -136,6 +160,34 @@ export async function requireUsableRegister(
     return notUsable('no_linked_account');
   }
   return ok({ tillRegister, cashRegister });
+}
+
+// ---------------------------------------------------------------------------
+// In which shift.
+// ---------------------------------------------------------------------------
+
+export type NoOpenShiftError = { kind: 'NoOpenShift'; tillRegisterId: TillRegisterId };
+
+/**
+ * The open shift of the register a receipt is about to be issued from
+ * (docs/modules/till.md, "TillShift"). Without one there is no sale and
+ * no cancellation: every receipt belongs to a shift, so that the cash
+ * counted when the shift is closed can be compared with what its
+ * receipts say.
+ *
+ * **The caller holds the register's numbering lock.** Closing a shift
+ * takes the same lock, so a shift found open here stays open until this
+ * transaction ends.
+ */
+export async function requireOpenShift(
+  tx: TenantTx,
+  tillRegister: TillRegister,
+): Promise<Result<TillShift, NoOpenShiftError>> {
+  const shift = await findOpenTillShift(tx, tillRegister.id);
+  if (shift === null) {
+    return err({ kind: 'NoOpenShift', tillRegisterId: tillRegister.id });
+  }
+  return ok(shift);
 }
 
 // ---------------------------------------------------------------------------

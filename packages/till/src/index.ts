@@ -13,6 +13,7 @@ export { tillSettings } from './infrastructure/db/tables/till-settings.js';
 export { tillRegisters } from './infrastructure/db/tables/till-registers.js';
 export { tillRegisterYears } from './infrastructure/db/tables/till-register-years.js';
 export { receipts } from './infrastructure/db/tables/receipts.js';
+export { tillShifts } from './infrastructure/db/tables/till-shifts.js';
 export { receiptLines } from './infrastructure/db/tables/receipt-lines.js';
 export { receiptTaxes } from './infrastructure/db/tables/receipt-taxes.js';
 
@@ -56,6 +57,17 @@ export {
   type ReceiptAmounts,
   computeReceiptAmounts,
 } from './domain/receipt-amounts.js';
+export {
+  TILL_SHIFT_CASH_MAX,
+  TILL_SHIFT_NOTE_MAX_LENGTH,
+  TILL_SHIFT_STATUSES,
+  type TillShift,
+  type TillShiftActor,
+  type TillShiftClosing,
+  type TillShiftStatus,
+  type TillShiftTotals,
+  type TillShiftWithTotals,
+} from './domain/till-shift.js';
 
 // The fiscalization port and its one implementation so far.
 export type {
@@ -86,6 +98,17 @@ export {
   type TillRegisterDetails,
   describeTillRegisters,
 } from './services/describe-till-registers.js';
+export {
+  DEFAULT_SHIFT_LIST_LIMIT,
+  MAX_SHIFT_LIST_LIMIT,
+  type TillShiftCursor,
+  type TillShiftListFilters,
+  type TillShiftPage,
+  computeTillShiftTotals,
+  findOpenTillShift,
+  findTillShiftById,
+  listTillShifts,
+} from './infrastructure/repositories/till-shift-repository.js';
 
 // Services.
 export type { TillDeps } from './services/till-deps.js';
@@ -114,10 +137,21 @@ export {
 } from './services/set-register-first-number.js';
 export type {
   IssuedReceipt,
+  NoOpenShiftError,
   OperatorError,
   RegisterError,
   TillRegisterNotUsableReason,
 } from './services/issuing-steps.js';
+export {
+  type OpenTillShiftError,
+  type OpenTillShiftInput,
+  openTillShift,
+} from './services/open-till-shift.js';
+export {
+  type CloseTillShiftError,
+  type CloseTillShiftInput,
+  closeTillShift,
+} from './services/close-till-shift.js';
 export {
   type IssueReceiptError,
   type IssueReceiptInput,

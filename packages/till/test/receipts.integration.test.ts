@@ -60,6 +60,7 @@ import {
   businessUnit,
   cashRegister,
   logIn,
+  openShift,
   staffMember,
   taxClass,
   testClock,
@@ -377,6 +378,7 @@ describe('receipt numbers', () => {
       attachTillRegister(userDb, deps, { businessUnitId: v.cafe, cashRegisterId: secondCash }),
     );
     if (!isOk(second)) throw new Error('fixture');
+    await openShift(userDb, asA, clock, v.cafe, second.value.id, v.token);
 
     const a1 = await sold([[v.espresso, 1]]);
     const b1 = await sold([[v.espresso, 1]], { tillRegisterId: second.value.id });
@@ -457,6 +459,7 @@ describe('receipt numbers', () => {
     // 23:30 in Zagreb on 31 December.
     clock.now = new Date('2026-12-31T22:30:00.000Z');
     const token = await logIn(userDb, asA, clock, club, barman);
+    await openShift(userDb, asA, clock, club, clubRegister.value.id, token);
     const before = await at('2026-12-31T22:30:00.000Z');
     // 00:30 on 1 January: a new year for the number, the same night for the books.
     const after = await at('2026-12-31T23:30:00.000Z');
@@ -648,6 +651,7 @@ async function secondUnit(): Promise<{
   const soup = await article(userDb, asA, unit, kitchen, 'Juha', 500n, v.foodTax);
   const cook = await staffMember(userDb, asA, 'Iva', OIB_SECOND_WAITER, [unit]);
   const token = await logIn(userDb, asA, clock, unit, cook);
+  await openShift(userDb, asA, clock, unit, register.value.id, token);
   return { unit, registerId: register.value.id, soup, token };
 }
 
@@ -973,6 +977,7 @@ describe('reading receipts', () => {
       attachTillRegister(userDb, deps, { businessUnitId: v.cafe, cashRegisterId: secondCash }),
     );
     if (!isOk(second)) throw new Error('fixture');
+    await openShift(userDb, asA, clock, v.cafe, second.value.id, v.token);
     const colleague = await staffMember(userDb, asA, 'Iva', OIB_SECOND_WAITER, [v.cafe]);
     const colleagueToken = await logIn(userDb, asA, clock, v.cafe, colleague);
 

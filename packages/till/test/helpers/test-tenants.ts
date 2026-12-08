@@ -25,8 +25,9 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * because the application roles have no DELETE (ADR 0009).
  *
  * Children first. The till's own tables come before everything they
- * point at: receipts reference ledger entries, staff, till registers
- * and (through their lines) articles and tax classes; till registers
+ * point at: receipts reference ledger entries, staff, till shifts, till
+ * registers and (through their lines) articles and tax classes; till
+ * shifts reference till registers and staff; till registers
  * reference cash registers; till settings reference accounts. Then the
  * ledger, the catalog, org's staff and units, and the financial
  * fixtures. One transaction, so the deferred balance trigger and the
@@ -40,6 +41,7 @@ export async function cleanupTillTestData(superuserDb: Database): Promise<void> 
       'receipt_taxes',
       'receipt_lines',
       'receipts',
+      'till_shifts',
       'till_register_years',
       'till_registers',
       'till_settings',

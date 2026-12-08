@@ -39,9 +39,11 @@ import { TILL_MODULE_KEY } from '../module.js';
 import {
   type IssuedInTx,
   type IssuedReceipt,
+  type NoOpenShiftError,
   type OperatorError,
   type RegisterError,
   commitThenFiscalize,
+  requireOpenShift,
   requireOperator,
   requireUsableRegister,
   takeNextNumber,
@@ -86,6 +88,8 @@ export type IssueReceiptInput = {
  *     cannot be closed until two days after it ends.
  *   - `LedgerRefused` means the till's setup no longer fits the ledger,
  *     for example an account of the settings was deactivated since.
+ *   - `NoOpenShift`: nobody has opened a shift on the register, or the
+ *     last one was closed.
  */
 export type IssueReceiptError =
   | OperatorError
@@ -105,6 +109,7 @@ export type IssueReceiptError =
     }
   | { kind: 'TaxClassInactive'; lineNumber: number; articleId: ArticleId; taxClassId: TaxClassId }
   | { kind: 'ZeroTotal' }
+  | NoOpenShiftError
   | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
   | { kind: 'LedgerRefused'; error: PostTransactionError };
 
@@ -246,6 +251,11 @@ async function issueInTx(
     return ok({ details: issuedMeanwhile, repeated: true });
   }
 
+  // The shift the receipt belongs to. Asked under the lock, which a
+  // closing takes too: a shift open here cannot be closed under us.
+  const shift = await requireOpenShift(tx, tillRegister);
+  if (!isOk(shift)) return err(shift.error);
+
   // 7. Time and 8. number, under the lock.
   const { issuedAt, businessDate, numberYear, number } = await takeNextNumber(
     tx,
@@ -347,6 +357,7 @@ async function issueInTx(
     kind: 'sale',
     cancelsReceiptId: null,
     cancellationReason: null,
+    shiftId: shift.value.id,
     fiscalMode: deps.fiscalization.mode,
     lines,
     taxes: amounts.taxes,

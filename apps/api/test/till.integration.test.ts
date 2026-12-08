@@ -56,6 +56,7 @@ async function cleanupTestData(db: Database): Promise<void> {
       'receipt_taxes',
       'receipt_lines',
       'receipts',
+      'till_shifts',
       'till_register_years',
       'till_registers',
       'till_settings',
@@ -125,7 +126,9 @@ function settingsBody(overrides: Json = {}): Json {
 }
 
 /** Set the cafe's till up and log the waiter in: what a sale needs. */
-async function openTill(): Promise<{ registerId: string; session: string }> {
+async function openTill(
+  options: { shift: 'open' | 'none' } = { shift: 'open' },
+): Promise<{ registerId: string; session: string; shiftId: string | null }> {
   const settings = await call('PUT', tokenA, till(cafe, 'settings'), settingsBody());
   if (settings.status !== 200)
     throw new Error(`fixture settings: ${JSON.stringify(settings.body)}`);
@@ -133,7 +136,21 @@ async function openTill(): Promise<{ registerId: string; session: string }> {
   const session = await created(`/v1/business-units/${cafe}/staff/${waiter}/sessions`, {
     pin: PIN,
   });
-  return { registerId: String(register.id), session: String(session.token) };
+  const registerId = String(register.id);
+  const staffSession = String(session.token);
+  if (options.shift === 'none') {
+    return { registerId, session: staffSession, shiftId: null };
+  }
+  // Count the drawer in: 50.00.
+  const shift = await call(
+    'POST',
+    tokenA,
+    till(cafe, `registers/${registerId}/shifts`),
+    { openingFloat: 5000 },
+    { staffSession },
+  );
+  if (shift.status !== 201) throw new Error(`fixture shift: ${JSON.stringify(shift.body)}`);
+  return { registerId, session: staffSession, shiftId: String(shift.body.id) };
 }
 
 function saleBody(registerId: string, overrides: Json = {}): Json {
@@ -283,6 +300,12 @@ describe('the till behind its switch', () => {
       ['GET', 'receipts', undefined],
       ['POST', 'receipts', saleBody(MISSING_UUID)],
       ['GET', `receipts/${MISSING_UUID}`, undefined],
+      ['POST', `receipts/${MISSING_UUID}/cancel`, { reason: 'x', clientRequestId: MISSING_UUID }],
+      ['POST', `registers/${MISSING_UUID}/shifts`, { openingFloat: 0 }],
+      ['GET', `registers/${MISSING_UUID}/shifts/current`, undefined],
+      ['GET', 'shifts', undefined],
+      ['GET', `shifts/${MISSING_UUID}`, undefined],
+      ['POST', `shifts/${MISSING_UUID}/close`, { countedCash: 0 }],
     ] as const) {
       const off = await call(method, tokenA, till(hotel, rest), payload);
       expect([method, rest, off.status, off.body.error]).toEqual([
@@ -1117,5 +1140,277 @@ describe('cancelling a receipt over HTTP', () => {
 
     const entry = await call('GET', tokenA, `/v1/transactions/${String(sale.transactionId)}`);
     expect(entry.body).toMatchObject({ status: 'posted', reversedByTransactionId: null });
+  });
+});
+
+describe('till shifts over HTTP', () => {
+  const shiftsOf = (registerId: string, rest = '') =>
+    till(cafe, `registers/${registerId}/shifts${rest}`);
+
+  it('counts a drawer in, sells in the shift, and counts it out', async () => {
+    const { registerId, session } = await openTill({ shift: 'none' });
+
+    // Nothing sells before the drawer is counted in.
+    const early = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([early.status, early.body]).toEqual([
+      409,
+      { error: 'NoOpenShift', kind: 'NoOpenShift', tillRegisterId: registerId },
+    ]);
+    const none = await call('GET', tokenA, shiftsOf(registerId, '/current'));
+    expect([none.status, none.body.error]).toEqual([404, 'no_open_shift']);
+
+    const opened = await call(
+      'POST',
+      tokenA,
+      shiftsOf(registerId),
+      { openingFloat: 5000 },
+      { staffSession: session },
+    );
+    expect(opened.status).toBe(201);
+    expect(opened.body).toMatchObject({
+      businessUnitId: cafe,
+      tillRegisterId: registerId,
+      status: 'open',
+      currency: 'EUR',
+      openedAt: NOW.toISOString(),
+      openedBy: { staffMemberId: waiter, name: 'Ana' },
+      openingFloat: 5000,
+      closing: null,
+      totals: { saleCount: 0, cancellationCount: 0, total: 0, expectedCash: 5000 },
+    });
+    const shiftId = String(opened.body.id);
+
+    const twice = await call(
+      'POST',
+      tokenA,
+      shiftsOf(registerId),
+      { openingFloat: 0 },
+      { staffSession: session },
+    );
+    expect([twice.status, twice.body]).toEqual([
+      409,
+      {
+        error: 'TillShiftAlreadyOpen',
+        kind: 'TillShiftAlreadyOpen',
+        tillRegisterId: registerId,
+        shiftId,
+      },
+    ]);
+
+    // 3.60 in cash, 1.80 by card, and the card sale cancelled.
+    const cashSale = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([cashSale.status, cashSale.body.shiftId]).toEqual([201, shiftId]);
+    const cardSale = await call(
+      'POST',
+      tokenA,
+      till(cafe, 'receipts'),
+      saleBody(registerId, {
+        paymentMethod: 'card',
+        lines: [{ articleId: espresso, quantity: 1 }],
+      }),
+      { staffSession: session },
+    );
+    await call(
+      'POST',
+      tokenA,
+      till(cafe, `receipts/${String(cardSale.body.id)}/cancel`),
+      { reason: 'card declined', clientRequestId: randomUUID() },
+      { staffSession: session },
+    );
+
+    const current = await call('GET', tokenA, shiftsOf(registerId, '/current'));
+    expect(current.status).toBe(200);
+    expect(current.body).toMatchObject({
+      id: shiftId,
+      status: 'open',
+      totals: {
+        saleCount: 2,
+        cancellationCount: 1,
+        total: 360,
+        totalNet: 282,
+        totalVat: 70,
+        totalConsumptionTax: 8,
+        byPaymentMethod: [
+          { paymentMethod: 'cash', total: 360 },
+          { paymentMethod: 'card', total: 0 },
+        ],
+        taxes: [
+          {
+            vatRateBp: 2500,
+            consumptionTaxRateBp: 300,
+            gross: 360,
+            net: 282,
+            vat: 70,
+            consumptionTax: 8,
+          },
+        ],
+        byStaffMember: [
+          { staffMemberId: waiter, name: 'Ana', saleCount: 2, cancellationCount: 1, total: 360 },
+        ],
+        expectedCash: 5360,
+      },
+    });
+
+    const byShift = await call('GET', tokenA, till(cafe, `receipts?shiftId=${shiftId}`));
+    expect(byShift.body.receipts).toHaveLength(3);
+
+    // A count that is 0.60 short needs a note.
+    const closeUrl = till(cafe, `shifts/${shiftId}/close`);
+    const short = await call(
+      'POST',
+      tokenA,
+      closeUrl,
+      { countedCash: 5300 },
+      { staffSession: session },
+    );
+    expect([short.status, short.body]).toEqual([
+      409,
+      {
+        error: 'NoteRequiredForDifference',
+        kind: 'NoteRequiredForDifference',
+        shiftId,
+        currency: 'EUR',
+        expectedCash: 5360,
+        countedCash: 5300,
+      },
+    ]);
+    const closed = await call(
+      'POST',
+      tokenA,
+      closeUrl,
+      { countedCash: 5300, note: '  paid the baker 0.60  ' },
+      { staffSession: session },
+    );
+    expect(closed.status).toBe(200);
+    expect(closed.body).toMatchObject({
+      id: shiftId,
+      status: 'closed',
+      closing: {
+        at: NOW.toISOString(),
+        by: { staffMemberId: waiter, name: 'Ana' },
+        expectedCash: 5360,
+        countedCash: 5300,
+        difference: -60,
+        note: 'paid the baker 0.60',
+      },
+      totals: { saleCount: 2, cancellationCount: 1, expectedCash: 5360 },
+    });
+
+    // Closed: nothing sells, the shift cannot be closed again, and it reads as it was closed.
+    const late = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([late.status, late.body.error]).toEqual([409, 'NoOpenShift']);
+    const again = await call(
+      'POST',
+      tokenA,
+      closeUrl,
+      { countedCash: 5360 },
+      { staffSession: session },
+    );
+    expect([again.status, again.body]).toEqual([
+      409,
+      {
+        error: 'TillShiftAlreadyClosed',
+        kind: 'TillShiftAlreadyClosed',
+        shiftId,
+        closedAt: NOW.toISOString(),
+      },
+    ]);
+    const read = await call('GET', tokenA, till(cafe, `shifts/${shiftId}`));
+    expect([read.status, read.body]).toEqual([200, closed.body]);
+    expect((await call('GET', tokenA, shiftsOf(registerId, '/current'))).status).toBe(404);
+
+    const list = await call('GET', tokenA, till(cafe, 'shifts'));
+    const { totals: _totals, ...header } = closed.body;
+    expect([list.status, list.body]).toEqual([200, { shifts: [header], nextCursor: null }]);
+    expect(
+      ((await call('GET', tokenA, till(cafe, 'shifts?status=open'))).body.shifts as Json[]).length,
+    ).toBe(0);
+    expect(
+      (
+        (await call('GET', tokenA, till(cafe, `shifts?status=closed&tillRegisterId=${registerId}`)))
+          .body.shifts as Json[]
+      ).map((s) => s.id),
+    ).toEqual([shiftId]);
+  });
+
+  it('refuses malformed and unknown input with distinct answers, and nobody logged in with 403', async () => {
+    const { registerId, session, shiftId } = await openTill();
+    const closeUrl = till(cafe, `shifts/${String(shiftId)}/close`);
+
+    const noSession = await call('POST', tokenA, closeUrl, { countedCash: 5000 });
+    expect([noSession.status, noSession.body]).toEqual([403, { error: 'staff_session_not_valid' }]);
+    const noSessionOpen = await call('POST', tokenA, shiftsOf(registerId), { openingFloat: 0 });
+    expect(noSessionOpen.status).toBe(403);
+
+    const cases: Array<['POST' | 'GET', string, Json | undefined, number, string]> = [
+      ['POST', shiftsOf(registerId), {}, 400, 'invalid_body'],
+      ['POST', shiftsOf(registerId), { openingFloat: -1 }, 400, 'invalid_body'],
+      ['POST', shiftsOf(registerId), { openingFloat: '50' }, 400, 'invalid_body'],
+      ['POST', shiftsOf(registerId), { openingFloat: 12.5 }, 400, 'invalid_body'],
+      ['POST', shiftsOf(registerId), { openingFloat: 0, currency: 'USD' }, 400, 'invalid_body'],
+      ['POST', shiftsOf('nope'), { openingFloat: 0 }, 400, 'invalid_till_register_id'],
+      ['POST', shiftsOf(MISSING_UUID), { openingFloat: 0 }, 404, 'till_register_not_found'],
+      ['GET', shiftsOf(MISSING_UUID, '/current'), undefined, 404, 'till_register_not_found'],
+      ['POST', closeUrl, {}, 400, 'invalid_body'],
+      ['POST', closeUrl, { countedCash: -1 }, 400, 'invalid_body'],
+      ['POST', closeUrl, { countedCash: 5000, note: '   ' }, 400, 'invalid_body'],
+      ['POST', closeUrl, { countedCash: 5000, note: 'x'.repeat(501) }, 400, 'invalid_body'],
+      ['POST', closeUrl, { countedCash: 5000, expectedCash: 5000 }, 400, 'invalid_body'],
+      ['POST', till(cafe, 'shifts/nope/close'), { countedCash: 0 }, 400, 'invalid_till_shift_id'],
+      [
+        'POST',
+        till(cafe, `shifts/${MISSING_UUID}/close`),
+        { countedCash: 0 },
+        404,
+        'till_shift_not_found',
+      ],
+      ['GET', till(cafe, `shifts/${MISSING_UUID}`), undefined, 404, 'till_shift_not_found'],
+      ['GET', till(cafe, 'shifts/nope'), undefined, 400, 'invalid_till_shift_id'],
+      ['GET', till(cafe, 'shifts?status=paused'), undefined, 400, 'invalid_query'],
+      ['GET', till(cafe, 'shifts?tillRegisterId=nope'), undefined, 400, 'invalid_till_register_id'],
+      ['GET', till(cafe, 'shifts?cursor=nope'), undefined, 400, 'invalid_cursor'],
+      ['GET', till(cafe, 'receipts?shiftId=nope'), undefined, 400, 'invalid_till_shift_id'],
+    ];
+    for (const [method, url, payload, status, error] of cases) {
+      const res = await call(method, tokenA, url, payload, { staffSession: session });
+      expect([
+        method,
+        url,
+        JSON.stringify(payload)?.slice(0, 50),
+        res.status,
+        res.body.error,
+      ]).toEqual([method, url, JSON.stringify(payload)?.slice(0, 50), status, error]);
+    }
+
+    // The shift is still open and untouched.
+    const current = await call('GET', tokenA, shiftsOf(registerId, '/current'));
+    expect(current.body).toMatchObject({ id: shiftId, status: 'open', openingFloat: 5000 });
+  });
+
+  it('is unknown to another tenant, and there is no way to change or delete a shift', async () => {
+    const { shiftId, session } = await openTill();
+    const url = till(cafe, `shifts/${String(shiftId)}`);
+
+    const foreign = await call('GET', tokenB, url);
+    expect([foreign.status, foreign.body.error]).toEqual([404, 'business_unit_not_found']);
+    const foreignClose = await call(
+      'POST',
+      tokenB,
+      `${url}/close`,
+      { countedCash: 0 },
+      {
+        staffSession: session,
+      },
+    );
+    expect(foreignClose.status).toBe(404);
+
+    expect((await call('PATCH', tokenA, url, { openingFloat: 1 })).status).toBe(404);
+    expect((await call('DELETE', tokenA, url)).status).toBe(404);
   });
 });

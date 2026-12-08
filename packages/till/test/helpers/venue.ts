@@ -46,8 +46,10 @@ import {
 import {
   type TillDeps,
   type TillRegister,
+  type TillShift,
   attachTillRegister,
   createSimulatedFiscalization,
+  openTillShift,
   setTillSettings,
   tillModule,
 } from '../../src/index.js';
@@ -275,6 +277,30 @@ export async function logIn(
   return must('staff session', started).token;
 }
 
+/** Open a shift on a register, as whoever the session token belongs to. */
+export async function openShift(
+  db: Database,
+  as: As,
+  clock: TestClock,
+  businessUnitId: BusinessUnitId,
+  tillRegisterId: TillRegister['id'],
+  token: string,
+  openingFloat = 0n,
+): Promise<TillShift> {
+  const opened = await as(() =>
+    openTillShift(db, tillDeps(clock), {
+      businessUnitId,
+      staffSessionToken: token,
+      tillRegisterId,
+      openingFloat,
+    }),
+  );
+  return must('till shift', opened);
+}
+
+/** The float of the shift the fixture venue starts with: 50.00. */
+export const VENUE_FLOAT = 5000n;
+
 /** The ledger accounts a venue's till posts to, plus the cash account of its register. */
 export type VenueAccounts = {
   cash: AccountId;
@@ -287,8 +313,9 @@ export type VenueAccounts = {
 /**
  * One company with one cafe that is ready to sell: chart accounts, till
  * settings, premises `POSL1` with register `1` attached to the cafe,
- * two tax classes, three articles, and a waiter with an OIB who is
- * logged in.
+ * two tax classes, three articles, a waiter with an OIB who is logged
+ * in, and a shift she has opened on the register with a float of 50.00
+ * (`shift` is null when the venue was asked for without one).
  *
  *   Espresso     1.80  drinks (VAT 25 %, consumption tax 3 %)
  *   Pivo         3.50  drinks
@@ -310,9 +337,14 @@ export type Venue = {
   sandwich: ArticleId;
   waiter: StaffMemberId;
   token: string;
+  shift: TillShift | null;
 };
 
-export async function venue(db: Database, clock: TestClock): Promise<Venue> {
+export async function venue(
+  db: Database,
+  clock: TestClock,
+  options: { shift: 'open' | 'none' } = { shift: 'open' },
+): Promise<Venue> {
   const deps = tillDeps(clock);
   const company = await legalEntity(db, asA, 'Ugostiteljstvo d.o.o.', OIB_COMPANY);
   const accounts: VenueAccounts = {
@@ -352,6 +384,10 @@ export async function venue(db: Database, clock: TestClock): Promise<Venue> {
 
   const waiter = await staffMember(db, asA, 'Ana', OIB_WAITER, [cafe]);
   const token = await logIn(db, asA, clock, cafe, waiter);
+  const shift =
+    options.shift === 'open'
+      ? await openShift(db, asA, clock, cafe, register.id, token, VENUE_FLOAT)
+      : null;
 
   return {
     company,
@@ -369,5 +405,6 @@ export async function venue(db: Database, clock: TestClock): Promise<Venue> {
     sandwich,
     waiter,
     token,
+    shift,
   };
 }

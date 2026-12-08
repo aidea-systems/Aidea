@@ -5,6 +5,7 @@ import {
   type IssueReceiptError,
   type IssuedReceipt,
   NOT_FISCALIZED_NOTICE,
+  type NoOpenShiftError,
   type OperatorError,
   type Receipt,
   type ReceiptReference,
@@ -36,7 +37,7 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
  *   POST .../till/receipts/:id/cancel  cancel a receipt (storno)
  *   GET  .../till/receipts             newest first; businessDateFrom,
  *                                      businessDateTo, tillRegisterId,
- *                                      staffMemberId, kind
+ *                                      staffMemberId, kind, shiftId
  *   GET  .../till/receipts/:id         with lines and tax lines
  *
  * A sale is `{ tillRegisterId, paymentMethod, clientRequestId, lines:
@@ -69,8 +70,9 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
  *   409 - the sale is refused for what it is: the staff member has no
  *         OIB, the till is not set up, the register cannot be sold
  *         from, an article or its tax class is inactive or priced in
- *         another currency, the total is zero, the accounting period is
- *         closed, or the ledger refused the entry. For a cancellation:
+ *         another currency, the total is zero, the register has no
+ *         open shift, the accounting period is closed, or the ledger
+ *         refused the entry. For a cancellation:
  *         the receipt is already cancelled or is itself a cancellation,
  *         its register cannot issue a receipt, or the client request id
  *         was used for another receipt.
@@ -162,6 +164,8 @@ export function registerReceiptRoutes(app: FastifyInstance, ctx: TillRouteContex
           return reply.code(400).send({ error: 'invalid_till_register_id', details: e.details });
         case 'InvalidStaffMemberId':
           return reply.code(400).send({ error: 'invalid_staff_member_id', details: e.details });
+        case 'InvalidTillShiftId':
+          return reply.code(400).send({ error: 'invalid_till_shift_id', details: e.details });
         case 'InvalidCursor':
           return reply.code(400).send({ error: 'invalid_cursor', details: e.details });
       }
@@ -215,10 +219,13 @@ function replyWithIssued(
     .send({ ...serializeReceiptWithDetails(issued), repeated: issued.repeated });
 }
 
-/** What a sale and a cancellation can both be refused for: who, and from which register. */
+/**
+ * What a sale and a cancellation can both be refused for: who, from
+ * which register, and in which shift.
+ */
 function replyWithOperatorOrRegisterError(
   reply: FastifyReply,
-  e: OperatorError | RegisterError,
+  e: OperatorError | RegisterError | NoOpenShiftError,
 ): FastifyReply {
   switch (e.kind) {
     case 'StaffSessionNotValid':
@@ -227,6 +234,8 @@ function replyWithOperatorOrRegisterError(
       return reply.code(404).send({ error: 'till_register_not_found', ...e });
     case 'StaffMemberHasNoOib':
     case 'TillRegisterNotUsable':
+    // Nobody has counted the drawer in: open a shift on the register first.
+    case 'NoOpenShift':
       return reply.code(409).send({ error: e.kind, ...e });
   }
 }
@@ -249,6 +258,7 @@ function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): Fasti
     case 'StaffMemberHasNoOib':
     case 'TillRegisterNotFound':
     case 'TillRegisterNotUsable':
+    case 'NoOpenShift':
       return replyWithOperatorOrRegisterError(reply, e);
     case 'BusinessUnitNotFound':
     case 'BusinessUnitInactive':
@@ -275,6 +285,7 @@ function replyWithIssueError(reply: FastifyReply, e: IssueReceiptError): Fastify
     case 'StaffMemberHasNoOib':
     case 'TillRegisterNotFound':
     case 'TillRegisterNotUsable':
+    case 'NoOpenShift':
       return replyWithOperatorOrRegisterError(reply, e);
     case 'BusinessUnitNotFound':
     case 'BusinessUnitInactive':
@@ -335,6 +346,8 @@ function serializeReceipt(receipt: Receipt): Record<string, unknown> {
     cancelsReceiptId: receipt.cancelsReceiptId,
     cancellationReason: receipt.cancellationReason,
     cancelledByReceiptId: receipt.cancelledByReceiptId,
+    // The till shift it was issued in.
+    shiftId: receipt.shiftId,
     fiscal: {
       status: receipt.fiscalStatus,
       mode: receipt.fiscalMode,

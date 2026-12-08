@@ -25,9 +25,11 @@ import { TILL_MODULE_KEY } from '../module.js';
 import {
   type IssuedInTx,
   type IssuedReceipt,
+  type NoOpenShiftError,
   type OperatorError,
   type RegisterError,
   commitThenFiscalize,
+  requireOpenShift,
   requireOperator,
   requireUsableRegister,
   takeNextNumber,
@@ -61,8 +63,9 @@ export type CancelReceiptInput = {
  *   - `ClientRequestIdAlreadyUsed`: the id was used for some other
  *     receipt of this unit, so this is not a repeat of an earlier
  *     cancellation of this receipt. `receiptId` is that other receipt.
- *   - `TillRegisterNotUsable` is about the register that issued the
- *     receipt; a cancellation is issued on the same one.
+ *   - `TillRegisterNotUsable` and `NoOpenShift` are about the register
+ *     that issued the receipt; a cancellation is issued on the same
+ *     one, in the shift that is open there now.
  *   - `LedgerRefused` means the receipt's ledger entry is not in the
  *     state the till expects, which the ledger's own rule about module
  *     documents is there to prevent.
@@ -76,6 +79,7 @@ export type CancelReceiptError =
   | { kind: 'CannotCancelACancellation'; receiptId: ReceiptId }
   | { kind: 'ReceiptAlreadyCancelled'; receiptId: ReceiptId; cancelledByReceiptId: ReceiptId }
   | RegisterError
+  | NoOpenShiftError
   | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
   | { kind: 'LedgerRefused'; error: ReverseTransactionError };
 
@@ -166,6 +170,11 @@ async function cancelInTx(
     });
   }
 
+  // The shift that is open now. The cancellation belongs to it, not to
+  // the shift of the sale: this is the drawer the money leaves.
+  const shift = await requireOpenShift(tx, tillRegister);
+  if (!isOk(shift)) return err(shift.error);
+
   const { issuedAt, businessDate, numberYear, number } = await takeNextNumber(
     tx,
     deps,
@@ -221,6 +230,7 @@ async function cancelInTx(
     kind: 'cancellation',
     cancelsReceiptId: sale.id,
     cancellationReason: reason,
+    shiftId: shift.value.id,
     fiscalMode: deps.fiscalization.mode,
     lines: original.lines.map((line) => ({
       ...line,

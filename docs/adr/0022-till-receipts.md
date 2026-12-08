@@ -133,3 +133,22 @@ Left open above; decided with the user on 2026-12-08 and checked against the Act
 - **The database checks the arithmetic across rows at commit**: that a receipt has lines, that lines and tax lines add up to its totals, that signs fit its kind, and that a cancellation's totals are the negatives of the receipt it cancels. With two code paths writing receipts, a test alone is no longer enough.
 
 **Not decided.** A wrong payment method has a lighter correction in the Rulebook (čl. 11: a message of its own, accepted only on the day of issue). Until that is built, cancelling and ringing up again is the only way here.
+
+## Shifts (2026-12-08)
+
+Left open above ("Shifts and cash"); decided with the user on 2026-12-08, after reading the Act in full for what it says about cash in a till.
+
+**What the law says.** Nothing about shifts, an opening float or a daily closing: none of those words occur in the Act. What it has about cash is this. Only cash up to the cash maximum may stay with the taxpayer at the end of a working day (čl. 31); the amount is set by a rulebook of the Minister of Finance (čl. 32), which was not read for this decision. Cash received above the maximum must be paid into the bank account the same day, or the next working day at the latest (čl. 30 st. 6); not doing so is a serious offence (čl. 72 st. 1 t. 8). Every payout of cash to a citizen must be recorded (čl. 30 st. 5). Remaris has a "new shift" function, and its first shift of a day starts by itself.
+
+**Decisions.**
+
+- **A shift belongs to a register, not to a person.** Chosen by the user: each till has its own cash, so the thing that is counted in and counted out is the drawer. Everyone who sells during a shift is on its receipts.
+- **No sale and no cancellation without an open shift.** Chosen by the user. Every receipt belongs to a shift, so the count at closing compares like with like. A cancellation belongs to the shift that is open when it is made, not to the shift of the sale.
+- **It is called a till shift in the code.** The frontend's "shift" is a line in the staff rota; that module is still to come and will want the word.
+- **Closed for good.** A closed shift cannot be reopened and its count cannot be corrected; the database refuses an update of a closed row. A count entered wrongly is explained in the note of the next shift, as it would be on paper.
+- **A note is required when the count differs from the expected amount.** Our choice, as the cheapest control there is.
+- **Nothing is posted to the ledger.** The float and the count are records. A difference is shown and not booked: booking it needs an account for it and the accountant's word on how.
+- **Not closed by the clock.** A shift stays open until someone closes it. Remaris starts the day's first shift by itself; we start none.
+- **Cash taken out or put in during a shift is not recorded yet**, on the user's decision: it is to be built next, together with its ledger side, and until then it shows as a difference.
+
+**Not decided.** The cash maximum (the amount per category of taxpayer is in the rulebook), a day's closing across registers, and a blind count, which needs permissions per staff member.

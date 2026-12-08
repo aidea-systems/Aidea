@@ -47,6 +47,7 @@ import {
   businessUnit,
   cashRegister,
   logIn,
+  openShift,
   staffMember,
   testClock,
   tillDeps,
@@ -814,6 +815,7 @@ describe('till migration 0001: what the database itself refuses', () => {
       attachTillRegister(userDb, deps, { businessUnitId: v.cafe, cashRegisterId: secondCash }),
     );
     if (!isOk(second)) throw new Error('fixture');
+    await openShift(userDb, asA, clock, v.cafe, second.value.id, v.token);
 
     const a = await sold([[v.espresso, 1]]);
     const b = await sold([[v.beer, 1]]);
@@ -915,7 +917,7 @@ describe('till migration 0001: what the database itself refuses', () => {
             premises_code, register_code, number_year, number, issued_at, business_date,
             staff_member_id, operator_name, operator_oib, payment_method, currency, total,
             total_net, total_vat, total_consumption_tax, client_request_id, transaction_id,
-            kind, cancels_receipt_id, cancellation_reason, fiscal_mode
+            kind, cancels_receipt_id, cancellation_reason, shift_id, fiscal_mode
           )
           select
             ${id}::uuid, tenant_id, business_unit_id, legal_entity_id, till_register_id,
@@ -923,7 +925,7 @@ describe('till migration 0001: what the database itself refuses', () => {
             business_date, staff_member_id, operator_name, operator_oib, payment_method, currency,
             total, total_net, total_vat, total_consumption_tax, gen_random_uuid(),
             ${spare.value.transaction.id}::uuid, kind, ${cancelsReceiptId}::uuid,
-            cancellation_reason, fiscal_mode
+            cancellation_reason, shift_id, fiscal_mode
           from app.receipts where id = ${stornoOfSmall.receipt.id}
         `);
         await tx.execute(sql`

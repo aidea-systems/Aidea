@@ -8,6 +8,7 @@ import type {
   StaffMemberId,
   TaxClassId,
   TillRegisterId,
+  TillShiftId,
   TransactionId,
 } from '@bi/core';
 import { brandedIdColumn } from '@bi/db';
@@ -15,11 +16,12 @@ import { brandedIdColumn } from '@bi/db';
 /**
  * Drizzle column types for the branded IDs this module's tables use
  * (ADR 0012). Built from `brandedIdColumn` in `@bi/db`, which holds the
- * one cast they share. Only the first two are the till's own; each
+ * one cast they share. Only the first three are the till's own; each
  * module declares the column types it needs rather than importing
  * another module's internals.
  */
 export const tillRegisterIdColumn = brandedIdColumn<TillRegisterId>();
+export const tillShiftIdColumn = brandedIdColumn<TillShiftId>();
 export const receiptIdColumn = brandedIdColumn<ReceiptId>();
 export const accountIdColumn = brandedIdColumn<AccountId>();
 export const articleIdColumn = brandedIdColumn<ArticleId>();
