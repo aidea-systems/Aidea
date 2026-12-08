@@ -93,4 +93,8 @@ export type { ArticleId } from './article-id.js';
 export { parseStaffMemberId, unsafeStaffMemberId } from './staff-member-id.js';
 export type { StaffMemberId } from './staff-member-id.js';
 
+export { parseStaffSessionId, unsafeStaffSessionId } from './staff-session-id.js';
+export type { StaffSessionId } from './staff-session-id.js';
+
+export { isValidUuid } from './uuid-id.js';
 export type { InvalidIdError } from './uuid-id.js';
