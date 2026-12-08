@@ -1,21 +1,28 @@
 import { type Money, isOk } from '@bi/core';
 import { withTenantTx } from '@bi/db';
 import {
+  type CancelReceiptError,
   type IssueReceiptError,
+  type IssuedReceipt,
   NOT_FISCALIZED_NOTICE,
+  type OperatorError,
   type Receipt,
+  type ReceiptReference,
   type ReceiptWithDetails,
+  type RegisterError,
+  cancelReceipt,
   findReceiptById,
   formatReceiptNumber,
   issueReceipt,
   listReceipts,
 } from '@bi/till';
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { encodeCursor } from '../../cursors.js';
 import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import { readStaffSessionToken } from '../../lib/staff-session-header.js';
 import { bigintToSafeNumber } from '../../serialize/bigint.js';
 import {
+  parseCancelReceiptBody,
   parseIssueReceiptBody,
   parseListReceiptsQuery,
   parseReceiptIdPathParam,
@@ -25,11 +32,12 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
 /**
  * Receipts of a business unit (docs/modules/till.md, "Receipt"; ADR 0022):
  *
- *   POST .../till/receipts        ring up a sale
- *   GET  .../till/receipts        newest first; businessDateFrom,
- *                                 businessDateTo, tillRegisterId,
- *                                 staffMemberId
- *   GET  .../till/receipts/:id    with lines and tax lines
+ *   POST .../till/receipts             ring up a sale
+ *   POST .../till/receipts/:id/cancel  cancel a receipt (storno)
+ *   GET  .../till/receipts             newest first; businessDateFrom,
+ *                                      businessDateTo, tillRegisterId,
+ *                                      staffMemberId, kind
+ *   GET  .../till/receipts/:id         with lines and tax lines
  *
  * A sale is `{ tillRegisterId, paymentMethod, clientRequestId, lines:
  * [{ articleId, quantity }] }`. It carries no amounts: prices and tax
@@ -45,7 +53,12 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
  * sentence that must be shown and printed with it. The operator's OIB
  * is stored for the tax authority and is not returned.
  *
- * There is no PATCH and no DELETE: a receipt is never edited.
+ * There is no PATCH and no DELETE: a receipt is never edited. What was
+ * rung up wrongly is cancelled: `{ reason, clientRequestId }` to
+ * `.../cancel` issues a second receipt, of `kind` `cancellation`, with
+ * the same lines and negative amounts, and answers with it like a sale
+ * (201, or 200 when repeated). A receipt names the one it cancels in
+ * `cancels` and the one that cancelled it in `cancelledBy`.
  *
  * Status codes, after the guard's own 400 / 404 / 403:
  *   400 - malformed body, query, id or cursor
@@ -57,7 +70,10 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
  *         OIB, the till is not set up, the register cannot be sold
  *         from, an article or its tax class is inactive or priced in
  *         another currency, the total is zero, the accounting period is
- *         closed, or the ledger refused the entry
+ *         closed, or the ledger refused the entry. For a cancellation:
+ *         the receipt is already cancelled or is itself a cancellation,
+ *         its register cannot issue a receipt, or the client request id
+ *         was used for another receipt.
  */
 const BASE = `${TILL_BASE_PATH}/receipts`;
 
@@ -96,18 +112,43 @@ export function registerReceiptRoutes(app: FastifyInstance, ctx: TillRouteContex
       return replyWithIssueError(reply, result.error);
     }
 
-    const issued = result.value;
-    if (issued.fiscalizationFault !== null) {
-      // The sale is committed and the receipt is `pending`. Say so in
-      // the log; the answer below is still the receipt.
-      request.log.error(
-        { err: issued.fiscalizationFault.error, receiptId: issued.receipt.id },
-        'Receipt issued, but its fiscalization could not be attempted or recorded',
-      );
+    return replyWithIssued(request, reply, result.value);
+  });
+
+  app.post(`${BASE}/:id/cancel`, { preHandler }, async (request, reply) => {
+    const token = readStaffSessionToken(request);
+    if (token === null) {
+      return reply.code(403).send({ error: 'staff_session_not_valid' });
     }
-    return reply
-      .code(issued.repeated ? 200 : 201)
-      .send({ ...serializeReceiptWithDetails(issued), repeated: issued.repeated });
+    const path = parseReceiptIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_receipt_id') {
+      return reply.code(400).send({ error: 'invalid_receipt_id', details: path.details });
+    }
+    const body = parseCancelReceiptBody(request.body);
+    if (!isOk(body)) {
+      const e = body.error;
+      switch (e.kind) {
+        case 'InvalidBody':
+          return reply.code(400).send({ error: 'invalid_body', issues: e.issues });
+        case 'InvalidClientRequestId':
+          return reply.code(400).send({ error: 'invalid_client_request_id' });
+      }
+    }
+    const unit = guardedBusinessUnit(request);
+
+    const result = await cancelReceipt(ctx.userDb, ctx.deps, {
+      businessUnitId: unit.id,
+      staffSessionToken: token,
+      receiptId: path.id,
+      ...body.value,
+    });
+    if (!isOk(result)) {
+      return replyWithCancelError(reply, result.error);
+    }
+    return replyWithIssued(request, reply, result.value);
   });
 
   app.get(BASE, { preHandler }, async (request, reply) => {
@@ -155,36 +196,103 @@ export function registerReceiptRoutes(app: FastifyInstance, ctx: TillRouteContex
   });
 }
 
-function replyWithIssueError(reply: FastifyReply, e: IssueReceiptError): FastifyReply {
+/** The answer to a sale or a cancellation that went through: the receipt. */
+function replyWithIssued(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  issued: IssuedReceipt,
+): FastifyReply {
+  if (issued.fiscalizationFault !== null) {
+    // The receipt is committed and `pending`. Say so in the log; the
+    // answer below is still the receipt.
+    request.log.error(
+      { err: issued.fiscalizationFault.error, receiptId: issued.receipt.id },
+      'Receipt issued, but its fiscalization could not be attempted or recorded',
+    );
+  }
+  return reply
+    .code(issued.repeated ? 200 : 201)
+    .send({ ...serializeReceiptWithDetails(issued), repeated: issued.repeated });
+}
+
+/** What a sale and a cancellation can both be refused for: who, and from which register. */
+function replyWithOperatorOrRegisterError(
+  reply: FastifyReply,
+  e: OperatorError | RegisterError,
+): FastifyReply {
   switch (e.kind) {
     case 'StaffSessionNotValid':
       return reply.code(403).send({ error: 'staff_session_not_valid' });
+    case 'TillRegisterNotFound':
+      return reply.code(404).send({ error: 'till_register_not_found', ...e });
+    case 'StaffMemberHasNoOib':
+    case 'TillRegisterNotUsable':
+      return reply.code(409).send({ error: e.kind, ...e });
+  }
+}
+
+function replyWithPeriodClosed(
+  reply: FastifyReply,
+  e: Extract<IssueReceiptError, { kind: 'AccountingPeriodClosed' }>,
+): FastifyReply {
+  return reply.code(409).send({
+    error: e.kind,
+    kind: e.kind,
+    businessDate: e.businessDate.toISOString().slice(0, 10),
+    periodId: e.periodId,
+  });
+}
+
+function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): FastifyReply {
+  switch (e.kind) {
+    case 'StaffSessionNotValid':
+    case 'StaffMemberHasNoOib':
+    case 'TillRegisterNotFound':
+    case 'TillRegisterNotUsable':
+      return replyWithOperatorOrRegisterError(reply, e);
     case 'BusinessUnitNotFound':
     case 'BusinessUnitInactive':
       return replyWithUnitError(reply, e);
+    case 'ReceiptNotFound':
+      return reply.code(404).send({ error: 'receipt_not_found', ...e });
+    case 'InvalidCancellationReason':
+      // The request schema already refuses this; here for completeness.
+      return reply.code(400).send({ error: e.kind, ...e });
+    case 'CannotCancelACancellation':
+    case 'ReceiptAlreadyCancelled':
+    case 'ClientRequestIdAlreadyUsed':
+      return reply.code(409).send({ error: e.kind, ...e });
+    case 'AccountingPeriodClosed':
+      return replyWithPeriodClosed(reply, e);
+    case 'LedgerRefused':
+      return reply.code(409).send({ error: e.kind, kind: e.kind, reason: e.error.kind });
+  }
+}
+
+function replyWithIssueError(reply: FastifyReply, e: IssueReceiptError): FastifyReply {
+  switch (e.kind) {
+    case 'StaffSessionNotValid':
+    case 'StaffMemberHasNoOib':
     case 'TillRegisterNotFound':
-      return reply.code(404).send({ error: 'till_register_not_found', ...e });
+    case 'TillRegisterNotUsable':
+      return replyWithOperatorOrRegisterError(reply, e);
+    case 'BusinessUnitNotFound':
+    case 'BusinessUnitInactive':
+      return replyWithUnitError(reply, e);
     case 'ArticleNotFound':
       return reply.code(404).send({ error: 'article_not_found', ...e });
     case 'NoLines':
     case 'InvalidQuantity':
       // The request schema already refuses these; this is for completeness.
       return reply.code(400).send({ error: e.kind, ...e });
-    case 'StaffMemberHasNoOib':
     case 'TillNotSetUp':
-    case 'TillRegisterNotUsable':
     case 'ArticleInactive':
     case 'ArticleCurrencyMismatch':
     case 'TaxClassInactive':
     case 'ZeroTotal':
       return reply.code(409).send({ error: e.kind, ...e });
     case 'AccountingPeriodClosed':
-      return reply.code(409).send({
-        error: e.kind,
-        kind: e.kind,
-        businessDate: e.businessDate.toISOString().slice(0, 10),
-        periodId: e.periodId,
-      });
+      return replyWithPeriodClosed(reply, e);
     case 'LedgerRefused':
       // The ledger's error can hold Money (a bigint), so it is not
       // spread; its kind says what is wrong with the till's setup.
@@ -221,6 +329,12 @@ function serializeReceipt(receipt: Receipt): Record<string, unknown> {
     totalConsumptionTax: amount(receipt.totalConsumptionTax, 'totalConsumptionTax'),
     clientRequestId: receipt.clientRequestId,
     transactionId: receipt.transactionId,
+    // `sale`, or `cancellation` with what it cancels and why. On a sale
+    // that was cancelled, `cancelledByReceiptId` names the cancellation.
+    kind: receipt.kind,
+    cancelsReceiptId: receipt.cancelsReceiptId,
+    cancellationReason: receipt.cancellationReason,
+    cancelledByReceiptId: receipt.cancelledByReceiptId,
     fiscal: {
       status: receipt.fiscalStatus,
       mode: receipt.fiscalMode,
@@ -237,9 +351,21 @@ function serializeReceipt(receipt: Receipt): Record<string, unknown> {
   };
 }
 
+/** Another receipt, named the way it is printed. */
+function serializeReference(reference: ReceiptReference | null): Record<string, unknown> | null {
+  if (reference === null) return null;
+  return {
+    id: reference.id,
+    receiptNumber: formatReceiptNumber(reference),
+    issuedAt: reference.issuedAt.toISOString(),
+  };
+}
+
 function serializeReceiptWithDetails(details: ReceiptWithDetails): Record<string, unknown> {
   return {
     ...serializeReceipt(details.receipt),
+    cancels: serializeReference(details.cancels),
+    cancelledBy: serializeReference(details.cancelledBy),
     lines: details.lines.map((line) => ({
       lineNumber: line.lineNumber,
       articleId: line.articleId,

@@ -893,3 +893,229 @@ describe('ringing up a sale over HTTP', () => {
     expect((await call('DELETE', tokenA, url)).status).toBe(404);
   });
 });
+
+describe('cancelling a receipt over HTTP', () => {
+  const cancelUrl = (receiptId: unknown) => till(cafe, `receipts/${String(receiptId)}/cancel`);
+  const cancelBody = (overrides: Json = {}): Json => ({
+    reason: 'rung up by mistake',
+    clientRequestId: randomUUID(),
+    ...overrides,
+  });
+
+  /** Open the till and ring up 2 espressos: receipt 1/POSL1/1 for 3.60. */
+  async function aSale(): Promise<{ sale: Json; registerId: string; session: string }> {
+    const { registerId, session } = await openTill();
+    const res = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    if (res.status !== 201) throw new Error(`fixture sale: ${JSON.stringify(res.body)}`);
+    return { sale: res.body, registerId, session };
+  }
+
+  it('issues the receipt that takes the first one back, and each names the other', async () => {
+    const { sale, session } = await aSale();
+
+    const res = await call(
+      'POST',
+      tokenA,
+      cancelUrl(sale.id),
+      cancelBody({ reason: '  wrong table  ' }),
+      { staffSession: session },
+    );
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      kind: 'cancellation',
+      cancelsReceiptId: sale.id,
+      cancellationReason: 'wrong table',
+      cancelledByReceiptId: null,
+      cancels: { id: sale.id, receiptNumber: '1/POSL1/1', issuedAt: sale.issuedAt },
+      cancelledBy: null,
+      // The next number of the same sequence.
+      receiptNumber: '2/POSL1/1',
+      paymentMethod: 'cash',
+      currency: 'EUR',
+      total: -360,
+      totalNet: -282,
+      totalVat: -70,
+      totalConsumptionTax: -8,
+      repeated: false,
+      lines: [
+        { lineNumber: 1, articleName: 'Espresso', quantity: -2, unitPrice: 180, lineTotal: -360 },
+      ],
+      taxes: [
+        {
+          vatRateBp: 2500,
+          consumptionTaxRateBp: 300,
+          gross: -360,
+          net: -282,
+          vat: -70,
+          consumptionTax: -8,
+        },
+      ],
+      fiscal: { status: 'fiscalized', mode: 'simulated', notice: 'OVO NIJE FISKALIZIRANI RAČUN' },
+    });
+
+    // The sale reads as it was issued, and now says what cancelled it.
+    const original = await call('GET', tokenA, till(cafe, `receipts/${String(sale.id)}`));
+    const { repeated: _repeated, ...asIssued } = sale;
+    expect(original.body).toEqual({
+      ...asIssued,
+      cancelledByReceiptId: res.body.id,
+      cancelledBy: { id: res.body.id, receiptNumber: '2/POSL1/1', issuedAt: res.body.issuedAt },
+    });
+
+    const cancellations = await call('GET', tokenA, till(cafe, 'receipts?kind=cancellation'));
+    expect((cancellations.body.receipts as Json[]).map((r) => r.id)).toEqual([res.body.id]);
+    const sales = await call('GET', tokenA, till(cafe, 'receipts?kind=sale'));
+    expect((sales.body.receipts as Json[]).map((r) => [r.id, r.cancelledByReceiptId])).toEqual([
+      [sale.id, res.body.id],
+    ]);
+
+    // Sold and cancelled on the same day: the owner sees no revenue from it.
+    const overview = await call(
+      'GET',
+      tokenA,
+      '/v1/overview?from=2026-12-01&to=2026-12-31&granularity=day',
+    );
+    const line = (overview.body.businessUnits as Json[]).find(
+      (l) => (l.businessUnit as Json).id === cafe,
+    );
+    expect(line?.totals).toEqual([{ currency: 'EUR', revenue: 0, expenses: 0, result: 0 }]);
+  });
+
+  it('answers a repeated request with the same cancellation and 200', async () => {
+    const { sale, session } = await aSale();
+    const body = cancelBody();
+    const first = await call('POST', tokenA, cancelUrl(sale.id), body, { staffSession: session });
+    const retry = await call('POST', tokenA, cancelUrl(sale.id), body, { staffSession: session });
+    expect([first.status, retry.status]).toEqual([201, 200]);
+    expect(retry.body).toEqual({ ...first.body, repeated: true });
+  });
+
+  it('refuses a malformed request with 400, and no staff session with 403', async () => {
+    const { sale, session } = await aSale();
+
+    const noSession = await call('POST', tokenA, cancelUrl(sale.id), cancelBody());
+    expect([noSession.status, noSession.body]).toEqual([403, { error: 'staff_session_not_valid' }]);
+
+    const cases: Array<[Json, string]> = [
+      [{ clientRequestId: randomUUID() }, 'invalid_body'],
+      [cancelBody({ reason: '   ' }), 'invalid_body'],
+      [cancelBody({ reason: 'x'.repeat(501) }), 'invalid_body'],
+      [cancelBody({ reason: 7 }), 'invalid_body'],
+      [cancelBody({ receiptId: sale.id }), 'invalid_body'],
+      [cancelBody({ clientRequestId: 'storno-1' }), 'invalid_client_request_id'],
+    ];
+    for (const [payload, error] of cases) {
+      const res = await call('POST', tokenA, cancelUrl(sale.id), payload, {
+        staffSession: session,
+      });
+      expect([JSON.stringify(payload).slice(0, 60), res.status, res.body.error]).toEqual([
+        JSON.stringify(payload).slice(0, 60),
+        400,
+        error,
+      ]);
+    }
+    const badId = await call('POST', tokenA, cancelUrl('nope'), cancelBody(), {
+      staffSession: session,
+    });
+    expect([badId.status, badId.body.error]).toEqual([400, 'invalid_receipt_id']);
+    const badKind = await call('GET', tokenA, till(cafe, 'receipts?kind=refund'));
+    expect([badKind.status, badKind.body.error]).toEqual([400, 'invalid_query']);
+
+    // Nothing was cancelled by any of it.
+    const list = await call('GET', tokenA, till(cafe, 'receipts'));
+    expect((list.body.receipts as Json[]).map((r) => r.cancelledByReceiptId)).toEqual([null]);
+  });
+
+  it('refuses a cancellation that cannot be made, with 404 or 409 and the reason', async () => {
+    const { sale, registerId, session } = await aSale();
+    const post = (receiptId: unknown, body: Json = cancelBody()) =>
+      call('POST', tokenA, cancelUrl(receiptId), body, { staffSession: session });
+
+    const unknown = await post(MISSING_UUID);
+    expect([unknown.status, unknown.body.error]).toEqual([404, 'receipt_not_found']);
+
+    // The id of the sale itself, reused for its cancellation.
+    const reused = await post(sale.id, cancelBody({ clientRequestId: sale.clientRequestId }));
+    expect([reused.status, reused.body]).toEqual([
+      409,
+      {
+        error: 'ClientRequestIdAlreadyUsed',
+        kind: 'ClientRequestIdAlreadyUsed',
+        receiptId: sale.id,
+      },
+    ]);
+
+    await call('POST', tokenA, till(cafe, `registers/${registerId}/deactivate`), {});
+    const closedRegister = await post(sale.id);
+    expect([closedRegister.status, closedRegister.body.error, closedRegister.body.reason]).toEqual([
+      409,
+      'TillRegisterNotUsable',
+      'till_register_inactive',
+    ]);
+    await call('POST', tokenA, till(cafe, `registers/${registerId}/reactivate`), {});
+
+    const storno = await post(sale.id);
+    expect(storno.status).toBe(201);
+
+    const again = await post(sale.id);
+    expect([again.status, again.body]).toEqual([
+      409,
+      {
+        error: 'ReceiptAlreadyCancelled',
+        kind: 'ReceiptAlreadyCancelled',
+        receiptId: sale.id,
+        cancelledByReceiptId: storno.body.id,
+      },
+    ]);
+
+    const ofCancellation = await post(storno.body.id);
+    expect([ofCancellation.status, ofCancellation.body.error]).toEqual([
+      409,
+      'CannotCancelACancellation',
+    ]);
+
+    // Two receipts exist: the sale and its one cancellation.
+    expect((await call('GET', tokenA, till(cafe, 'receipts'))).body.receipts).toHaveLength(2);
+  });
+
+  it('is switched off with the till, and unknown to another tenant', async () => {
+    const { sale, session } = await aSale();
+    const foreign = await call('POST', tokenB, cancelUrl(sale.id), cancelBody(), {
+      staffSession: session,
+    });
+    expect([foreign.status, foreign.body.error]).toEqual([404, 'business_unit_not_found']);
+
+    const atHotel = await call(
+      'POST',
+      tokenA,
+      till(hotel, `receipts/${String(sale.id)}/cancel`),
+      cancelBody(),
+      { staffSession: session },
+    );
+    expect([atHotel.status, atHotel.body.error]).toEqual([403, 'module_not_enabled']);
+  });
+
+  it('is the only way to take a sale out of the ledger: the manual reversal refuses', async () => {
+    const { sale } = await aSale();
+    const reverseUrl = `/v1/transactions/${String(sale.transactionId)}/reverse`;
+
+    const byHand = await call('POST', tokenA, reverseUrl, { reason: 'trying' });
+    expect([byHand.status, byHand.body]).toEqual([
+      409,
+      {
+        error: 'TransactionOwnedByModule',
+        kind: 'TransactionOwnedByModule',
+        transactionId: sale.transactionId,
+        sourceModule: 'till',
+      },
+    ]);
+    // A client cannot name the module itself.
+    const pretending = await call('POST', tokenA, reverseUrl, { onBehalfOfModule: 'till' });
+    expect([pretending.status, pretending.body.error]).toEqual([400, 'invalid_body']);
+
+    const entry = await call('GET', tokenA, `/v1/transactions/${String(sale.transactionId)}`);
+    expect(entry.body).toMatchObject({ status: 'posted', reversedByTransactionId: null });
+  });
+});

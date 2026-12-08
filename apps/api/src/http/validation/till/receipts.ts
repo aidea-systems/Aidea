@@ -14,10 +14,12 @@ import {
   parseTillRegisterId,
 } from '@bi/core';
 import {
+  CANCELLATION_REASON_MAX_LENGTH,
   DEFAULT_LIST_LIMIT,
   MAX_LIST_LIMIT,
   PAYMENT_METHODS,
   type PaymentMethod,
+  RECEIPT_KINDS,
   RECEIPT_LINE_QUANTITY_MAX,
   type ReceiptCursor,
   type ReceiptListFilters,
@@ -111,6 +113,39 @@ export function parseIssueReceiptBody(
 }
 
 // -----------------------------------------------------------------------------
+// POST .../receipts/:id/cancel body
+// -----------------------------------------------------------------------------
+
+/**
+ * The receipt to cancel is the one in the path. The body says why, and
+ * carries the client's own id for this cancellation, as a sale does.
+ * The reason is trimmed here; an empty one is refused.
+ */
+const cancelBodySchema = z
+  .object({
+    reason: z.string().trim().min(1).max(CANCELLATION_REASON_MAX_LENGTH),
+    clientRequestId: z.string(),
+  })
+  .strict();
+
+export type CancelReceiptBodyError =
+  | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+  | { kind: 'InvalidClientRequestId' };
+
+export function parseCancelReceiptBody(
+  raw: unknown,
+): Result<{ reason: string; clientRequestId: string }, CancelReceiptBodyError> {
+  const shape = cancelBodySchema.safeParse(raw);
+  if (!shape.success) {
+    return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  }
+  if (!isValidUuid(shape.data.clientRequestId)) {
+    return err({ kind: 'InvalidClientRequestId' });
+  }
+  return ok(shape.data);
+}
+
+// -----------------------------------------------------------------------------
 // GET .../receipts query
 // -----------------------------------------------------------------------------
 
@@ -119,6 +154,7 @@ const listQuerySchema = z.object({
   businessDateTo: isoDateString.optional(),
   tillRegisterId: z.string().optional(),
   staffMemberId: z.string().optional(),
+  kind: z.enum(RECEIPT_KINDS).optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).optional(),
 });
@@ -181,6 +217,7 @@ export function parseListReceiptsQuery(
     }
     filters.staffMemberId = parsed.value;
   }
+  if (q.kind !== undefined) filters.kind = q.kind;
 
   let cursor: ReceiptCursor | null = null;
   if (q.cursor !== undefined) {
