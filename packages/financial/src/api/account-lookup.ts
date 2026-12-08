@@ -18,6 +18,7 @@ export const accountLookup: AccountLookup = {
       legalEntityId: account.legalEntityId,
       code: account.code,
       name: account.name,
+      accountType: account.accountType,
       isActive: account.isActive,
       isPostable: account.isPostable,
       currency: account.currency,

@@ -100,6 +100,7 @@ describe('accountLookup.findAccount', () => {
       legalEntityId,
       code: '1000',
       name: 'Account 1000',
+      accountType: 'asset',
       isActive: true,
       isPostable: true,
       currency: null,

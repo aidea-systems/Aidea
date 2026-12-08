@@ -6,12 +6,18 @@ import type { TenantTx } from '@bi/db';
  * to decide whether it may be chosen as the place something is posted
  * to. `currency` is the currency the account is pinned to, or `null`
  * when it accepts any.
+ *
+ * `accountType` matters to a module that posts sales: the owner's
+ * overview counts as revenue what is credited to `revenue` accounts and
+ * nothing else, so tax credited to a revenue account would be shown as
+ * takings.
  */
 export type AccountSummary = {
   readonly id: AccountId;
   readonly legalEntityId: LegalEntityId;
   readonly code: string;
   readonly name: string;
+  readonly accountType: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
   readonly isActive: boolean;
   readonly isPostable: boolean;
   readonly currency: Currency | null;
