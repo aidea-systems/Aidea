@@ -14,6 +14,7 @@ export default {
         'org-api',
         'catalog',
         'catalog-api',
+        'till',
         'api',
         'web',
         'docs',

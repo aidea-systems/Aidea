@@ -4,7 +4,7 @@ The prose model for the `till` module. Code implements this document; when they 
 
 `till` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `catalog` (what is sold), `org` (where, and by whom) and `financial` (tax classes, cash registers, the ledger).
 
-**Status.** Written 2026-12-07, before the code. The groundwork in other modules (a cause for ledger entries, the time zone of a business unit, staff sessions, the period closing rule) is built first; the module itself follows.
+**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, issuing a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -52,6 +52,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 
 - All four accounts belong to the unit's legal entity. The database enforces it with composite foreign keys.
 - Each account is active and postable when it is set. Whether it still is, the ledger checks at every posting.
+- Each account is of the type its part needs: the revenue account is a `revenue` account, the two tax accounts are `liability` accounts, the card account is an `asset` account. This is what keeps the owner's overview right: it counts as revenue what is credited to revenue accounts and nothing else, so tax on a revenue account would be shown as takings, and revenue on any other account would not be shown at all.
 - The row is never deleted. Accounts are changed by an edit, which decides where sales go from then on; entries already posted keep their accounts.
 
 **Why not accounts per tax class or per article group.** The owner's breakdown by article group and hour comes from the receipt lines, not from the ledger, and one VAT account and one consumption tax account are what the seeded chart has. An accountant who wants VAT split by rate gets it from the receipt tax lines. Accounts per rate can be added when someone needs them in the ledger itself.
@@ -74,7 +75,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - A cash register is attached to at most one business unit, counting deactivated attachments. Moving a register to another venue is a new register in the financial core, because its receipts carry its code.
 - To sell from it, the register must be active here and in the financial core, its premises must be active, and it must have a linked ledger account (that is where cash goes).
 
-**The first number of a year** is kept per register and year (`till_register_years`): `first_number`, 1 unless set. It can be set only while the register has issued no receipt in that year.
+**The first number of a year** is kept per register and year (`till_register_years`): `first_number`, 1 unless set, at most 1,000,000,000. It can be set, and set again, only while the register has issued no receipt in that year.
 
 ## Receipt
 
@@ -93,18 +94,18 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - `payment_method` - `cash` or `card`.
 - `currency`, `total` - what the guest pays, tax included.
 - `total_net`, `total_vat`, `total_consumption_tax` - the three always add up to `total`.
-- `client_request_id` - an id the client makes up for each sale it sends.
+- `client_request_id` - an id the client makes up for each sale it sends. A UUID.
 - `transaction_id` - the ledger entry.
-- Fiscal record: `fiscal_status` (`pending`, `fiscalized`), `fiscal_mode` (`simulated`; later `test`, `production`), `zki`, `jir`, `fiscalized_at`, `fiscal_attempts`, `fiscal_last_error`.
+- Fiscal record: `fiscal_status` (`pending`, `fiscalized`), `fiscal_mode` (`simulated`; later `test`, `production`), `zki`, `jir`, `fiscalized_at`, `fiscal_attempts`, `fiscal_last_error`. `fiscal_mode` is set when the receipt is issued, from the fiscalization the server runs with, so that a receipt still `pending` already says what kind of receipt it is.
 - `created_at`.
 
-**Lines** (`receipt_lines`): `line_number`, `article_id`, `article_name` and `article_group_name` (copied; the group may be absent), `quantity` (a whole number, at least 1), `unit_price` (tax included), `line_total`, `tax_class_id`, `vat_rate_bp`, `consumption_tax_rate_bp` (copied).
+**Lines** (`receipt_lines`): `line_number`, `article_id`, `article_name` and `article_group_name` (copied; the group may be absent), `quantity` (a whole number from 1 to 9999), `unit_price` (tax included), `line_total`, `tax_class_id`, `vat_rate_bp`, `consumption_tax_rate_bp` (copied).
 
 **Tax lines** (`receipt_taxes`): one per combination of VAT rate and consumption tax rate that occurs on the receipt: `vat_rate_bp`, `consumption_tax_rate_bp`, `gross`, `net`, `vat`, `consumption_tax`.
 
 **Invariants.**
 
-- A receipt, its lines and its tax lines are immutable. Only the fiscal record changes after issue. There is no delete.
+- A receipt, its lines and its tax lines are immutable. Only the fiscal record changes after issue. There is no delete. The database holds this itself: the application's roles may insert into the three tables and update the fiscal columns of a receipt, nothing else.
 - `(cash_register_id, number_year, number)` is unique, and the numbers of a register in a year have no gaps.
 - `(business_unit_id, client_request_id)` is unique: the same request sent twice yields one receipt.
 - `total` is the sum of the line totals and of the tax lines' `gross`; for each tax line `net + vat + consumption_tax = gross`.
@@ -119,27 +120,28 @@ Given a business unit, a staff session, a till register, a payment method, lines
 1. **Who.** The staff session must be valid for this business unit (`org` decides). The staff member must have an OIB.
 2. **Repeat.** If a receipt with this client request id already exists for the unit, it is returned as it is. Nothing else happens.
 3. **Where.** The unit is active, has till settings, and the register is usable (see TillRegister).
-4. **What.** Every article belongs to the unit and is active; its tax class is active; its price is in the register's currency. Each quantity is a whole number of at least 1. The same article may appear on several lines.
+4. **What.** Every article belongs to the unit and is active; its tax class is active; its price is in the register's currency. Each quantity is a whole number from 1 to 9999. The same article may appear on several lines.
 5. **Amounts.** A line's total is its price times its quantity. Lines are grouped by their pair of rates; each group's gross amount is split once with `splitTaxInclusive` (ADR 0020). The receipt's totals are the sums over the groups. A total of zero is refused.
-6. **Time.** `issued_at` is the server's clock. `business_date` comes from the unit's time zone and the hour its business day starts. `number_year` is the calendar year of `issued_at` in that time zone.
-7. **Number.** The next number of the register in that year: one more than its last, or the year's first number. Taken under a lock, inside the same transaction as everything below, so a failure leaves no gap.
-8. **Store** the receipt, its lines and tax lines, with `fiscal_status = pending`.
+6. **Lock.** The register's numbering lock is taken, and held until the transaction ends. Everything above happens before it, so a sale holds the lock only for the steps below. A copy of the same request that was issued while this one waited is found here and returned (step 2 again).
+7. **Time.** `issued_at` is the server's clock, read while the lock is held: on one register a higher number never carries an earlier time. `business_date` comes from the unit's time zone and the hour its business day starts. `number_year` is the calendar year of `issued_at` in that time zone.
+8. **Number.** The next number of the register in that year: one more than its last, or the year's first number. Because it is read under the lock and stored in the same transaction, a failure leaves no gap.
 9. **Post** to the ledger, dated `business_date`, with the receipt as the cause:
    - debit the full amount: the register's linked account for cash (the leg names the cash register), the card receivables account for card;
    - credit revenue with the net amount, the VAT account with the VAT, the consumption tax account with the consumption tax. A zero amount has no leg.
    - Every leg carries `org.unit_id`, `till.receipt_id` and `till.payment_method`.
-10. **Commit.** Steps 2 to 9 are one database transaction. If the ledger refuses the entry, nothing is stored and no number is used.
+10. **Store** the receipt, its lines and tax lines, with `fiscal_status = pending`, and **commit**. Steps 2 to 10 are one database transaction. If the ledger refuses the entry, nothing is stored and no number is used. (The entry is posted before the receipt row is written because the row names the entry; the receipt's id is asked of the database first, because the entry names the receipt.)
 11. **Fiscalize**, after the commit: compute the ZKI, send the receipt, store the JIR. If that fails the receipt stays `pending` and is sent again later; the sale is not undone and the guest gets their receipt (ADR 0022).
 
-**What is refused, and how it reads.** Each of these is a distinct error: session not valid; staff member has no OIB; the till is not set up for this unit; register not usable (with the reason); an article is not found, not active, or priced in another currency (with the line); an article's tax class is not active; a quantity is not a whole number of at least 1; no lines; total is zero; the accounting period of the business day is closed. The last cannot happen in normal use: a period cannot be closed until two days after it ends (`docs/domain-model.md`, Period).
+**What is refused, and how it reads.** Each of these is a distinct error: session not valid; staff member has no OIB; the till is not set up for this unit; register not usable (with the reason); an article is not found, not active, or priced in another currency (with the line); an article's tax class is not active; a quantity is not a whole number from 1 to 9999; no lines; total is zero; the accounting period of the business day is closed; the ledger refused the entry for another reason. The period cannot be closed in normal use: a period cannot be closed until two days after it ends (`docs/domain-model.md`, Period). The last means the till's setup no longer fits the ledger, for example an account of the settings was deactivated since.
 
 ### Fiscalization
 
 The till calls a fiscalization port (ADR 0017). It has one implementation so far, a simulator.
 
-- **The simulator** checks the receipt against the rules the tax authority publishes as restrictive errors (a VAT rate outside the allowed set, consumption tax above 3 %, a receipt time in the future or more than 30 days old, an operator OIB that is not valid), and returns a JIR in the real format. Its ZKI has the real format but is not a signature, because there is no certificate.
+- **The simulator** checks the receipt against the rules the tax authority publishes as restrictive errors (a VAT rate other than 0, 5, 13 or 25 %, consumption tax above 3 %, a receipt time in the future or more than 30 days old), and returns a JIR in the real format. Its ZKI has the real format but is not a signature, because there is no certificate. It does not check the OIBs: in our code a value of the type `Oib` has already passed the checksum. Its refusals carry the simulator's own codes, not the tax authority's error numbers.
+- **An attempt has one of three outcomes.** Accepted: the receipt becomes `fiscalized` with its ZKI and JIR. Rejected (refused for what it contains) or unavailable (no answer): the receipt stays `pending`, the attempt is counted and the reason is kept in `fiscal_last_error`.
 - **Every receipt it handles is marked.** `fiscal_mode` is `simulated`, and anything that shows or prints such a receipt must show »OVO NIJE FISKALIZIRANI RAČUN«. That is the law's own wording for a document that is not a fiscalized receipt.
-- **Which implementation runs is explicit configuration.** There is no fallback from a real client to the simulator.
+- **Which implementation runs is explicit configuration** (`BI_FISCALIZATION_MODE`). There is no fallback from a real client to the simulator: an unknown value stops the server from starting, and in production so does a missing one.
 - **A receipt left `pending`** is sent again with the mark for late delivery. The law allows two working days.
 
 ## What switching the module off does
@@ -157,11 +159,11 @@ Every till route for that business unit answers `403 module_not_enabled`, reads 
 Under the business unit and behind the module guard, `/v1/business-units/:unitId/till/`:
 
 - `GET`, `PUT settings` - the four accounts.
-- `GET`, `POST registers`; `POST registers/:id/deactivate`, `/reactivate`; `PUT registers/:id/years/:year` - the first number of a year.
-- `POST receipts` - issue. The staff session token travels in the header `x-staff-session`.
-- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters by business date, register and staff member.
+- `GET`, `POST registers`; `POST registers/:id/deactivate`, `/reactivate`; `PUT registers/:id/years/:year` - the first number of a year. A register comes with the cash register behind it and `canSell`.
+- `POST receipts` - issue. The staff session token travels in the header `x-staff-session`. 201 for a new receipt, 200 with `"repeated": true` for a repeated request. A missing or invalid staff session is 403, never 401.
+- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`.
 
-Amounts are integer minor units. A PIN never appears on a till route.
+Amounts are integer minor units. A PIN never appears on a till route. The operator's OIB is stored for the tax authority and is not returned. A receipt handled by the simulator carries the sentence it must be shown with in `fiscal.notice`.
 
 ## Deferred
 

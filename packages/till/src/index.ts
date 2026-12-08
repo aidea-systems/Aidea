@@ -1,0 +1,119 @@
+/**
+ * Implementation of the till module: ringing up articles for a business
+ * unit and issuing receipts. See docs/modules/till.md and ADR 0022.
+ *
+ * Other modules must not import from here. apps/api imports this package
+ * at the composition root to register the module, run its migrations
+ * and serve its routes.
+ */
+
+export { TILL_MODULE_KEY, tillModule } from './module.js';
+export { tillMigrations } from './infrastructure/db/module-migrations.js';
+export { tillSettings } from './infrastructure/db/tables/till-settings.js';
+export { tillRegisters } from './infrastructure/db/tables/till-registers.js';
+export { tillRegisterYears } from './infrastructure/db/tables/till-register-years.js';
+export { receipts } from './infrastructure/db/tables/receipts.js';
+export { receiptLines } from './infrastructure/db/tables/receipt-lines.js';
+export { receiptTaxes } from './infrastructure/db/tables/receipt-taxes.js';
+
+// Domain types.
+export {
+  TILL_ACCOUNT_ROLES,
+  type TillAccountRole,
+  type TillAccounts,
+  type TillSettings,
+} from './domain/till-settings.js';
+export {
+  NUMBER_YEAR_MAX,
+  NUMBER_YEAR_MIN,
+  RECEIPT_FIRST_NUMBER_MAX,
+  type RegisterYear,
+  type TillRegister,
+} from './domain/till-register.js';
+export {
+  FISCAL_MODES,
+  FISCAL_STATUSES,
+  type FiscalError,
+  type FiscalMode,
+  type FiscalStatus,
+  NOT_FISCALIZED_NOTICE,
+  PAYMENT_METHODS,
+  type PaymentMethod,
+  RECEIPT_LINE_QUANTITY_MAX,
+  type Receipt,
+  type ReceiptLine,
+  type ReceiptTax,
+  type ReceiptWithDetails,
+  formatReceiptNumber,
+  parsePaymentMethod,
+} from './domain/receipt.js';
+export {
+  type PricedLine,
+  type ReceiptAmounts,
+  computeReceiptAmounts,
+} from './domain/receipt-amounts.js';
+
+// The fiscalization port and its one implementation so far.
+export type {
+  FiscalizationOutcome,
+  FiscalizationPort,
+  FiscalizationRequest,
+} from './domain/fiscalization.js';
+export {
+  SIMULATED_ALLOWED_VAT_RATES_BP,
+  SIMULATED_MAX_CONSUMPTION_TAX_RATE_BP,
+  SIMULATED_MAX_RECEIPT_AGE_DAYS,
+  createSimulatedFiscalization,
+} from './infrastructure/adapters/simulated-fiscalization.js';
+
+// Reads.
+export { findTillSettings } from './infrastructure/repositories/till-settings-repository.js';
+export { findTillRegisterById } from './infrastructure/repositories/till-register-repository.js';
+export {
+  DEFAULT_LIST_LIMIT,
+  MAX_LIST_LIMIT,
+  type ReceiptCursor,
+  type ReceiptListFilters,
+  type ReceiptPage,
+  findReceiptById,
+  listReceipts,
+} from './infrastructure/repositories/receipt-repository.js';
+export {
+  type TillRegisterDetails,
+  describeTillRegisters,
+} from './services/describe-till-registers.js';
+
+// Services.
+export type { TillDeps } from './services/till-deps.js';
+export type { BusinessUnitGateError } from './services/require-active-business-unit.js';
+export {
+  type SetTillSettingsError,
+  type SetTillSettingsInput,
+  TILL_ACCOUNT_TYPES,
+  type TillAccountError,
+  setTillSettings,
+} from './services/set-till-settings.js';
+export {
+  type AttachTillRegisterError,
+  type AttachTillRegisterInput,
+  attachTillRegister,
+} from './services/attach-till-register.js';
+export {
+  type TillRegisterLifecycleError,
+  deactivateTillRegister,
+  reactivateTillRegister,
+} from './services/change-till-register-lifecycle.js';
+export {
+  type SetRegisterFirstNumberError,
+  type SetRegisterFirstNumberInput,
+  setRegisterFirstNumber,
+} from './services/set-register-first-number.js';
+export {
+  type IssueReceiptError,
+  type IssueReceiptInput,
+  type IssueReceiptLineInput,
+  type IssuedReceipt,
+  type TillRegisterNotUsableReason,
+  issueReceipt,
+} from './services/issue-receipt.js';
+export { type FiscalizeReceiptError, fiscalizeReceipt } from './services/fiscalize-receipt.js';
