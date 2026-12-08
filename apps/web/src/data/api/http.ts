@@ -11,17 +11,32 @@ import { supabase } from './supabase'
  * The token is never logged and never put in an address.
  */
 
-/** The API answered with an error. `code` is the `error` field of its answer ("business_unit_not_found"). */
+/**
+ * The API answered with an error. `code` is the `error` field of its answer
+ * ("business_unit_not_found"). `payload` is the whole answer, for the few
+ * errors that say more than their code (how many PIN tries are left).
+ */
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
+  readonly payload: unknown
 
-  constructor(status: number, code: string) {
+  constructor(status: number, code: string, payload: unknown = null) {
     super(`The server answered ${status} (${code}).`)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.payload = payload
   }
+}
+
+/**
+ * Headers a request carries beside the signed-in user's token. The till app
+ * (apps/till) sends the staff session of whoever stands at the tablet this way.
+ * A value here is never logged and never put in an address.
+ */
+export interface RequestOptions {
+  headers?: Record<string, string>
 }
 
 /** Nobody is signed in, or the server no longer accepts the session. The shell returns to the sign-in screen. */
@@ -35,14 +50,18 @@ export class NotSignedInError extends Error {
 const errorCodeOf = (payload: unknown): string =>
   typeof payload === 'object' && payload !== null && 'error' in payload && typeof payload.error === 'string' ? payload.error : 'unknown_error'
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(method: 'GET' | 'POST', path: string, body: unknown, options: RequestOptions): Promise<T> {
   const { data } = await supabase().auth.getSession()
   const token = data.session?.access_token
   if (!token) throw new NotSignedInError()
 
   const response = await fetch(path, {
     method,
-    headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+    headers: {
+      ...options.headers,
+      authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
 
@@ -53,11 +72,12 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   }
 
   const payload: unknown = await response.json().catch(() => null)
-  if (!response.ok) throw new ApiError(response.status, errorCodeOf(payload))
+  if (!response.ok) throw new ApiError(response.status, errorCodeOf(payload), payload)
   return payload as T
 }
 
-export const apiGet = <T>(path: string): Promise<T> => request<T>('GET', path)
+export const apiGet = <T>(path: string, options: RequestOptions = {}): Promise<T> => request<T>('GET', path, undefined, options)
 
 /** A POST always carries a JSON body; the API's action routes accept an empty object. */
-export const apiPost = <T>(path: string, body: unknown = {}): Promise<T> => request<T>('POST', path, body)
+export const apiPost = <T>(path: string, body: unknown = {}, options: RequestOptions = {}): Promise<T> =>
+  request<T>('POST', path, body, options)
