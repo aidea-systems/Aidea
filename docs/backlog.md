@@ -639,6 +639,42 @@ adapter.
 
 ---
 
+### Cash taken out of or put into a drawer during a shift is not recorded
+
+**Why it's here.** Decided on 2026-12-08 with the user (ADR 0022, "Shifts"): to be built next, as its own slice. A till shift knows its float and its receipts. It does not know that the owner took the morning's cash, that a supplier was paid from the drawer, or that change was brought in. Until it does, the expected cash at closing is wrong whenever that happens, the count needs a note, and the difference says nothing about whether cash is actually missing. The Act also requires every payout of cash to a citizen to be recorded (čl. 30 st. 5).
+
+**What it'd take.** A record per movement on the open shift (in or out, amount, reason, who, when), counted into the expected cash and shown in the shift's totals. And its ledger side, which is the part that needs deciding with the accountant: which account a pay-out debits (a supplier, an expense, the safe, the owner), and that cash moved to the safe or the bank leaves the register's account.
+
+**Cost of not fixing.** Differences that are not differences, every day, in any venue where cash leaves the drawer during a shift. The ledger's balance per register also drifts from the drawer, because nothing ever books cash leaving it.
+
+**Trigger.** Agreed as the next slice.
+
+---
+
+### A till shift is not closed by the clock, and the cash maximum is not checked
+
+**Why it's here.** Surfaced on 2026-12-08. A shift stays open until someone closes it. If nobody does, the next day's sales go into yesterday's shift and the count, when it comes, covers two days. Separately, the Act lets only cash up to the cash maximum stay in a till at the end of a working day and requires the rest to be banked by the next working day (čl. 31, čl. 30 st. 6; a serious offence). We store what was counted at closing and compare it with nothing. The amount of the maximum per category of taxpayer is in a rulebook that was not read.
+
+**What it'd take.** For the clock: a warning on a shift open longer than a day, or closing with the business day as Remaris does; a decision, since a forced close has no count. For the maximum: the amount per legal entity (from the rulebook, confirmed by the accountant), a notice at closing when the count exceeds it, and the record of the deposit, which belongs with cash movements.
+
+**Cost of not fixing.** A forgotten shift muddles two days' cash. An owner is not told that the drawer holds more than the law allows overnight.
+
+**Trigger.** The tablet app's closing screen, or cash movements being built.
+
+---
+
+### The person counting a drawer sees what it should hold
+
+**Why it's here.** Surfaced on 2026-12-08. `GET .../shifts/current` returns the expected cash, and a close that differs without a note answers with both amounts. Someone who is short can therefore see by how much before entering the count. A blind count, where the amount is entered first and compared afterwards, is the usual control; it cannot be enforced while everyone at the tablet has the same rights.
+
+**What it'd take.** Permissions per staff member (who may see a shift's totals), then hiding the expected amount from the others, and accepting a count that differs without telling the person by how much.
+
+**Cost of not fixing.** The count is a check on honest mistakes only.
+
+**Trigger.** Roles arriving on the server; the same trigger as for who may cancel a receipt.
+
+---
+
 ### Anyone logged in at a till can cancel a receipt
 
 **Why it's here.** Decided on 2026-12-08 (ADR 0022, "Cancelling a receipt"). Permissions per staff member do not exist, and the user chose to build cancelling now and let any logged-in staff member with an OIB do it, with a required reason. Cancelling after taking the cash is the classic way money leaves a till. What stands against it today: every cancellation records who made it and why, and `GET .../till/receipts?kind=cancellation` lists them.

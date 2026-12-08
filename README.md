@@ -144,7 +144,7 @@ pnpm db:seed
 - `packages/org-api` - the org module's public interface for other modules.
 - `packages/catalog` - catalog module: what a business unit sells and at what price. Switchable per business unit. See `docs/modules/catalog.md`.
 - `packages/catalog-api` - the catalog module's public interface for other modules.
-- `packages/till` - till module: rings up articles and issues receipts, posting each sale to the ledger. Switchable per business unit. Fiscalization is simulated. See `docs/modules/till.md` and `docs/adr/0022`.
+- `packages/till` - till module: rings up articles in shifts, issues and cancels receipts, posting each sale to the ledger. Switchable per business unit. Fiscalization is simulated. See `docs/modules/till.md` and `docs/adr/0022`.
 - Further operational modules (`table-service`, ...) and the till's tablet app are decided but not built yet. See `docs/adr/0017`-`0022`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
