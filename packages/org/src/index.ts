@@ -7,6 +7,7 @@
 
 export { orgModule } from './module.js';
 export { businessUnitLookup } from './api/business-unit-lookup.js';
+export { staffSessionLookup } from './api/staff-session-lookup.js';
 export { orgMigrations } from './infrastructure/db/module-migrations.js';
 export { businessUnits } from './infrastructure/db/tables/business-units.js';
 export { businessUnitModules } from './infrastructure/db/tables/business-unit-modules.js';
@@ -111,3 +112,20 @@ export {
   type VerifyStaffPinInput,
   verifyStaffPin,
 } from './services/verify-staff-pin.js';
+
+// Staff sessions. A session's token is returned once, by
+// `startStaffSession`; nothing else exported here carries it or its hash.
+export { staffSessions } from './infrastructure/db/tables/staff-sessions.js';
+export {
+  STAFF_SESSION_MAX_AGE_MS,
+  STAFF_SESSION_TOKEN_MAX_LENGTH,
+  type StaffSession,
+  type StaffSessionEndReason,
+} from './domain/staff-session.js';
+export { type StartedStaffSession, startStaffSession } from './services/start-staff-session.js';
+export {
+  type ResolveStaffSessionInput,
+  type ResolvedStaffSession,
+  resolveStaffSession,
+} from './services/resolve-staff-session.js';
+export { type EndStaffSessionInput, endStaffSession } from './services/end-staff-session.js';

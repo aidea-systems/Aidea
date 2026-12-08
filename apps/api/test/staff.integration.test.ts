@@ -36,6 +36,7 @@ type Json = Record<string, unknown>;
 async function cleanupTestData(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
     for (const table of [
+      'staff_sessions',
       'staff_business_units',
       'staff_members',
       'business_unit_modules',
@@ -88,6 +89,46 @@ const verifyUrl = (staffId: unknown, unitId: string = cafe) =>
 async function verify(staffId: unknown, pin: string, unitId: string = cafe) {
   return call('POST', tokenA, verifyUrl(staffId, unitId), { pin });
 }
+
+const SIXTEEN_HOURS_MS = 16 * 60 * 60 * 1000;
+
+/** Log in at a till: `POST .../staff/:id/sessions` with the PIN. */
+async function logIn(staffId: unknown, pin: string, unitId: string = cafe, token: string = tokenA) {
+  return call('POST', token, `/v1/business-units/${unitId}/staff/${String(staffId)}/sessions`, {
+    pin,
+  });
+}
+
+/**
+ * A request that carries a staff session token in `x-staff-session`,
+ * beside the tablet's own sign-in. `sessionToken: null` sends no header.
+ * The body is null for an answer without one (204).
+ */
+async function atTill(
+  method: 'GET' | 'POST',
+  url: string,
+  sessionToken: string | null,
+  token: string = tokenA,
+): Promise<{ status: number; body: Json | null; text: string }> {
+  const res = await app.inject({
+    method,
+    url,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(sessionToken === null ? {} : { 'x-staff-session': sessionToken }),
+      ...(method === 'POST' ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(method === 'POST' ? { payload: {} } : {}),
+  });
+  return {
+    status: res.statusCode,
+    body: res.body === '' ? null : (res.json() as Json),
+    text: res.body,
+  };
+}
+
+const currentUrl = (unitId: string = cafe) => `/v1/business-units/${unitId}/staff-sessions/current`;
+const endUrl = (unitId: string = cafe) => `/v1/business-units/${unitId}/staff-sessions/end`;
 
 async function expectAnswers(
   method: 'POST' | 'PATCH',
@@ -342,6 +383,134 @@ describe('checking a PIN', () => {
       payload: { pin: '4821' },
     });
     expect(anonymous.statusCode).toBe(401);
+  });
+});
+
+describe('staff sessions: log in once, stay logged in until log-out', () => {
+  it('logs in with the PIN and answers 201 with a token, and never with the PIN', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody({ oib: OIB_PERSON }));
+
+    const res = await logIn(ana.id, '4821');
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      token: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      expiresAt: new Date(START.getTime() + SIXTEEN_HOURS_MS).toISOString(),
+      staffMember: { id: ana.id, name: 'Ana' },
+    });
+    expect(Object.keys(res.body).sort()).toEqual(['expiresAt', 'staffMember', 'token']);
+    expect(res.text).not.toContain('4821');
+  });
+
+  it('says who is logged in for the token, and nobody without a good one', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    const token = String((await logIn(ana.id, '4821')).body.token);
+
+    const current = await atTill('GET', currentUrl(), token);
+    expect(current.status).toBe(200);
+    expect(current.body).toMatchObject({
+      expiresAt: new Date(START.getTime() + SIXTEEN_HOURS_MS).toISOString(),
+      staffMember: { id: ana.id, name: 'Ana' },
+    });
+    // The token is not echoed back.
+    expect(current.text).not.toContain(token);
+
+    for (const bad of [null, 'A'.repeat(43), '', 'x'.repeat(500)]) {
+      const res = await atTill('GET', currentUrl(), bad);
+      // 403, never 401: the tablet's own sign-in is fine and must not be dropped.
+      expect([res.status, res.body]).toEqual([403, { error: 'staff_session_not_valid' }]);
+    }
+    // Her cafe session is not one at the restaurant.
+    const elsewhere = await atTill('GET', currentUrl(restaurant), token);
+    expect(elsewhere.status).toBe(403);
+  });
+
+  it('refuses a wrong PIN like the PIN check does, and starts no session', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+
+    const wrong = await logIn(ana.id, '0000');
+    expect([wrong.status, wrong.body]).toEqual([403, { error: 'wrong_pin', attemptsLeft: 4 }]);
+    // The wrong try at log-in counts for the PIN check too: it is one counter.
+    const next = await verify(ana.id, '0000');
+    expect(next.body).toEqual({ error: 'wrong_pin', attemptsLeft: 3 });
+
+    const malformed = await logIn(ana.id, '12');
+    expect([malformed.status, malformed.body.error]).toEqual([400, 'invalid_pin']);
+    const notHere = await logIn(ana.id, '4821', restaurant);
+    expect([notHere.status, notHere.body.error]).toEqual([404, 'staff_member_not_found']);
+    const nobody = await logIn(MISSING_UUID, '4821');
+    expect([nobody.status, nobody.body.error]).toEqual([404, 'staff_member_not_found']);
+  });
+
+  it('locks out after five wrong PINs with 423', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    for (let i = 0; i < 4; i++) await logIn(ana.id, '0000');
+
+    const fifth = await logIn(ana.id, '0000');
+    expect([fifth.status, fifth.body.error]).toEqual([423, 'staff_pin_locked']);
+    const right = await logIn(ana.id, '4821');
+    expect([right.status, right.body.error]).toEqual([423, 'staff_pin_locked']);
+  });
+
+  it('logs out with 204, after which the token is worthless', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    const token = String((await logIn(ana.id, '4821')).body.token);
+
+    const out = await atTill('POST', endUrl(), token);
+    expect([out.status, out.body]).toEqual([204, null]);
+    expect((await atTill('GET', currentUrl(), token)).status).toBe(403);
+
+    // Always 204: a second time, a made-up token, no token. Nothing can be learned from it.
+    for (const any of [token, 'A'.repeat(43), null]) {
+      expect((await atTill('POST', endUrl(), any)).status).toBe(204);
+    }
+  });
+
+  it('expires after sixteen hours when nobody logs out', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    const token = String((await logIn(ana.id, '4821')).body.token);
+
+    now = new Date(START.getTime() + SIXTEEN_HOURS_MS - 1000);
+    expect((await atTill('GET', currentUrl(), token)).status).toBe(200);
+    now = new Date(START.getTime() + SIXTEEN_HOURS_MS);
+    expect((await atTill('GET', currentUrl(), token)).status).toBe(403);
+  });
+
+  it('ends when the PIN is changed, and when the person is deactivated', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    const first = String((await logIn(ana.id, '4821')).body.token);
+
+    await call('POST', tokenA, `/v1/staff/${String(ana.id)}/pin`, { pin: '9999' });
+    expect((await atTill('GET', currentUrl(), first)).status).toBe(403);
+
+    const second = String((await logIn(ana.id, '9999')).body.token);
+    expect((await atTill('GET', currentUrl(), second)).status).toBe(200);
+    await call('POST', tokenA, `/v1/staff/${String(ana.id)}/deactivate`, {});
+    expect((await atTill('GET', currentUrl(), second)).status).toBe(403);
+  });
+
+  it('is of no use to another tenant, and needs the tablet to be signed in', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    const token = String((await logIn(ana.id, '4821')).body.token);
+
+    // Tenant B with tenant A's venue id and session token.
+    const asOther = await atTill('GET', currentUrl(), token, tokenB);
+    expect(asOther.status).toBe(403);
+    await atTill('POST', endUrl(), token, tokenB);
+    expect((await atTill('GET', currentUrl(), token)).status).toBe(200);
+
+    // A staff session is not a sign-in: without the tablet's own token it is 401.
+    const res = await app.inject({
+      method: 'GET',
+      url: currentUrl(),
+      headers: { 'x-staff-session': token },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('answers 400 for a venue id that is not a UUID', async () => {
+    const res = await atTill('GET', '/v1/business-units/not-a-uuid/staff-sessions/current', null);
+    expect([res.status, res.body?.error]).toEqual([400, 'invalid_business_unit_id']);
   });
 });
 

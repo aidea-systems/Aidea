@@ -43,6 +43,13 @@
       "when": 1796719795050,
       "tag": "0005_business_unit_time_zone",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796720021974,
+      "tag": "0006_staff_sessions",
+      "breakpoints": true
     }
   ]
 }

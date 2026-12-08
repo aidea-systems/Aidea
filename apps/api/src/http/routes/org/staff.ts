@@ -3,18 +3,23 @@ import { type Database, withTenantTx } from '@bi/db';
 import {
   type StaffAssignmentError,
   type StaffMember,
+  type VerifyStaffPinError,
   createStaffMember,
   deactivateStaffMember,
+  endStaffSession,
   findStaffMemberById,
   listStaffMembers,
   reactivateStaffMember,
+  resolveStaffSession,
   setStaffPin,
+  startStaffSession,
   updateStaffMember,
   verifyStaffPin,
 } from '@bi/org';
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { encodeCursor } from '../../cursors.js';
 import { registerLifecycleRoutes } from '../../lib/lifecycle-routes.js';
+import { readStaffSessionToken } from '../../lib/staff-session-header.js';
 import {
   type PinBodyError,
   type StaffBodyError,
@@ -22,6 +27,7 @@ import {
   parseListStaffQuery,
   parsePinBody,
   parseStaffIdPathParam,
+  parseUnitIdPathParam,
   parseUpdateStaffBody,
   parseVerifyPinPathParams,
 } from '../../validation/org/staff.js';
@@ -39,8 +45,14 @@ import {
  *   POST  /v1/staff/:id/deactivate    (via registerLifecycleRoutes)
  *   POST  /v1/staff/:id/reactivate    (via registerLifecycleRoutes)
  *   POST  /v1/business-units/:unitId/staff/:id/verify-pin
+ *   POST  /v1/business-units/:unitId/staff/:id/sessions       log in
+ *   GET   /v1/business-units/:unitId/staff-sessions/current   who is logged in
+ *   POST  /v1/business-units/:unitId/staff-sessions/end       log out
  *
  * No response contains a PIN or its hash, and no error echoes a PIN.
+ * A staff session's token appears in exactly one response, the one that
+ * starts the session; afterwards the client sends it in the header
+ * `x-staff-session`.
  *
  * Status codes:
  *   400 - malformed body, query, id or cursor; a PIN that is not 4 to 8
@@ -51,11 +63,16 @@ import {
  *   409 - name or OIB already used, staff member inactive, or a venue
  *         being newly assigned is inactive
  *
- * verify-pin also answers:
+ * verify-pin and log in also answer:
  *   403 wrong_pin        with `attemptsLeft`
  *   423 staff_pin_locked with `lockedUntil`
  * and never 401. That status means the signed-in session is invalid,
  * and a client reacting to it would sign the tablet out.
+ *
+ * `current` answers 403 staff_session_not_valid for a token that names
+ * no valid session here, for the same reason not 401. Log out always
+ * answers 204, whatever the token was, so it cannot be used to test
+ * tokens.
  */
 export interface StaffRoutesOptions {
   userDb: Database;
@@ -186,19 +203,85 @@ export const staffRoutes: FastifyPluginAsync<StaffRoutesOptions> = async (app, o
     );
     return match(result, {
       ok: (member) => reply.code(200).send({ staffMember: serializeStaffMember(member) }),
-      err: (e) => {
-        switch (e.kind) {
-          case 'StaffMemberNotFound':
-            return reply.code(404).send({ error: 'staff_member_not_found' });
-          case 'WrongPin':
-            return reply.code(403).send({ error: 'wrong_pin', attemptsLeft: e.attemptsLeft });
-          case 'StaffPinLocked':
-            return reply
-              .code(423)
-              .send({ error: 'staff_pin_locked', lockedUntil: e.lockedUntil.toISOString() });
-        }
-      },
+      err: (e) => replyWithPinCheckError(reply, e),
     });
+  });
+
+  // Log in at a till: the same PIN check, followed by a session.
+  app.post('/v1/business-units/:unitId/staff/:id/sessions', async (request, reply) => {
+    const path = parseVerifyPinPathParams(request.params);
+    switch (path.kind) {
+      case 'invalid_path_param':
+        return reply.code(400).send({ error: 'invalid_path_param' });
+      case 'invalid_business_unit_id':
+        return reply.code(400).send({ error: 'invalid_business_unit_id', details: path.details });
+      case 'invalid_staff_member_id':
+        return reply.code(400).send({ error: 'invalid_staff_member_id', details: path.details });
+      case 'ok':
+        break;
+    }
+    const pin = parsePinBody(request.body);
+    if (!isOk(pin)) return replyWithPinBodyError(reply, pin.error);
+
+    const result = await startStaffSession(
+      opts.userDb,
+      { clock: opts.clock },
+      { businessUnitId: path.businessUnitId, staffMemberId: path.staffMemberId, pin: pin.value },
+    );
+    return match(result, {
+      ok: (started) =>
+        reply.code(201).send({
+          // The only time the token is sent. The client keeps it.
+          token: started.token,
+          expiresAt: started.session.expiresAt.toISOString(),
+          staffMember: serializeStaffMember(started.staffMember),
+        }),
+      err: (e) => replyWithPinCheckError(reply, e),
+    });
+  });
+
+  app.get('/v1/business-units/:unitId/staff-sessions/current', async (request, reply) => {
+    const path = parseUnitIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_business_unit_id') {
+      return reply.code(400).send({ error: 'invalid_business_unit_id', details: path.details });
+    }
+    const token = readStaffSessionToken(request);
+    const resolved =
+      token === null
+        ? null
+        : await withTenantTx(opts.userDb, (tx) =>
+            resolveStaffSession(tx, {
+              businessUnitId: path.businessUnitId,
+              token,
+              now: opts.clock(),
+            }),
+          );
+    if (resolved === null) {
+      // One answer for every reason. Not 401: the tablet's own sign-in is fine.
+      return reply.code(403).send({ error: 'staff_session_not_valid' });
+    }
+    return reply.code(200).send({
+      expiresAt: resolved.session.expiresAt.toISOString(),
+      staffMember: serializeStaffMember(resolved.staffMember),
+    });
+  });
+
+  app.post('/v1/business-units/:unitId/staff-sessions/end', async (request, reply) => {
+    const path = parseUnitIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_business_unit_id') {
+      return reply.code(400).send({ error: 'invalid_business_unit_id', details: path.details });
+    }
+    const token = readStaffSessionToken(request);
+    if (token !== null) {
+      await endStaffSession(opts.userDb, { businessUnitId: path.businessUnitId, token });
+    }
+    return reply.code(204).send();
   });
 
   registerLifecycleRoutes(app, opts.userDb, {
@@ -222,6 +305,20 @@ export const staffRoutes: FastifyPluginAsync<StaffRoutesOptions> = async (app, o
     },
   });
 };
+
+/** The answers of a PIN check that did not succeed, shared by verify-pin and log in. */
+function replyWithPinCheckError(reply: FastifyReply, e: VerifyStaffPinError): FastifyReply {
+  switch (e.kind) {
+    case 'StaffMemberNotFound':
+      return reply.code(404).send({ error: 'staff_member_not_found' });
+    case 'WrongPin':
+      return reply.code(403).send({ error: 'wrong_pin', attemptsLeft: e.attemptsLeft });
+    case 'StaffPinLocked':
+      return reply
+        .code(423)
+        .send({ error: 'staff_pin_locked', lockedUntil: e.lockedUntil.toISOString() });
+  }
+}
 
 function replyWithBadId(
   reply: FastifyReply,

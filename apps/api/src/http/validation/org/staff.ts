@@ -149,6 +149,20 @@ export function parseVerifyPinPathParams(raw: unknown): ParsedVerifyPinParams {
   return { kind: 'ok', businessUnitId: unitId.value, staffMemberId: staffId.value };
 }
 
+export type ParsedUnitIdParam =
+  | { kind: 'ok'; businessUnitId: BusinessUnitId }
+  | { kind: 'invalid_path_param' }
+  | { kind: 'invalid_business_unit_id'; details: InvalidIdError };
+
+/** For `/v1/business-units/:unitId/staff-sessions/...`. */
+export function parseUnitIdPathParam(raw: unknown): ParsedUnitIdParam {
+  const shape = z.object({ unitId: z.string() }).safeParse(raw);
+  if (!shape.success) return { kind: 'invalid_path_param' };
+  const unitId = parseBusinessUnitId(shape.data.unitId);
+  if (!isOk(unitId)) return { kind: 'invalid_business_unit_id', details: unitId.error };
+  return { kind: 'ok', businessUnitId: unitId.value };
+}
+
 // -----------------------------------------------------------------------------
 // Bodies
 // -----------------------------------------------------------------------------

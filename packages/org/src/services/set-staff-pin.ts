@@ -7,6 +7,7 @@ import {
   lockStaffMemberPinState,
   writeStaffPinState,
 } from '../infrastructure/repositories/staff-member-repository.js';
+import { endOpenStaffSessionsOf } from '../infrastructure/repositories/staff-session-repository.js';
 
 export type SetStaffPinError =
   | { kind: 'StaffMemberNotFound'; id: StaffMemberId }
@@ -20,6 +21,10 @@ export type SetStaffPinError =
  * for the write, so a PIN check running at the same moment either
  * finishes against the old PIN before this, or starts against the new
  * one after it.
+ *
+ * Every open session of the staff member ends with it, at every venue:
+ * a PIN is changed because someone else may know the old one, and
+ * whoever logged in with it must not stay logged in.
  *
  * The old PIN is not asked for. Whoever calls this is signed in to the
  * tenant, and that is the authority; roles are not enforced yet.
@@ -44,6 +49,7 @@ export async function setStaffPin(
     }
 
     await writeStaffPinState(tx, id, { failedPinAttempts: 0, pinLockedUntil: null, pinHash });
+    await endOpenStaffSessionsOf(tx, id, 'pin_changed');
 
     const refreshed = await findStaffMemberById(tx, id);
     if (refreshed === null) {
