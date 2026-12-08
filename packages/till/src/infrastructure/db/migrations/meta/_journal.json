@@ -8,6 +8,13 @@
       "when": 1796721645003,
       "tag": "0000_till_settings_registers_and_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796725691690,
+      "tag": "0001_receipt_cancellation",
+      "breakpoints": true
     }
   ]
 }

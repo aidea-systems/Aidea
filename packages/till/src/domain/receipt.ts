@@ -27,6 +27,20 @@ import type { receiptTaxes } from '../infrastructure/db/tables/receipt-taxes.js'
 import type { receipts } from '../infrastructure/db/tables/receipts.js';
 
 /**
+ * What a receipt is: a sale, or the cancellation of one (a storno).
+ * Paired with the DB CHECK `receipts_kind_check` in migration 0001
+ * (ADR 0012), and with every CHECK there that names a kind.
+ */
+export const RECEIPT_KINDS = ['sale', 'cancellation'] as const;
+export type ReceiptKind = (typeof RECEIPT_KINDS)[number];
+
+/**
+ * Longest reason a cancellation may carry. Paired with the DB CHECK
+ * `receipts_cancellation_reason_check` in migration 0001.
+ */
+export const CANCELLATION_REASON_MAX_LENGTH = 500;
+
+/**
  * How a receipt can be paid. One method per receipt (ADR 0022,
  * decision 5). Paired with the DB CHECK `receipts_payment_method_check`
  * in migration 0000 (ADR 0012).
@@ -56,8 +70,9 @@ export type FiscalMode = (typeof FISCAL_MODES)[number];
 export const NOT_FISCALIZED_NOTICE = 'OVO NIJE FISKALIZIRANI RAČUN';
 
 /**
- * The most pieces one line may carry. Paired with the DB CHECK
- * `receipt_lines_quantity_check` in migration 0000.
+ * The most pieces one line may carry. On a cancellation the quantity is
+ * negative, down to minus this. Paired with the DB CHECK
+ * `receipt_lines_quantity_check` in migration 0001.
  */
 export const RECEIPT_LINE_QUANTITY_MAX = 9999;
 
@@ -76,14 +91,23 @@ export type FiscalError = {
 };
 
 /**
- * Domain shape of a Receipt row: one sale. Issued once and never
- * edited; only the fiscal record (the last seven fields before
- * `createdAt`) changes afterwards. See docs/modules/till.md.
+ * Domain shape of a Receipt row: one sale, or the cancellation of one.
+ * Issued once and never edited; only the fiscal record (the seven
+ * fields before `createdAt`) changes afterwards. See
+ * docs/modules/till.md.
  *
  * `number` is the numeric part of the receipt number; as printed it is
  * `number/premisesCode/registerCode` (`formatReceiptNumber`).
  * `issuedAt` is the real moment; `businessDate` is the unit's business
  * day as a calendar date at UTC midnight.
+ *
+ * On a `cancellation` the totals are negative, `cancelsReceiptId` names
+ * the sale it takes back and `cancellationReason` says why; the staff
+ * member is whoever cancelled. On a `sale` both are null.
+ *
+ * `cancelledByReceiptId` is not a column. It is looked up when the
+ * receipt is read: the cancellation that names this receipt, if there
+ * is one. A receipt row itself never changes when it is cancelled.
  */
 export type Receipt = {
   readonly id: ReceiptId;
@@ -108,6 +132,10 @@ export type Receipt = {
   readonly totalConsumptionTax: Money;
   readonly clientRequestId: string;
   readonly transactionId: TransactionId;
+  readonly kind: ReceiptKind;
+  readonly cancelsReceiptId: ReceiptId | null;
+  readonly cancellationReason: string | null;
+  readonly cancelledByReceiptId: ReceiptId | null;
   readonly fiscalStatus: FiscalStatus;
   readonly fiscalMode: FiscalMode;
   readonly zki: string | null;
@@ -118,7 +146,11 @@ export type Receipt = {
   readonly createdAt: Date;
 };
 
-/** One line of a receipt, with everything copied from the article at issue. */
+/**
+ * One line of a receipt, with everything copied from the article at
+ * issue. On a cancellation `quantity` and `lineTotal` are negative and
+ * `unitPrice` is what it was.
+ */
 export type ReceiptLine = {
   readonly lineNumber: number;
   readonly articleId: ArticleId;
@@ -147,11 +179,27 @@ export type ReceiptTax = {
   readonly consumptionTax: Money;
 };
 
-/** A receipt as it is read: with its lines in order and its tax breakdown. */
+/**
+ * Enough of another receipt to name it on a screen or a printout: a
+ * cancellation shows the number of the receipt it cancels, and a
+ * cancelled receipt the number of its cancellation.
+ */
+export type ReceiptReference = Pick<
+  Receipt,
+  'id' | 'number' | 'premisesCode' | 'registerCode' | 'issuedAt'
+>;
+
+/**
+ * A receipt as it is read: with its lines in order, its tax breakdown,
+ * and the receipt on the other end of a cancellation, if there is one
+ * (`cancels` on a cancellation, `cancelledBy` on a cancelled sale).
+ */
 export type ReceiptWithDetails = {
   readonly receipt: Receipt;
   readonly lines: readonly ReceiptLine[];
   readonly taxes: readonly ReceiptTax[];
+  readonly cancels: ReceiptReference | null;
+  readonly cancelledBy: ReceiptReference | null;
 };
 
 /** The receipt number as printed: `1234/POSL1/2`. */
@@ -200,8 +248,14 @@ function fiscalErrorFromDb(raw: unknown, id: string): FiscalError | null {
   return { kind: r.kind, code: r.code, message: r.message, at: r.at };
 }
 
-export function rowToReceipt(row: typeof receipts.$inferSelect): Receipt {
+/** `cancelledByReceiptId` is looked up by the query; see `Receipt`. */
+export function rowToReceipt(
+  row: typeof receipts.$inferSelect,
+  cancelledByReceiptId: ReceiptId | null,
+): Receipt {
   const currency = currencyFromDb(row.currency, row.id);
+  const kind = RECEIPT_KINDS.find((k) => k === row.kind);
+  if (kind === undefined) return broken('receipts.kind', row.kind, row.id);
   const premisesCode = parseBusinessPremisesCode(row.premisesCode);
   const registerCode = parseCashRegisterCode(row.registerCode);
   const operatorOib = parseOib(row.operatorOib);
@@ -239,6 +293,10 @@ export function rowToReceipt(row: typeof receipts.$inferSelect): Receipt {
     totalConsumptionTax: money(row.totalConsumptionTax, currency),
     clientRequestId: row.clientRequestId,
     transactionId: row.transactionId,
+    kind,
+    cancelsReceiptId: row.cancelsReceiptId,
+    cancellationReason: row.cancellationReason,
+    cancelledByReceiptId,
     fiscalStatus,
     fiscalMode,
     zki: row.zki,

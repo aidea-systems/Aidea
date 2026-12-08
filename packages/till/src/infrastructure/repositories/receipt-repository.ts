@@ -9,13 +9,16 @@ import {
   unsafeReceiptId,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { type SQL, and, eq, gte, lte, sql } from 'drizzle-orm';
+import { type SQL, and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   type FiscalError,
   type FiscalMode,
   type PaymentMethod,
   type Receipt,
+  type ReceiptKind,
   type ReceiptLine,
+  type ReceiptReference,
   type ReceiptTax,
   type ReceiptWithDetails,
   rowToReceipt,
@@ -121,16 +124,26 @@ export type ReceiptInsertData = {
   totalConsumptionTax: bigint;
   clientRequestId: string;
   transactionId: TransactionId;
+  kind: ReceiptKind;
+  /** On a cancellation: the sale it takes back, and why. Null on a sale. */
+  cancelsReceiptId: ReceiptId | null;
+  cancellationReason: string | null;
   fiscalMode: FiscalMode;
   lines: readonly ReceiptLine[];
   taxes: readonly ReceiptTax[];
 };
 
 /**
- * Insert a receipt with its lines and tax lines. Throws on
- * `receipts_unit_client_request_unique` (two copies of one request that
- * raced), which the service translates into "return the receipt that is
- * there".
+ * Insert a receipt, sale or cancellation, with its lines and tax lines.
+ * Throws on `receipts_unit_client_request_unique` (two copies of one
+ * request that raced) and on `receipts_cancels_receipt_unique` (two
+ * cancellations of one receipt that raced); the services run the
+ * request once more, and its own checks then find what is there.
+ *
+ * The rows are checked against each other when the transaction commits
+ * (`receipts_consistency_check`, migration 0001): a receipt whose lines
+ * do not add up, or a cancellation that is not the negative of what it
+ * cancels, does not commit.
  */
 export async function insertReceipt(tx: TenantTx, data: ReceiptInsertData): Promise<void> {
   const { lines, taxes, ...header } = data;
@@ -167,10 +180,19 @@ export async function insertReceipt(tx: TenantTx, data: ReceiptInsertData): Prom
   );
 }
 
-export function isReceiptClientRequestUniqueViolation(e: unknown): boolean {
+/**
+ * True for the two unique violations a racing copy of a request can
+ * meet: the same client request id, or a second cancellation of the
+ * same receipt.
+ */
+export function isReceiptRaceViolation(e: unknown): boolean {
   if (typeof e !== 'object' || e === null) return false;
   const r = e as Record<string, unknown>;
-  return r.code === '23505' && r.constraint_name === 'receipts_unit_client_request_unique';
+  return (
+    r.code === '23505' &&
+    (r.constraint_name === 'receipts_unit_client_request_unique' ||
+      r.constraint_name === 'receipts_cancels_receipt_unique')
+  );
 }
 
 /**
@@ -221,7 +243,46 @@ export async function recordFiscalizationFailure(
 // ---------------------------------------------------------------------------
 // Reads. Every read is scoped to a business unit: a receipt of another
 // unit is not found.
+//
+// A receipt row never changes when it is cancelled, so "was this
+// cancelled, and by what?" is answered by looking for the cancellation
+// that names it. Every read below does that with one left join; the
+// unique index `receipts_cancels_receipt_unique` means there is at most
+// one such row.
 // ---------------------------------------------------------------------------
+
+/** The cancellation of a receipt, joined to the receipt it cancels. */
+const cancellation = alias(receipts, 'cancellation');
+
+function selectReceipts(tx: TenantTx) {
+  return tx
+    .select({ row: receipts, cancelledByReceiptId: cancellation.id })
+    .from(receipts)
+    .leftJoin(cancellation, eq(cancellation.cancelsReceiptId, receipts.id));
+}
+
+type SelectedReceipt = Awaited<ReturnType<typeof selectReceipts>>[number];
+
+function toReceipt(selected: SelectedReceipt): Receipt {
+  return rowToReceipt(selected.row, selected.cancelledByReceiptId);
+}
+
+/**
+ * The receipt with this id in this business unit, without its lines.
+ * This is what the services read again under the numbering lock to see
+ * whether a receipt has been cancelled in the meantime.
+ */
+export async function findReceiptHeaderById(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  id: ReceiptId,
+): Promise<Receipt | null> {
+  const rows = await selectReceipts(tx)
+    .where(and(eq(receipts.id, id), eq(receipts.businessUnitId, businessUnitId)))
+    .limit(1);
+  const row = rows[0];
+  return row ? toReceipt(row) : null;
+}
 
 async function withDetails(tx: TenantTx, receipt: Receipt): Promise<ReceiptWithDetails> {
   const currency = receipt.total.currency;
@@ -235,10 +296,36 @@ async function withDetails(tx: TenantTx, receipt: Receipt): Promise<ReceiptWithD
     .from(receiptTaxes)
     .where(eq(receiptTaxes.receiptId, receipt.id))
     .orderBy(receiptTaxes.vatRateBp, receiptTaxes.consumptionTaxRateBp);
+
+  // The receipt on the other end of a cancellation, to be named by its
+  // number. Most receipts have neither, and then nothing is read.
+  const otherIds = [receipt.cancelsReceiptId, receipt.cancelledByReceiptId].filter(
+    (id): id is ReceiptId => id !== null,
+  );
+  const references = new Map<ReceiptId, ReceiptReference>();
+  if (otherIds.length > 0) {
+    const others = await selectReceipts(tx).where(
+      and(eq(receipts.businessUnitId, receipt.businessUnitId), inArray(receipts.id, otherIds)),
+    );
+    for (const other of others.map(toReceipt)) {
+      references.set(other.id, {
+        id: other.id,
+        number: other.number,
+        premisesCode: other.premisesCode,
+        registerCode: other.registerCode,
+        issuedAt: other.issuedAt,
+      });
+    }
+  }
+  const referenceTo = (id: ReceiptId | null): ReceiptReference | null =>
+    id === null ? null : (references.get(id) ?? null);
+
   return {
     receipt,
     lines: lineRows.map((row) => rowToReceiptLine(row, currency)),
     taxes: taxRows.map((row) => rowToReceiptTax(row, currency)),
+    cancels: referenceTo(receipt.cancelsReceiptId),
+    cancelledBy: referenceTo(receipt.cancelledByReceiptId),
   };
 }
 
@@ -248,13 +335,8 @@ export async function findReceiptById(
   businessUnitId: BusinessUnitId,
   id: ReceiptId,
 ): Promise<ReceiptWithDetails | null> {
-  const rows = await tx
-    .select()
-    .from(receipts)
-    .where(and(eq(receipts.id, id), eq(receipts.businessUnitId, businessUnitId)))
-    .limit(1);
-  const row = rows[0];
-  return row ? withDetails(tx, rowToReceipt(row)) : null;
+  const receipt = await findReceiptHeaderById(tx, businessUnitId, id);
+  return receipt === null ? null : withDetails(tx, receipt);
 }
 
 /** The receipt this business unit issued for a client request id, if it issued one. */
@@ -263,9 +345,7 @@ export async function findReceiptByClientRequestId(
   businessUnitId: BusinessUnitId,
   clientRequestId: string,
 ): Promise<ReceiptWithDetails | null> {
-  const rows = await tx
-    .select()
-    .from(receipts)
+  const rows = await selectReceipts(tx)
     .where(
       and(
         eq(receipts.businessUnitId, businessUnitId),
@@ -274,7 +354,7 @@ export async function findReceiptByClientRequestId(
     )
     .limit(1);
   const row = rows[0];
-  return row ? withDetails(tx, rowToReceipt(row)) : null;
+  return row ? withDetails(tx, toReceipt(row)) : null;
 }
 
 export type ReceiptListFilters = {
@@ -283,6 +363,8 @@ export type ReceiptListFilters = {
   businessDateTo?: Date;
   tillRegisterId?: TillRegisterId;
   staffMemberId?: StaffMemberId;
+  /** Only sales, or only cancellations. */
+  kind?: ReceiptKind;
 };
 
 export type ReceiptCursor = {
@@ -299,7 +381,8 @@ export type ReceiptPage = {
 /**
  * The receipts of one business unit, newest first, forward-paginated
  * per ADR 0014 on `(issued_at, id)` descending. Headers only: lines and
- * tax lines come with `findReceiptById`.
+ * tax lines come with `findReceiptById`. Sales and cancellations are
+ * both receipts and are listed together unless `kind` asks for one.
  */
 export async function listReceipts(
   tx: TenantTx,
@@ -325,29 +408,30 @@ export async function listReceipts(
   if (filters.staffMemberId !== undefined) {
     conditions.push(eq(receipts.staffMemberId, filters.staffMemberId));
   }
+  if (filters.kind !== undefined) {
+    conditions.push(eq(receipts.kind, filters.kind));
+  }
   if (cursor !== null) {
     conditions.push(
       sql`(${receipts.issuedAt}, ${receipts.id}) < (${cursor.issuedAt}::timestamptz, ${cursor.id})`,
     );
   }
 
-  const rows = await tx
-    .select()
-    .from(receipts)
+  const rows = await selectReceipts(tx)
     .where(and(...conditions))
-    .orderBy(sql`${receipts.issuedAt} desc`, sql`${receipts.id} desc`)
+    .orderBy(desc(receipts.issuedAt), desc(receipts.id))
     .limit(limit + 1);
 
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
-  const hydrated = pageRows.map(rowToReceipt);
+  const hydrated = pageRows.map(toReceipt);
 
-  const lastRow = pageRows[pageRows.length - 1];
-  if (!hasMore || !lastRow) {
+  const last = hydrated[hydrated.length - 1];
+  if (!hasMore || !last) {
     return { receipts: hydrated, nextCursor: null };
   }
   return {
     receipts: hydrated,
-    nextCursor: { issuedAt: lastRow.issuedAt.toISOString(), id: lastRow.id },
+    nextCursor: { issuedAt: last.issuedAt.toISOString(), id: last.id },
   };
 }

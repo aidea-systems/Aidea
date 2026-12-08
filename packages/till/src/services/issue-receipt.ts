@@ -4,20 +4,17 @@ import {
   type Currency,
   type PeriodId,
   type Result,
-  type StaffMemberId,
   type TaxClassId,
   type TillRegisterId,
-  businessDateOf,
   err,
   getCurrentTenantContext,
   isOk,
   isPositive,
   isValidUuid,
   isZero,
-  localCalendarDateOf,
   ok,
 } from '@bi/core';
-import { type Database, type TenantTx, withTenantTx } from '@bi/db';
+import type { Database, TenantTx } from '@bi/db';
 import type {
   PostTransactionError,
   PostTransactionLegInput,
@@ -28,25 +25,27 @@ import {
   type PaymentMethod,
   RECEIPT_LINE_QUANTITY_MAX,
   type ReceiptLine,
-  type ReceiptWithDetails,
   formatReceiptNumber,
 } from '../domain/receipt.js';
 import {
-  findLastReceiptNumber,
   findReceiptByClientRequestId,
   findReceiptById,
   insertReceipt,
-  isReceiptClientRequestUniqueViolation,
   lockReceiptNumbering,
   newReceiptId,
 } from '../infrastructure/repositories/receipt-repository.js';
-import {
-  findRegisterYear,
-  findTillRegisterById,
-} from '../infrastructure/repositories/till-register-repository.js';
 import { findTillSettings } from '../infrastructure/repositories/till-settings-repository.js';
 import { TILL_MODULE_KEY } from '../module.js';
-import { fiscalizeReceipt } from './fiscalize-receipt.js';
+import {
+  type IssuedInTx,
+  type IssuedReceipt,
+  type OperatorError,
+  type RegisterError,
+  commitThenFiscalize,
+  requireOperator,
+  requireUsableRegister,
+  takeNextNumber,
+} from './issuing-steps.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -76,13 +75,6 @@ export type IssueReceiptInput = {
   lines: readonly IssueReceiptLineInput[];
 };
 
-/** Why a register that is attached to the unit cannot be sold from right now. */
-export type TillRegisterNotUsableReason =
-  | 'till_register_inactive'
-  | 'cash_register_inactive'
-  | 'premises_inactive'
-  | 'no_linked_account';
-
 /**
  * Why a sale was refused. `lineNumber` is the line's position in the
  * input, counted from 1.
@@ -96,16 +88,10 @@ export type TillRegisterNotUsableReason =
  *     for example an account of the settings was deactivated since.
  */
 export type IssueReceiptError =
-  | { kind: 'StaffSessionNotValid' }
-  | { kind: 'StaffMemberHasNoOib'; staffMemberId: StaffMemberId }
+  | OperatorError
   | BusinessUnitGateError
   | { kind: 'TillNotSetUp'; businessUnitId: BusinessUnitId }
-  | { kind: 'TillRegisterNotFound'; tillRegisterId: TillRegisterId }
-  | {
-      kind: 'TillRegisterNotUsable';
-      tillRegisterId: TillRegisterId;
-      reason: TillRegisterNotUsableReason;
-    }
+  | RegisterError
   | { kind: 'NoLines' }
   | { kind: 'InvalidQuantity'; lineNumber: number }
   | { kind: 'ArticleNotFound'; lineNumber: number; articleId: ArticleId }
@@ -123,24 +109,6 @@ export type IssueReceiptError =
   | { kind: 'LedgerRefused'; error: PostTransactionError };
 
 /**
- * A receipt as `issueReceipt` hands it back.
- *
- * `repeated` is true when the receipt already existed for this client
- * request id; nothing was issued by this call.
- *
- * `fiscalizationFault` is set when the receipt was issued but the step
- * after it failed in a way the receipt could not even record (the
- * database went away between the two). The sale stands and the receipt
- * is `pending`; the caller should log the fault.
- */
-export type IssuedReceipt = ReceiptWithDetails & {
-  readonly repeated: boolean;
-  readonly fiscalizationFault: { readonly error: unknown } | null;
-};
-
-type InTx = { details: ReceiptWithDetails; repeated: boolean };
-
-/**
  * Ring up a sale: steps 1 to 10 of "Issuing a receipt" in
  * docs/modules/till.md, in one database transaction. Either the
  * receipt, its number and its ledger entry all exist afterwards, or
@@ -150,24 +118,13 @@ async function issueInTx(
   tx: TenantTx,
   deps: Omit<TillDeps, 'accounts' | 'legalEntities'>,
   input: IssueReceiptInput,
-): Promise<Result<InTx, IssueReceiptError>> {
+): Promise<Result<IssuedInTx, IssueReceiptError>> {
   const ctx = getCurrentTenantContext();
   const { businessUnitId, clientRequestId } = input;
 
-  // 1. Who. The session decides; a PIN is never part of a sale.
-  const holder = await deps.staffSessions.resolveStaffSession(tx, {
-    businessUnitId,
-    token: input.staffSessionToken,
-    now: deps.clock(),
-  });
-  if (holder === null) {
-    return err({ kind: 'StaffSessionNotValid' });
-  }
-  if (holder.oib === null) {
-    // The operator's OIB is a mandatory field of the receipt message.
-    return err({ kind: 'StaffMemberHasNoOib', staffMemberId: holder.staffMemberId });
-  }
-  const operatorOib = holder.oib;
+  // 1. Who.
+  const operator = await requireOperator(tx, deps, businessUnitId, input.staffSessionToken);
+  if (!isOk(operator)) return err(operator.error);
 
   // 2. Repeat. The same request sent again gets the receipt it got.
   const existing = await findReceiptByClientRequestId(tx, businessUnitId, clientRequestId);
@@ -185,24 +142,15 @@ async function issueInTx(
     return err({ kind: 'TillNotSetUp', businessUnitId: unit.id });
   }
 
-  const tillRegisterId = input.tillRegisterId;
-  const tillRegister = await findTillRegisterById(tx, unit.id, tillRegisterId);
-  if (tillRegister === null) {
-    return err({ kind: 'TillRegisterNotFound', tillRegisterId });
-  }
-  const notUsable = (reason: TillRegisterNotUsableReason) =>
-    err<IssueReceiptError>({ kind: 'TillRegisterNotUsable', tillRegisterId, reason });
-  if (!tillRegister.isActive) return notUsable('till_register_inactive');
-
-  const cashRegister = await deps.cashRegisters.findCashRegister(tx, tillRegister.cashRegisterId);
-  if (cashRegister === null) {
-    // till_registers_cash_register_in_legal_entity_fk says it exists.
-    throw new Error(`issueReceipt: cash register of till register ${tillRegisterId} is missing`);
-  }
-  if (!cashRegister.isActive) return notUsable('cash_register_inactive');
-  if (!cashRegister.premisesIsActive) return notUsable('premises_inactive');
-  if (cashRegister.linkedAccountId === null) return notUsable('no_linked_account');
+  const usable = await requireUsableRegister(tx, deps, unit.id, input.tillRegisterId, {
+    linkedAccount: 'required',
+  });
+  if (!isOk(usable)) return err(usable.error);
+  const { tillRegister, cashRegister } = usable.value;
   const cashAccountId = cashRegister.linkedAccountId;
+  if (cashAccountId === null) {
+    throw new Error('issueReceipt: a usable register for a sale has a linked account');
+  }
   const currency = cashRegister.currency;
 
   // 4. What.
@@ -288,10 +236,8 @@ async function issueInTx(
     return { ...line, lineTotal };
   });
 
-  // 7. Number, and 6. time. The lock comes first and the clock is read
-  // under it, so that on one register a higher number never carries an
-  // earlier time, and the year the number belongs to is the year of the
-  // moment the number was taken.
+  // 6. Lock. Everything above happened before it, so a sale holds the
+  // register's numbering only for what follows.
   await lockReceiptNumbering(tx, cashRegister.id);
 
   // A copy of this request may have been issued while this one waited.
@@ -300,15 +246,13 @@ async function issueInTx(
     return ok({ details: issuedMeanwhile, repeated: true });
   }
 
-  const issuedAt = deps.clock();
-  const businessDate = businessDateOf(issuedAt, unit.timeZone, unit.businessDayStartHour);
-  const numberYear = localCalendarDateOf(issuedAt, unit.timeZone).getUTCFullYear();
-
-  const lastNumber = await findLastReceiptNumber(tx, cashRegister.id, numberYear);
-  const number =
-    lastNumber !== null
-      ? lastNumber + 1
-      : ((await findRegisterYear(tx, tillRegister.id, numberYear))?.firstNumber ?? 1);
+  // 7. Time and 8. number, under the lock.
+  const { issuedAt, businessDate, numberYear, number } = await takeNextNumber(
+    tx,
+    deps,
+    unit,
+    tillRegister,
+  );
 
   // 9. Post. Before the receipt row, because the row must name the
   // entry; in one transaction the order makes no difference to what
@@ -375,7 +319,7 @@ async function issueInTx(
     return err({ kind: 'LedgerRefused', error: refusal });
   }
 
-  // 8. Store.
+  // 10. Store.
   await insertReceipt(tx, {
     id: receiptId,
     tenantId: ctx.tenantId,
@@ -389,9 +333,9 @@ async function issueInTx(
     number,
     issuedAt,
     businessDate,
-    staffMemberId: holder.staffMemberId,
-    operatorName: holder.name,
-    operatorOib,
+    staffMemberId: operator.value.staffMemberId,
+    operatorName: operator.value.name,
+    operatorOib: operator.value.oib,
     paymentMethod: input.paymentMethod,
     currency,
     total: amounts.total.amount,
@@ -400,6 +344,9 @@ async function issueInTx(
     totalConsumptionTax: amounts.totalConsumptionTax.amount,
     clientRequestId,
     transactionId: posted.value.id,
+    kind: 'sale',
+    cancelsReceiptId: null,
+    cancellationReason: null,
     fiscalMode: deps.fiscalization.mode,
     lines,
     taxes: amounts.taxes,
@@ -414,8 +361,9 @@ async function issueInTx(
 
 /**
  * Ring up a sale and issue its receipt. Sole sanctioned entry point for
- * creating receipts. The rules are docs/modules/till.md, "Issuing a
- * receipt", and ADR 0022.
+ * creating sale receipts (a cancellation comes from `cancelReceipt`).
+ * The rules are docs/modules/till.md, "Issuing a receipt", and
+ * ADR 0022.
  *
  * What it guarantees:
  *
@@ -448,35 +396,5 @@ export async function issueReceipt(
   if (!isValidUuid(input.clientRequestId)) {
     throw new Error('issueReceipt: clientRequestId must be a UUID');
   }
-
-  let outcome: Result<InTx, IssueReceiptError>;
-  try {
-    outcome = await withTenantTx(db, (tx) => issueInTx(tx, deps, input));
-  } catch (e: unknown) {
-    if (!isReceiptClientRequestUniqueViolation(e)) throw e;
-    // Two copies of one request ran at once and the other one won; this
-    // one was rolled back whole. Hand back the receipt that exists.
-    const winner = await withTenantTx(db, (tx) =>
-      findReceiptByClientRequestId(tx, input.businessUnitId, input.clientRequestId),
-    );
-    if (winner === null) throw e;
-    outcome = ok({ details: winner, repeated: true });
-  }
-  if (!isOk(outcome)) return err(outcome.error);
-
-  const { details, repeated } = outcome.value;
-  if (repeated) {
-    return ok({ ...details, repeated: true, fiscalizationFault: null });
-  }
-
-  // 11. Fiscalize, after the commit and outside it.
-  try {
-    const fiscalized = await fiscalizeReceipt(db, deps, input.businessUnitId, details.receipt.id);
-    if (!isOk(fiscalized)) {
-      throw new Error(`issueReceipt: receipt ${details.receipt.id} not found after its commit`);
-    }
-    return ok({ ...fiscalized.value, repeated: false, fiscalizationFault: null });
-  } catch (e: unknown) {
-    return ok({ ...details, repeated: false, fiscalizationFault: { error: e } });
-  }
+  return commitThenFiscalize(db, deps, input.businessUnitId, (tx) => issueInTx(tx, deps, input));
 }

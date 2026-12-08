@@ -4,7 +4,7 @@ The prose model for the `till` module. Code implements this document; when they 
 
 `till` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `catalog` (what is sold), `org` (where, and by whom) and `financial` (tax classes, cash registers, the ledger).
 
-**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, issuing a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
+**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, issuing a receipt, cancelling a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -16,7 +16,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 
 - **TillSettings** - per business unit: the ledger accounts a sale posts to.
 - **TillRegister** - a cash register the business unit sells from.
-- **Receipt** - one sale, with its lines and its tax breakdown.
+- **Receipt** - one sale, with its lines and its tax breakdown; or the cancellation of one.
 - **Fiscal record** - on the receipt: what fiscalization has done with it.
 
 ## Decisions that shape the model (2026-12-07)
@@ -79,7 +79,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 
 ## Receipt
 
-**Purpose.** One sale. Issued once, never edited. A mistake is corrected by cancelling it with a receipt of its own (not built yet).
+**Purpose.** One sale. Issued once, never edited. A mistake is corrected by cancelling it with a receipt of its own (a storno; see "Cancelling a receipt"), which is itself a row here: a receipt is either a `sale` or a `cancellation`.
 
 **Fields.**
 
@@ -94,8 +94,10 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - `payment_method` - `cash` or `card`.
 - `currency`, `total` - what the guest pays, tax included.
 - `total_net`, `total_vat`, `total_consumption_tax` - the three always add up to `total`.
-- `client_request_id` - an id the client makes up for each sale it sends. A UUID.
+- `client_request_id` - an id the client makes up for each sale or cancellation it sends. A UUID.
 - `transaction_id` - the ledger entry.
+- `kind` - `sale` or `cancellation`.
+- `cancels_receipt_id`, `cancellation_reason` - on a cancellation only: the receipt it cancels, and why (1 to 500 characters, required).
 - Fiscal record: `fiscal_status` (`pending`, `fiscalized`), `fiscal_mode` (`simulated`; later `test`, `production`), `zki`, `jir`, `fiscalized_at`, `fiscal_attempts`, `fiscal_last_error`. `fiscal_mode` is set when the receipt is issued, from the fiscalization the server runs with, so that a receipt still `pending` already says what kind of receipt it is.
 - `created_at`.
 
@@ -108,10 +110,12 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - A receipt, its lines and its tax lines are immutable. Only the fiscal record changes after issue. There is no delete. The database holds this itself: the application's roles may insert into the three tables and update the fiscal columns of a receipt, nothing else.
 - `(cash_register_id, number_year, number)` is unique, and the numbers of a register in a year have no gaps.
 - `(business_unit_id, client_request_id)` is unique: the same request sent twice yields one receipt.
-- `total` is the sum of the line totals and of the tax lines' `gross`; for each tax line `net + vat + consumption_tax = gross`.
-- `total` is greater than zero.
+- `total` is the sum of the line totals and of the tax lines' `gross`; for each tax line `net + vat + consumption_tax = gross`. A receipt has at least one line and one tax line. The database checks all of this itself when the transaction commits.
+- A sale's `total` is greater than zero and its quantities are positive. A cancellation's `total` is less than zero and its quantities are negative.
 - The receipt's currency is the cash register's, and every article on it is priced in that currency.
-- Every receipt has exactly one ledger entry, and that entry names the receipt as its cause.
+- Every receipt has exactly one ledger entry. A sale's entry names the receipt as its cause. A cancellation's entry is the reversal of the entry of the receipt it cancels.
+- A receipt is cancelled at most once, only a sale can be cancelled, and a cancellation is the exact negative of what it cancels: same lines, same tax lines, same payment method, amounts with the opposite sign.
+- A cancellation is issued on the cash register that issued the receipt it cancels.
 
 ### Issuing a receipt
 
@@ -133,6 +137,25 @@ Given a business unit, a staff session, a till register, a payment method, lines
 11. **Fiscalize**, after the commit: compute the ZKI, send the receipt, store the JIR. If that fails the receipt stays `pending` and is sent again later; the sale is not undone and the guest gets their receipt (ADR 0022).
 
 **What is refused, and how it reads.** Each of these is a distinct error: session not valid; staff member has no OIB; the till is not set up for this unit; register not usable (with the reason); an article is not found, not active, or priced in another currency (with the line); an article's tax class is not active; a quantity is not a whole number from 1 to 9999; no lines; total is zero; the accounting period of the business day is closed; the ledger refused the entry for another reason. The period cannot be closed in normal use: a period cannot be closed until two days after it ends (`docs/domain-model.md`, Period). The last means the till's setup no longer fits the ledger, for example an account of the settings was deactivated since.
+
+### Cancelling a receipt
+
+A receipt is never edited (the law treats software that can change an issued receipt as a means of avoiding fiscalization). What was rung up wrongly is cancelled: a second receipt takes the first one back. The law calls for nothing more than that the cancellation is issued like any receipt and may carry negative amounts (ADR 0022, "Cancelling a receipt").
+
+Given a business unit, a staff session, the receipt to cancel, a reason and a client request id:
+
+1. **Who.** As for a sale: a valid staff session, and a staff member with an OIB. Anyone logged in at the till may cancel; there are no permissions per staff member yet. The cancellation carries the name and OIB of the person who cancelled, not of the person who sold.
+2. **Repeat.** A request with a client request id the unit has seen returns the cancellation issued for it. If that id belongs to some other receipt, the request is refused.
+3. **What.** The receipt exists in this unit, is a sale, and has not been cancelled. A receipt still `pending` at fiscalization can be cancelled like any other.
+4. **Where.** On the register that issued it. That register must be active here and in the financial core, and its premises active. A linked account is not asked for: the ledger entry is a reversal and uses the accounts of the original.
+5. **Lock, time, number.** As for a sale: the register's numbering lock, then the clock, then the next number of the same sequence. "Not cancelled yet" is checked again under the lock, so two cancellations of one receipt cannot both pass.
+6. **Reverse** the receipt's ledger entry (`reverseTransaction`), dated with the business day of the cancellation, with the reason. The sale's day keeps its figures; the cancellation's day is reduced by them.
+7. **Store** the cancellation and commit: the lines and tax lines of the original with every quantity and amount negated, copied from the original and not read again from the catalog. One transaction with the steps above; an error leaves nothing behind and uses no number.
+8. **Fiscalize** after the commit, as for a sale.
+
+There is no time limit: a receipt can be cancelled on a later day. A cancellation cannot be cancelled; if one was made by mistake, the sale is rung up again.
+
+**Not built:** taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation, and changing the payment method without a cancellation (the rulebook has a message of its own for that, on the day of issue only).
 
 ### Fiscalization
 
@@ -161,13 +184,14 @@ Under the business unit and behind the module guard, `/v1/business-units/:unitId
 - `GET`, `PUT settings` - the four accounts.
 - `GET`, `POST registers`; `POST registers/:id/deactivate`, `/reactivate`; `PUT registers/:id/years/:year` - the first number of a year. A register comes with the cash register behind it and `canSell`.
 - `POST receipts` - issue. The staff session token travels in the header `x-staff-session`. 201 for a new receipt, 200 with `"repeated": true` for a repeated request. A missing or invalid staff session is 403, never 401.
-- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`.
+- `POST receipts/:id/cancel` - cancel, with `reason` and `clientRequestId`. Answers like a sale, with the cancellation.
+- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`, `kind`. A receipt says which receipt it cancels and which receipt cancelled it.
 
 Amounts are integer minor units. A PIN never appears on a till route. The operator's OIB is stored for the tax authority and is not returned. A receipt handled by the simulator carries the sentence it must be shown with in `fiscal.notice`.
 
 ## Deferred
 
-- Cancelling a receipt (a receipt with negative amounts, in the same number sequence) and changing its payment method.
+- Taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation, and changing a receipt's payment method without cancelling it.
 - Shifts, the float, cash counts, the X and Z reports.
 - Tips. The law requires them to be reported, as a message of their own tied to a fiscalized receipt.
 - Tables and tabs, and the pre-bill, which must carry »OVO NIJE FISKALIZIRANI RAČUN«.

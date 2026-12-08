@@ -12,11 +12,17 @@ import {
 } from '../branded-ids.js';
 
 /**
- * `app.receipts` — one sale. See migration 0000 for the constraints and
- * the grants (the application roles can change only the fiscal columns
- * after the insert) and docs/modules/till.md for the prose model.
+ * `app.receipts` — one sale, or the cancellation of one. See migration
+ * 0000 for the constraints and the grants (the application roles can
+ * change only the fiscal columns after the insert), migration 0001 for
+ * cancellations and the commit-time check across a receipt's rows, and
+ * docs/modules/till.md for the prose model.
  *
- * Closed-set text columns (`payment_method`, `currency`,
+ * `cancels_receipt_id` points at another row of this table. The foreign
+ * key (composite, with the business unit and the cash register) is
+ * declared in the migration only.
+ *
+ * Closed-set text columns (`payment_method`, `currency`, `kind`,
  * `fiscal_status`, `fiscal_mode`) are plain `text()`; the row to domain
  * mapper parses them (CLAUDE.md, "Closed-enum string columns").
  *
@@ -49,6 +55,10 @@ export const receipts = appSchema.table('receipts', {
   totalConsumptionTax: bigint('total_consumption_tax', { mode: 'bigint' }).notNull(),
   clientRequestId: uuid('client_request_id').notNull(),
   transactionId: transactionIdColumn('transaction_id').notNull(),
+  // Migration 0001: a receipt is a sale or the cancellation of one.
+  kind: text('kind').notNull(),
+  cancelsReceiptId: receiptIdColumn('cancels_receipt_id'),
+  cancellationReason: text('cancellation_reason'),
   fiscalStatus: text('fiscal_status').notNull().default('pending'),
   fiscalMode: text('fiscal_mode').notNull(),
   zki: text('zki'),

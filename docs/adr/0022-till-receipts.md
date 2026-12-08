@@ -114,3 +114,22 @@ The module was built the day after this ADR. Five points were decided in the cod
 - **The mode comes from `BI_FISCALIZATION_MODE`.** An unknown value stops the server from starting. So does a missing value in production: running the simulator there has to be something someone wrote down.
 
 The simulator does not check OIBs, although the model first said it would: a value typed `Oib` has passed the checksum, and checking it again would be validating the same thing twice. Its refusals carry its own codes, not the tax authority's error numbers, which were not verified one by one.
+
+## Cancelling a receipt (2026-12-08)
+
+Left open above; decided with the user on 2026-12-08 and checked against the Act and the Rulebook on the same day.
+
+**What the law says.** All obligations for issuing a receipt apply accordingly when a receipt is issued to cancel another, or to show a partial or full return (Act čl. 24 st. 1), and fiscalization may be carried out for receipts with a negative sign (čl. 24 st. 2). Not following the issuing rules for a storno receipt is an offence of its own (čl. 73 st. 1 t. 13). Software that can change the items of an issued receipt is named as a means of avoiding fiscalization (čl. 14 st. 2). That is all: neither text sets a deadline, requires a reference to the original, names the device a storno must come from, or gives it a number sequence of its own. The receipt message has no field for another receipt (Rulebook, Privitak 1). Because every issuing rule applies, a cancellation takes the next number of the ordinary sequence (čl. 9).
+
+**Decisions.**
+
+- **A cancellation is a receipt**: the same table, the same number sequence, fiscalized the same way, with the lines of the original negated. We store which receipt it cancels and why, and show both; the law asks for neither.
+- **Whole receipts only.** The Act also allows a partial return. That is deferred.
+- **Anyone logged in at the till may cancel, and must give a reason.** Chosen by the user because permissions per staff member do not exist yet; the alternative was to hold the feature back. Every cancellation records who made it, and cancellations can be listed. Remaris lets an owner approve cancellations from a phone; nothing like that is built.
+- **Any later day.** The law has no deadline. The cancellation is booked on the business day it is made, so the figures of the day of the sale do not change afterwards.
+- **On the register that issued the receipt.** Our choice, not the law's. The ledger entry of a cash sale names its register, and the reversal copies that; cancelling at another register would take cash out of one drawer and book it against another. The cost: a venue with several tills must use the same one, and a receipt from a register that has since been deactivated cannot be cancelled until that register is reactivated.
+- **The ledger entry is a reversal** of the sale's entry, not a new posting. Reversal is the ledger's own way of correcting; it copies the original's accounts and does not re-check them, so a change to the till's settings or a deactivated account cannot block a cancellation or split a sale and its cancellation across two accounts.
+- **Only the till reverses the till's entries.** The financial core now refuses to reverse a Transaction caused by a module's document unless that module asks. Before, the manual endpoint could reverse a receipt's entry and take a sale out of the books while its receipt stood.
+- **The database checks the arithmetic across rows at commit**: that a receipt has lines, that lines and tax lines add up to its totals, that signs fit its kind, and that a cancellation's totals are the negatives of the receipt it cancels. With two code paths writing receipts, a test alone is no longer enough.
+
+**Not decided.** A wrong payment method has a lighter correction in the Rulebook (čl. 11: a message of its own, accepted only on the day of issue). Until that is built, cancelling and ringing up again is the only way here.

@@ -31,6 +31,7 @@ export {
   type TillRegister,
 } from './domain/till-register.js';
 export {
+  CANCELLATION_REASON_MAX_LENGTH,
   FISCAL_MODES,
   FISCAL_STATUSES,
   type FiscalError,
@@ -39,9 +40,12 @@ export {
   NOT_FISCALIZED_NOTICE,
   PAYMENT_METHODS,
   type PaymentMethod,
+  RECEIPT_KINDS,
   RECEIPT_LINE_QUANTITY_MAX,
   type Receipt,
+  type ReceiptKind,
   type ReceiptLine,
+  type ReceiptReference,
   type ReceiptTax,
   type ReceiptWithDetails,
   formatReceiptNumber,
@@ -108,12 +112,21 @@ export {
   type SetRegisterFirstNumberInput,
   setRegisterFirstNumber,
 } from './services/set-register-first-number.js';
+export type {
+  IssuedReceipt,
+  OperatorError,
+  RegisterError,
+  TillRegisterNotUsableReason,
+} from './services/issuing-steps.js';
 export {
   type IssueReceiptError,
   type IssueReceiptInput,
   type IssueReceiptLineInput,
-  type IssuedReceipt,
-  type TillRegisterNotUsableReason,
   issueReceipt,
 } from './services/issue-receipt.js';
+export {
+  type CancelReceiptError,
+  type CancelReceiptInput,
+  cancelReceipt,
+} from './services/cancel-receipt.js';
 export { type FiscalizeReceiptError, fiscalizeReceipt } from './services/fiscalize-receipt.js';

@@ -236,7 +236,13 @@ describe('issuing a receipt', () => {
 
     // What is read back later is what was handed out.
     const read = await inA((tx) => findReceiptById(tx, v.cafe, receipt.id));
-    expect(read).toEqual({ receipt, lines, taxes });
+    expect(read).toEqual({ receipt, lines, taxes, cancels: null, cancelledBy: null });
+    expect(receipt).toMatchObject({
+      kind: 'sale',
+      cancelsReceiptId: null,
+      cancellationReason: null,
+      cancelledByReceiptId: null,
+    });
   });
 
   it('posts the sale to the ledger with the receipt as its cause', async () => {
@@ -1073,7 +1079,7 @@ describe('till migration 0000: what the database itself refuses about receipts',
       breaks(
         `update app.receipts set total = 0, total_net = 0, total_vat = 0, total_consumption_tax = 0 ${one}`,
       ),
-    ).rejects.toMatchObject({ constraint_name: 'receipts_total_positive_check' });
+    ).rejects.toMatchObject({ constraint_name: 'receipts_total_sign_check' });
     await expect(breaks(`update app.receipts set number = 0 ${one}`)).rejects.toMatchObject({
       constraint_name: 'receipts_number_check',
     });
