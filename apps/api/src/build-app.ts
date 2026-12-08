@@ -1,8 +1,17 @@
+import { articleLookup } from '@bi/catalog';
 import type { ModuleRegistry } from '@bi/core';
 import type { Database } from '@bi/db';
-import { legalEntityLookup, taxClassLookup } from '@bi/financial';
-import { type Preset, businessUnitLookup } from '@bi/org';
+import {
+  accountLookup,
+  cashRegisterLookup,
+  ledgerPosting,
+  legalEntityLookup,
+  taxClassLookup,
+} from '@bi/financial';
+import { type Preset, businessUnitLookup, staffSessionLookup } from '@bi/org';
+import type { FiscalizationPort } from '@bi/till';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { createFiscalization } from './fiscalization.js';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
 import { accountsRoutes } from './http/routes/accounts.js';
@@ -21,6 +30,7 @@ import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
 import { taxClassesRoutes } from './http/routes/tax-classes.js';
+import { tillRoutes } from './http/routes/till/till.js';
 import { transactionsRoutes } from './http/routes/transactions.js';
 import { whoamiRoutes } from './http/routes/whoami.js';
 import { moduleRegistry, presets } from './modules.js';
@@ -46,17 +56,26 @@ export interface BuildAppOptions {
   modules?: { registry: ModuleRegistry; presets: readonly Preset[] };
   /**
    * The current time, for the few places that need it (PIN lockouts,
-   * when a period may be closed).
+   * when a period may be closed, the time of issue of a receipt).
    * Defaults to the real clock; tests pass their own so that time can
    * be moved instead of waited for.
    */
   clock?: () => Date;
+  /**
+   * What fiscalizes the till's receipts (ADR 0022, decision 6).
+   * `main.ts` passes the one its configuration names. Left out, it is
+   * the simulator on this app's clock, which is the only implementation
+   * there is and what tests want; a test that needs fiscalization to
+   * fail passes its own.
+   */
+  fiscalization?: FiscalizationPort;
 }
 
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
   const app = Fastify(opts.fastify ?? { logger: false });
   const modules = opts.modules ?? { registry: moduleRegistry, presets };
   const clock = opts.clock ?? (() => new Date());
+  const fiscalization = opts.fiscalization ?? createFiscalization('simulated', { clock });
 
   // Encapsulation is the gating mechanism for unauthenticated routes.
   // Public routes (healthRoutes) register at the outer scope; everything
@@ -103,6 +122,26 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       userDb: opts.userDb,
       guardDeps: { modules: modules.registry },
       deps: { businessUnits: businessUnitLookup, taxClasses: taxClassLookup },
+    });
+    // till module: rings up articles and issues receipts. It reaches
+    // catalog, org and financial only through their -api interfaces; the
+    // ledger it posts to is financial's posting service, on the till's
+    // own transaction (ADR 0017).
+    await protectedScope.register(tillRoutes, {
+      userDb: opts.userDb,
+      guardDeps: { modules: modules.registry },
+      deps: {
+        clock,
+        businessUnits: businessUnitLookup,
+        staffSessions: staffSessionLookup,
+        legalEntities: legalEntityLookup,
+        accounts: accountLookup,
+        cashRegisters: cashRegisterLookup,
+        taxClasses: taxClassLookup,
+        articles: articleLookup,
+        ledger: ledgerPosting,
+        fiscalization,
+      },
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.

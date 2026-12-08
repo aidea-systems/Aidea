@@ -583,11 +583,12 @@ describe('tenant isolation over HTTP', () => {
 describe('modules and presets with the real registry', () => {
   // This suite runs on the real module list, unlike
   // module-switches.integration.test.ts. It pins what is true today: two
-  // always-on modules, one switchable module (the catalog), and one
-  // preset per industry. Extend it when a module is added or a preset grows.
+  // always-on modules, two switchable ones (the catalog and the till),
+  // and one preset per industry. Extend it when a module is added or a
+  // preset grows.
   type Modules = { modules: { key: string; alwaysOn: boolean; enabled: boolean }[] };
 
-  it('switches on the preset of the industry: the catalog for a cafe, nothing for a hotel', async () => {
+  it('switches on the preset of the industry: catalog and till for a cafe, nothing for a hotel', async () => {
     const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
     const cafe = await unit(tokenA, le, 'Caffe bar Centar', { industry: 'cafe' });
     const hotel = await unit(tokenA, le, 'Hotel Dunav', { industry: 'hotel' });
@@ -598,6 +599,7 @@ describe('modules and presets with the real registry', () => {
       { key: 'financial', alwaysOn: true, enabled: true },
       { key: 'org', alwaysOn: true, enabled: true },
       { key: 'catalog', alwaysOn: false, enabled: true },
+      { key: 'till', alwaysOn: false, enabled: true },
     ]);
 
     const ofHotel = await send<Modules>('GET', tokenA, `/v1/business-units/${hotel.id}/modules`);
@@ -605,6 +607,7 @@ describe('modules and presets with the real registry', () => {
       { key: 'financial', alwaysOn: true, enabled: true },
       { key: 'org', alwaysOn: true, enabled: true },
       { key: 'catalog', alwaysOn: false, enabled: false },
+      { key: 'till', alwaysOn: false, enabled: false },
     ]);
   });
 
@@ -613,9 +616,9 @@ describe('modules and presets with the real registry', () => {
     expect(res.status).toBe(200);
     expect(res.body.presets).toMatchObject([
       { key: 'hotel', modules: [] },
-      { key: 'cafe', modules: ['catalog'] },
-      { key: 'restaurant', modules: ['catalog'] },
-      { key: 'nightclub', modules: ['catalog'] },
+      { key: 'cafe', modules: ['catalog', 'till'] },
+      { key: 'restaurant', modules: ['catalog', 'till'] },
+      { key: 'nightclub', modules: ['catalog', 'till'] },
     ]);
   });
 });

@@ -1,0 +1,895 @@
+import { randomUUID } from 'node:crypto';
+import { type Database, tenants, userTenantAccess } from '@bi/db';
+import type { FiscalizationPort } from '@bi/till';
+import { sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { signTestJwt } from './helpers/sign-jwt.js';
+import { buildTestApp } from './helpers/test-app.js';
+
+/**
+ * The till through HTTP, on the real module registry and the real
+ * presets: setting a venue's till up, ringing up a sale, reading the
+ * receipt back, and seeing the sale in the owner's overview. Every
+ * fixture is built through the API, the way a client would.
+ *
+ * The rules themselves are tested in packages/till; this file is about
+ * the routes: the guard, validation, status codes and what is sent back.
+ */
+
+const TENANT_A = '00000000-0000-0000-0000-00000000bd01';
+const TENANT_B = '00000000-0000-0000-0000-00000000bd02';
+const USER_A = '00000000-0000-0000-0000-0000000bd0a1';
+const USER_B = '00000000-0000-0000-0000-0000000bd0a2';
+
+const OIB_COMPANY = '18683136487';
+const OIB_WAITER = '34567890125';
+const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
+const PIN = '4821';
+
+// 11:00 in Zagreb on 8 December 2026. The app's clock is this, fixed.
+const NOW = new Date('2026-12-08T10:00:00.000Z');
+
+let app: FastifyInstance;
+/** The same app with a fiscalization that cannot be reached. */
+let appOffline: FastifyInstance;
+let serviceDb: Database;
+let superuserDb: Database;
+let tokenA: string;
+let tokenB: string;
+
+type Json = Record<string, unknown>;
+type Answer = { status: number; body: Json };
+
+/** What `beforeEach` builds: a cafe that has everything a till needs, but no till set up yet. */
+let legalEntityId: string;
+let accounts: { cash: string; card: string; revenue: string; vat: string; consumptionTax: string };
+let cafe: string;
+let hotel: string;
+let cashRegisterId: string;
+let espresso: string;
+let waiter: string;
+
+async function cleanupTestData(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const table of [
+      'receipt_taxes',
+      'receipt_lines',
+      'receipts',
+      'till_register_years',
+      'till_registers',
+      'till_settings',
+      'transaction_legs',
+      'transactions',
+      'articles',
+      'article_groups',
+      'staff_sessions',
+      'staff_business_units',
+      'staff_members',
+      'business_unit_modules',
+      'business_units',
+      'cash_registers',
+      'business_premises',
+      'tax_classes',
+      'accounts',
+      'party_tax_ids',
+      'parties',
+      'legal_entities',
+    ]) {
+      await tx.execute(
+        sql.raw(`delete from app.${table} where tenant_id in ('${TENANT_A}', '${TENANT_B}')`),
+      );
+    }
+  });
+}
+
+async function call(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  token: string,
+  url: string,
+  payload?: Json,
+  options: { staffSession?: string; on?: FastifyInstance } = {},
+): Promise<Answer> {
+  const res = await (options.on ?? app).inject({
+    method,
+    url,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(options.staffSession === undefined ? {} : { 'x-staff-session': options.staffSession }),
+    },
+    ...(payload === undefined ? {} : { payload }),
+  });
+  // Logging out at a till answers 204 with no body.
+  return { status: res.statusCode, body: res.body === '' ? {} : (res.json() as Json) };
+}
+
+async function created(url: string, payload: Json): Promise<Json> {
+  const res = await call('POST', tokenA, url, payload);
+  if (res.status !== 201) {
+    throw new Error(`fixture POST ${url} answered ${res.status}: ${JSON.stringify(res.body)}`);
+  }
+  return res.body;
+}
+
+const till = (unitId: string, rest: string) => `/v1/business-units/${unitId}/till/${rest}`;
+
+function settingsBody(overrides: Json = {}): Json {
+  return {
+    revenueAccountId: accounts.revenue,
+    vatAccountId: accounts.vat,
+    consumptionTaxAccountId: accounts.consumptionTax,
+    cardReceivablesAccountId: accounts.card,
+    ...overrides,
+  };
+}
+
+/** Set the cafe's till up and log the waiter in: what a sale needs. */
+async function openTill(): Promise<{ registerId: string; session: string }> {
+  const settings = await call('PUT', tokenA, till(cafe, 'settings'), settingsBody());
+  if (settings.status !== 200)
+    throw new Error(`fixture settings: ${JSON.stringify(settings.body)}`);
+  const register = await created(till(cafe, 'registers'), { cashRegisterId });
+  const session = await created(`/v1/business-units/${cafe}/staff/${waiter}/sessions`, {
+    pin: PIN,
+  });
+  return { registerId: String(register.id), session: String(session.token) };
+}
+
+function saleBody(registerId: string, overrides: Json = {}): Json {
+  return {
+    tillRegisterId: registerId,
+    paymentMethod: 'cash',
+    clientRequestId: randomUUID(),
+    lines: [{ articleId: espresso, quantity: 2 }],
+    ...overrides,
+  };
+}
+
+beforeAll(async () => {
+  ({ app, serviceDb, superuserDb } = await buildTestApp({ clock: () => NOW }));
+  const unreachable: FiscalizationPort = {
+    mode: 'simulated',
+    async fiscalize() {
+      return { kind: 'unavailable', zki: null, message: 'no connection' };
+    },
+  };
+  ({ app: appOffline } = await buildTestApp({ clock: () => NOW, fiscalization: unreachable }));
+
+  await serviceDb
+    .insert(tenants)
+    .values([
+      { id: TENANT_A, name: 'Till API Test Tenant A' },
+      { id: TENANT_B, name: 'Till API Test Tenant B' },
+    ])
+    .onConflictDoNothing();
+
+  for (const row of [
+    { userId: USER_A, tenantId: TENANT_A, roles: ['owner'], isActive: true },
+    { userId: USER_B, tenantId: TENANT_B, roles: ['owner'], isActive: true },
+  ]) {
+    await serviceDb
+      .insert(userTenantAccess)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [userTenantAccess.userId, userTenantAccess.tenantId],
+        set: { roles: row.roles, isActive: row.isActive },
+      });
+  }
+
+  await app.ready();
+  await appOffline.ready();
+  tokenA = await signTestJwt(USER_A);
+  tokenB = await signTestJwt(USER_B);
+});
+
+afterAll(async () => {
+  await cleanupTestData(superuserDb);
+  await app.close();
+  await appOffline.close();
+});
+
+beforeEach(async () => {
+  await cleanupTestData(superuserDb);
+  legalEntityId = String(
+    (await created('/v1/legal-entities', { name: 'Till API Co', oib: OIB_COMPANY })).id,
+  );
+  const account = async (code: string, accountType: string) =>
+    String(
+      (await created('/v1/accounts', { legalEntityId, code, name: `Account ${code}`, accountType }))
+        .id,
+    );
+  accounts = {
+    cash: await account('1000', 'asset'),
+    card: await account('1200', 'asset'),
+    revenue: await account('7500', 'revenue'),
+    vat: await account('2400', 'liability'),
+    consumptionTax: await account('2410', 'liability'),
+  };
+  const drinksTax = String(
+    (
+      await created('/v1/tax-classes', {
+        legalEntityId,
+        name: 'Piće',
+        vatRateBp: 2500,
+        consumptionTaxRateBp: 300,
+      })
+    ).id,
+  );
+  // A cafe's preset switches on the catalog and the till; a hotel's is empty.
+  cafe = String(
+    (await created('/v1/business-units', { legalEntityId, name: 'Caffe bar', industry: 'cafe' }))
+      .id,
+  );
+  hotel = String(
+    (await created('/v1/business-units', { legalEntityId, name: 'Hotel', industry: 'hotel' })).id,
+  );
+  const premises = await created('/v1/business-premises', {
+    legalEntityId,
+    code: 'POSL1',
+    name: 'Caffe bar',
+    address: { street: 'Trg 1', postalCode: '10000', city: 'Zagreb', country: 'HR' },
+  });
+  cashRegisterId = String(
+    (
+      await created('/v1/cash-registers', {
+        businessPremisesId: premises.id,
+        code: '1',
+        name: 'Šank',
+        currency: 'EUR',
+        linkedAccountId: accounts.cash,
+      })
+    ).id,
+  );
+  const group = await created(`/v1/business-units/${cafe}/catalog/article-groups`, {
+    name: 'Kava',
+  });
+  espresso = String(
+    (
+      await created(`/v1/business-units/${cafe}/catalog/articles`, {
+        articleGroupId: group.id,
+        name: 'Espresso',
+        price: { amount: 180, currency: 'EUR' },
+        taxClassId: drinksTax,
+      })
+    ).id,
+  );
+  waiter = String(
+    (
+      await created('/v1/staff', {
+        name: 'Ana',
+        pin: PIN,
+        oib: OIB_WAITER,
+        businessUnitIds: [cafe],
+      })
+    ).id,
+  );
+});
+
+describe('the till behind its switch', () => {
+  it('is on for a cafe and off for a hotel, reads included', async () => {
+    // On, but not set up yet: the route answers for itself.
+    const cafeSettings = await call('GET', tokenA, till(cafe, 'settings'));
+    expect([cafeSettings.status, cafeSettings.body.error]).toEqual([
+      404,
+      'till_settings_not_found',
+    ]);
+
+    for (const [method, rest, payload] of [
+      ['GET', 'settings', undefined],
+      ['PUT', 'settings', settingsBody()],
+      ['GET', 'registers', undefined],
+      ['POST', 'registers', { cashRegisterId }],
+      ['GET', 'receipts', undefined],
+      ['POST', 'receipts', saleBody(MISSING_UUID)],
+      ['GET', `receipts/${MISSING_UUID}`, undefined],
+    ] as const) {
+      const off = await call(method, tokenA, till(hotel, rest), payload);
+      expect([method, rest, off.status, off.body.error]).toEqual([
+        method,
+        rest,
+        403,
+        'module_not_enabled',
+      ]);
+    }
+  });
+
+  it('keeps receipts while switched off and serves them again when switched back on', async () => {
+    const { registerId, session } = await openTill();
+    const sale = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect(sale.status).toBe(201);
+
+    const off = await call('POST', tokenA, `/v1/business-units/${cafe}/modules/till/disable`, {});
+    expect(off.status).toBe(200);
+    const refused = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([refused.status, refused.body.error]).toEqual([403, 'module_not_enabled']);
+    expect((await call('GET', tokenA, till(cafe, `receipts/${String(sale.body.id)}`))).status).toBe(
+      403,
+    );
+
+    await call('POST', tokenA, `/v1/business-units/${cafe}/modules/till/enable`, {});
+    const back = await call('GET', tokenA, till(cafe, `receipts/${String(sale.body.id)}`));
+    expect([back.status, back.body.receiptNumber]).toEqual([200, '1/POSL1/1']);
+  });
+
+  it('answers 404 for an unknown venue and for another tenant’s venue', async () => {
+    const unknown = await call('GET', tokenA, till(MISSING_UUID, 'receipts'));
+    expect([unknown.status, unknown.body.error]).toEqual([404, 'business_unit_not_found']);
+    const foreign = await call('GET', tokenB, till(cafe, 'receipts'));
+    expect([foreign.status, foreign.body.error]).toEqual([404, 'business_unit_not_found']);
+  });
+});
+
+describe('till settings over HTTP', () => {
+  it('stores the four accounts and serves them back', async () => {
+    const put = await call('PUT', tokenA, till(cafe, 'settings'), settingsBody());
+    expect(put.status).toBe(200);
+    expect(put.body).toMatchObject({
+      businessUnitId: cafe,
+      legalEntityId,
+      revenueAccountId: accounts.revenue,
+      vatAccountId: accounts.vat,
+      consumptionTaxAccountId: accounts.consumptionTax,
+      cardReceivablesAccountId: accounts.card,
+    });
+    const get = await call('GET', tokenA, till(cafe, 'settings'));
+    expect([get.status, get.body]).toEqual([200, put.body]);
+  });
+
+  it('refuses malformed, unknown and unsuitable accounts with distinct answers', async () => {
+    const { revenueAccountId: _dropped, ...withoutRevenue } = settingsBody();
+    const cases: Array<[Json, number, string]> = [
+      [withoutRevenue, 400, 'invalid_body'],
+      [settingsBody({ legalEntityId }), 400, 'invalid_body'],
+      [settingsBody({ vatAccountId: 'nope' }), 400, 'invalid_account_id'],
+      [settingsBody({ vatAccountId: MISSING_UUID }), 404, 'till_account_not_found'],
+      // Tax on a revenue account would be shown to the owner as takings.
+      [settingsBody({ vatAccountId: accounts.revenue }), 409, 'TillAccountWrongType'],
+      [settingsBody({ revenueAccountId: accounts.cash }), 409, 'TillAccountWrongType'],
+    ];
+    for (const [payload, status, error] of cases) {
+      const res = await call('PUT', tokenA, till(cafe, 'settings'), payload);
+      expect([JSON.stringify(payload), res.status, res.body.error]).toEqual([
+        JSON.stringify(payload),
+        status,
+        error,
+      ]);
+    }
+    const wrong = await call(
+      'PUT',
+      tokenA,
+      till(cafe, 'settings'),
+      settingsBody({ vatAccountId: accounts.revenue }),
+    );
+    expect(wrong.body).toMatchObject({ role: 'vat', expected: 'liability', actual: 'revenue' });
+    // Nothing was stored by any of them.
+    expect((await call('GET', tokenA, till(cafe, 'settings'))).status).toBe(404);
+  });
+});
+
+describe('till registers over HTTP', () => {
+  it('attaches a cash register and lists it with what a screen needs', async () => {
+    const res = await call('POST', tokenA, till(cafe, 'registers'), { cashRegisterId });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      businessUnitId: cafe,
+      cashRegisterId,
+      cashRegister: {
+        code: '1',
+        name: 'Šank',
+        premisesCode: 'POSL1',
+        currency: 'EUR',
+        linkedAccountId: accounts.cash,
+        isActive: true,
+        premisesIsActive: true,
+      },
+      canSell: true,
+      years: [],
+      isActive: true,
+    });
+
+    const list = await call('GET', tokenA, till(cafe, 'registers'));
+    expect([list.status, list.body.registers]).toEqual([200, [res.body]]);
+  });
+
+  it('deactivates and reactivates a register', async () => {
+    const register = await created(till(cafe, 'registers'), { cashRegisterId });
+    const url = till(cafe, `registers/${String(register.id)}`);
+
+    const off = await call('POST', tokenA, `${url}/deactivate`, { reason: 'broken' });
+    expect(off.status).toBe(200);
+    expect(off.body).toMatchObject({ isActive: false, canSell: false });
+    expect((await call('GET', tokenA, till(cafe, 'registers'))).body.registers).toEqual([]);
+    const all = await call('GET', tokenA, till(cafe, 'registers?includeInactive=true'));
+    expect((all.body.registers as Json[]).map((r) => r.id)).toEqual([register.id]);
+
+    const on = await call('POST', tokenA, `${url}/reactivate`, {});
+    expect(on.body).toMatchObject({ isActive: true, canSell: true, deactivatedAt: null });
+  });
+
+  it('sets the first number of a year, until the register has issued in it', async () => {
+    const { registerId, session } = await openTill();
+    const url = till(cafe, `registers/${registerId}/years/2026`);
+
+    const set = await call('PUT', tokenA, url, { firstNumber: 4712 });
+    expect([set.status, set.body]).toEqual([
+      200,
+      { tillRegisterId: registerId, year: 2026, firstNumber: 4712 },
+    ]);
+    const listed = await call('GET', tokenA, till(cafe, 'registers'));
+    expect((listed.body.registers as Json[])[0]?.years).toEqual([
+      { year: 2026, firstNumber: 4712 },
+    ]);
+
+    const sale = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([sale.status, sale.body.receiptNumber]).toEqual([201, '4712/POSL1/1']);
+
+    const tooLate = await call('PUT', tokenA, url, { firstNumber: 1 });
+    expect([tooLate.status, tooLate.body]).toEqual([
+      409,
+      {
+        error: 'RegisterAlreadyIssuedInYear',
+        kind: 'RegisterAlreadyIssuedInYear',
+        year: 2026,
+        lastNumber: 4712,
+      },
+    ]);
+  });
+
+  it('refuses malformed, unknown and conflicting input with distinct answers', async () => {
+    const register = await created(till(cafe, 'registers'), { cashRegisterId });
+    const years = (rest: string) => till(cafe, `registers/${String(register.id)}/years/${rest}`);
+
+    const cases: Array<['POST' | 'PUT', string, Json, number, string]> = [
+      ['POST', till(cafe, 'registers'), {}, 400, 'invalid_body'],
+      [
+        'POST',
+        till(cafe, 'registers'),
+        { cashRegisterId, businessUnitId: cafe },
+        400,
+        'invalid_body',
+      ],
+      [
+        'POST',
+        till(cafe, 'registers'),
+        { cashRegisterId: 'nope' },
+        400,
+        'invalid_cash_register_id',
+      ],
+      [
+        'POST',
+        till(cafe, 'registers'),
+        { cashRegisterId: MISSING_UUID },
+        404,
+        'cash_register_not_found',
+      ],
+      ['POST', till(cafe, 'registers'), { cashRegisterId }, 409, 'CashRegisterAlreadyAttached'],
+      ['POST', till(cafe, 'registers/nope/deactivate'), {}, 400, 'invalid_till_register_id'],
+      [
+        'POST',
+        till(cafe, `registers/${MISSING_UUID}/deactivate`),
+        {},
+        404,
+        'till_register_not_found',
+      ],
+      ['PUT', years('2026'), { firstNumber: '5' }, 400, 'invalid_body'],
+      ['PUT', years('2026'), { firstNumber: 1.5 }, 400, 'invalid_body'],
+      ['PUT', years('2026'), { firstNumber: 0 }, 400, 'invalid_first_number'],
+      ['PUT', years('next'), { firstNumber: 5 }, 400, 'invalid_number_year'],
+      ['PUT', years('1999'), { firstNumber: 5 }, 400, 'invalid_number_year'],
+      [
+        'PUT',
+        till(cafe, `registers/${MISSING_UUID}/years/2026`),
+        { firstNumber: 5 },
+        404,
+        'till_register_not_found',
+      ],
+    ];
+    for (const [method, url, payload, status, error] of cases) {
+      const res = await call(method, tokenA, url, payload);
+      expect([method, url, JSON.stringify(payload), res.status, res.body.error]).toEqual([
+        method,
+        url,
+        JSON.stringify(payload),
+        status,
+        error,
+      ]);
+    }
+  });
+});
+
+describe('ringing up a sale over HTTP', () => {
+  it('issues a receipt from articles and quantities alone, and serves it back', async () => {
+    const { registerId, session } = await openTill();
+    const body = saleBody(registerId);
+
+    const res = await call('POST', tokenA, till(cafe, 'receipts'), body, { staffSession: session });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      businessUnitId: cafe,
+      legalEntityId,
+      tillRegisterId: registerId,
+      cashRegisterId,
+      receiptNumber: '1/POSL1/1',
+      number: 1,
+      numberYear: 2026,
+      premisesCode: 'POSL1',
+      registerCode: '1',
+      issuedAt: NOW.toISOString(),
+      businessDate: '2026-12-08',
+      staffMemberId: waiter,
+      operatorName: 'Ana',
+      paymentMethod: 'cash',
+      currency: 'EUR',
+      // 2 × 1.80 at VAT 25 % and consumption tax 3 %:
+      // 360 × 2500 / 12800 = 70.31 → 70; 360 × 300 / 12800 = 8.44 → 8.
+      total: 360,
+      totalNet: 282,
+      totalVat: 70,
+      totalConsumptionTax: 8,
+      clientRequestId: body.clientRequestId,
+      repeated: false,
+      lines: [
+        {
+          lineNumber: 1,
+          articleId: espresso,
+          articleName: 'Espresso',
+          articleGroupName: 'Kava',
+          quantity: 2,
+          unitPrice: 180,
+          lineTotal: 360,
+          vatRateBp: 2500,
+          consumptionTaxRateBp: 300,
+        },
+      ],
+      taxes: [
+        {
+          vatRateBp: 2500,
+          consumptionTaxRateBp: 300,
+          gross: 360,
+          net: 282,
+          vat: 70,
+          consumptionTax: 8,
+        },
+      ],
+      fiscal: {
+        status: 'fiscalized',
+        mode: 'simulated',
+        fiscalizedAt: NOW.toISOString(),
+        attempts: 1,
+        lastError: null,
+        notice: 'OVO NIJE FISKALIZIRANI RAČUN',
+      },
+    });
+    const fiscal = res.body.fiscal as Json;
+    expect(fiscal.zki).toMatch(/^[0-9a-f]{32}$/);
+    expect(fiscal.jir).toMatch(/^[0-9a-f-]{36}$/);
+    // The operator's OIB goes to the tax authority, not to a screen.
+    expect(JSON.stringify(res.body)).not.toContain(OIB_WAITER);
+
+    const { repeated: _repeated, ...receipt } = res.body;
+    const read = await call('GET', tokenA, till(cafe, `receipts/${String(res.body.id)}`));
+    expect([read.status, read.body]).toEqual([200, receipt]);
+  });
+
+  it('answers a repeated request with the same receipt and 200', async () => {
+    const { registerId, session } = await openTill();
+    const body = saleBody(registerId);
+    const first = await call('POST', tokenA, till(cafe, 'receipts'), body, {
+      staffSession: session,
+    });
+    const retry = await call('POST', tokenA, till(cafe, 'receipts'), body, {
+      staffSession: session,
+    });
+
+    expect([first.status, retry.status]).toEqual([201, 200]);
+    expect(retry.body).toEqual({ ...first.body, repeated: true });
+
+    const list = await call('GET', tokenA, till(cafe, 'receipts'));
+    expect((list.body.receipts as Json[]).map((r) => r.id)).toEqual([first.body.id]);
+  });
+
+  it('lists receipts newest first, in pages, without their lines', async () => {
+    const { registerId, session } = await openTill();
+    const ids: unknown[] = [];
+    for (let i = 0; i < 3; i++) {
+      const res = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+        staffSession: session,
+      });
+      ids.push(res.body.id);
+    }
+
+    // The clock is fixed, so all three carry one time; the id breaks the tie.
+    const first = await call('GET', tokenA, till(cafe, 'receipts?limit=2'));
+    expect(first.status).toBe(200);
+    const firstPage = first.body.receipts as Json[];
+    expect(firstPage).toHaveLength(2);
+    expect(firstPage[0]).not.toHaveProperty('lines');
+    expect(typeof first.body.nextCursor).toBe('string');
+
+    const second = await call(
+      'GET',
+      tokenA,
+      till(cafe, `receipts?limit=2&cursor=${String(first.body.nextCursor)}`),
+    );
+    const secondPage = second.body.receipts as Json[];
+    expect(second.body.nextCursor).toBeNull();
+    expect([...firstPage, ...secondPage].map((r) => r.id).sort()).toEqual([...ids].sort());
+
+    const none = await call('GET', tokenA, till(cafe, 'receipts?businessDateFrom=2026-12-09'));
+    expect(none.body.receipts).toEqual([]);
+    const today = await call(
+      'GET',
+      tokenA,
+      till(
+        cafe,
+        `receipts?businessDateFrom=2026-12-08&businessDateTo=2026-12-08&staffMemberId=${waiter}&tillRegisterId=${registerId}`,
+      ),
+    );
+    expect(today.body.receipts).toHaveLength(3);
+
+    for (const [query, error] of [
+      ['businessDateFrom=8.12.2026', 'invalid_query'],
+      ['tillRegisterId=nope', 'invalid_till_register_id'],
+      ['staffMemberId=nope', 'invalid_staff_member_id'],
+      ['cursor=nope', 'invalid_cursor'],
+      ['limit=0', 'invalid_query'],
+    ]) {
+      const bad = await call('GET', tokenA, till(cafe, `receipts?${query}`));
+      expect([query, bad.status, bad.body.error]).toEqual([query, 400, error]);
+    }
+  });
+
+  it('shows the sale in the owner’s overview, without the tax', async () => {
+    const { registerId, session } = await openTill();
+    await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    await call(
+      'POST',
+      tokenA,
+      till(cafe, 'receipts'),
+      saleBody(registerId, {
+        paymentMethod: 'card',
+        lines: [{ articleId: espresso, quantity: 1 }],
+      }),
+      { staffSession: session },
+    );
+
+    const overview = await call(
+      'GET',
+      tokenA,
+      '/v1/overview?from=2026-12-01&to=2026-12-31&granularity=day',
+    );
+    expect(overview.status).toBe(200);
+    const line = (overview.body.businessUnits as Json[]).find(
+      (l) => (l.businessUnit as Json).id === cafe,
+    );
+    // 282 net of the first sale; the second: 180 − 35 − 4 = 141.
+    expect(line?.totals).toEqual([{ currency: 'EUR', revenue: 423, expenses: 0, result: 423 }]);
+    expect(overview.body.unassigned).toEqual([]);
+  });
+
+  it('answers 403, never 401, when nobody is logged in at the till', async () => {
+    const { registerId, session } = await openTill();
+    const noHeader = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId));
+    expect([noHeader.status, noHeader.body]).toEqual([403, { error: 'staff_session_not_valid' }]);
+
+    const garbage = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: 'not-a-token',
+    });
+    expect([garbage.status, garbage.body.error]).toEqual([403, 'staff_session_not_valid']);
+
+    await call(
+      'POST',
+      tokenA,
+      `/v1/business-units/${cafe}/staff-sessions/end`,
+      {},
+      {
+        staffSession: session,
+      },
+    );
+    const loggedOut = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([loggedOut.status, loggedOut.body.error]).toEqual([403, 'staff_session_not_valid']);
+
+    expect((await call('GET', tokenA, till(cafe, 'receipts'))).body.receipts).toEqual([]);
+  });
+
+  it('refuses a malformed sale, and one that names amounts, with 400', async () => {
+    const { registerId, session } = await openTill();
+    const line = { articleId: espresso, quantity: 1 };
+    const cases: Array<[Json, string]> = [
+      [saleBody(registerId, { lines: [] }), 'invalid_body'],
+      [saleBody(registerId, { lines: undefined }), 'invalid_body'],
+      [saleBody(registerId, { lines: [{ ...line, quantity: 0 }] }), 'invalid_body'],
+      [saleBody(registerId, { lines: [{ ...line, quantity: 1.5 }] }), 'invalid_body'],
+      [saleBody(registerId, { lines: [{ ...line, quantity: 10000 }] }), 'invalid_body'],
+      // The server reads prices itself; a client that sends one is told so.
+      [saleBody(registerId, { lines: [{ ...line, unitPrice: 1 }] }), 'invalid_body'],
+      [saleBody(registerId, { total: 1 }), 'invalid_body'],
+      [saleBody(registerId, { paymentMethod: 'voucher' }), 'invalid_body'],
+      [saleBody(registerId, { businessUnitId: cafe }), 'invalid_body'],
+      [saleBody(registerId, { clientRequestId: 'sale-17' }), 'invalid_client_request_id'],
+      [saleBody('nope'), 'invalid_till_register_id'],
+      [
+        saleBody(registerId, { lines: [line, { ...line, articleId: 'nope' }] }),
+        'invalid_article_id',
+      ],
+    ];
+    for (const [payload, error] of cases) {
+      const res = await call('POST', tokenA, till(cafe, 'receipts'), payload, {
+        staffSession: session,
+      });
+      expect([JSON.stringify(payload), res.status, res.body.error]).toEqual([
+        JSON.stringify(payload),
+        400,
+        error,
+      ]);
+    }
+    const badLine = await call(
+      'POST',
+      tokenA,
+      till(cafe, 'receipts'),
+      saleBody(registerId, { lines: [line, { ...line, articleId: 'nope' }] }),
+      { staffSession: session },
+    );
+    expect(badLine.body.lineNumber).toBe(2);
+
+    for (const [url, error] of [['receipts/nope', 'invalid_receipt_id']] as const) {
+      const res = await call('GET', tokenA, till(cafe, url));
+      expect([res.status, res.body.error]).toEqual([400, error]);
+    }
+    expect((await call('GET', tokenA, till(cafe, 'receipts'))).body.receipts).toEqual([]);
+  });
+
+  it('refuses a sale that cannot be made, with 404 or 409 and the reason', async () => {
+    const { registerId, session } = await openTill();
+    const sell = (payload: Json, staffSession: string = session) =>
+      call('POST', tokenA, till(cafe, 'receipts'), payload, { staffSession });
+
+    const unknownRegister = await sell(saleBody(MISSING_UUID));
+    expect([unknownRegister.status, unknownRegister.body.error]).toEqual([
+      404,
+      'till_register_not_found',
+    ]);
+
+    const unknownArticle = await sell(
+      saleBody(registerId, { lines: [{ articleId: MISSING_UUID, quantity: 1 }] }),
+    );
+    expect([unknownArticle.status, unknownArticle.body]).toEqual([
+      404,
+      {
+        error: 'article_not_found',
+        kind: 'ArticleNotFound',
+        lineNumber: 1,
+        articleId: MISSING_UUID,
+      },
+    ]);
+
+    // Someone without an OIB cannot ring up a sale.
+    const temp = await created('/v1/staff', { name: 'Novi', pin: PIN, businessUnitIds: [cafe] });
+    const tempSession = await created(
+      `/v1/business-units/${cafe}/staff/${String(temp.id)}/sessions`,
+      { pin: PIN },
+    );
+    const noOib = await sell(saleBody(registerId), String(tempSession.token));
+    expect([noOib.status, noOib.body.error]).toEqual([409, 'StaffMemberHasNoOib']);
+
+    // A free article alone is a receipt for nothing.
+    const group = await created(`/v1/business-units/${cafe}/catalog/article-groups`, {
+      name: 'Gratis',
+    });
+    const tax = (await call('GET', tokenA, '/v1/tax-classes')).body.taxClasses as Json[];
+    const water = await created(`/v1/business-units/${cafe}/catalog/articles`, {
+      articleGroupId: group.id,
+      name: 'Voda',
+      price: { amount: 0, currency: 'EUR' },
+      taxClassId: tax[0]?.id,
+    });
+    const nothing = await sell(
+      saleBody(registerId, { lines: [{ articleId: water.id, quantity: 1 }] }),
+    );
+    expect([nothing.status, nothing.body.error]).toEqual([409, 'ZeroTotal']);
+
+    await call(
+      'POST',
+      tokenA,
+      `/v1/business-units/${cafe}/catalog/articles/${espresso}/deactivate`,
+      {},
+    );
+    const retired = await sell(saleBody(registerId));
+    expect([retired.status, retired.body.error]).toEqual([409, 'ArticleInactive']);
+    await call(
+      'POST',
+      tokenA,
+      `/v1/business-units/${cafe}/catalog/articles/${espresso}/reactivate`,
+      {},
+    );
+
+    await call('POST', tokenA, till(cafe, `registers/${registerId}/deactivate`), {});
+    const closedRegister = await sell(saleBody(registerId));
+    expect([closedRegister.status, closedRegister.body]).toEqual([
+      409,
+      {
+        error: 'TillRegisterNotUsable',
+        kind: 'TillRegisterNotUsable',
+        tillRegisterId: registerId,
+        reason: 'till_register_inactive',
+      },
+    ]);
+
+    // None of it issued a receipt or used a number.
+    expect((await call('GET', tokenA, till(cafe, 'receipts'))).body.receipts).toEqual([]);
+    await call('POST', tokenA, till(cafe, `registers/${registerId}/reactivate`), {});
+    const fine = await sell(saleBody(registerId));
+    expect([fine.status, fine.body.receiptNumber]).toEqual([201, '1/POSL1/1']);
+  });
+
+  it('refuses a sale at a unit whose till is not set up, and when the ledger refuses the entry', async () => {
+    // The till is on (preset) but has no settings yet.
+    const session = await created(`/v1/business-units/${cafe}/staff/${waiter}/sessions`, {
+      pin: PIN,
+    });
+    const notSetUp = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(MISSING_UUID), {
+      staffSession: String(session.token),
+    });
+    expect([notSetUp.status, notSetUp.body.error]).toEqual([409, 'TillNotSetUp']);
+
+    const { registerId, session: open } = await openTill();
+    await call('POST', tokenA, `/v1/accounts/${accounts.revenue}/deactivate`, {});
+    const refused = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: open,
+    });
+    expect([refused.status, refused.body]).toEqual([
+      409,
+      { error: 'LedgerRefused', kind: 'LedgerRefused', reason: 'AccountInactive' },
+    ]);
+    expect((await call('GET', tokenA, till(cafe, 'receipts'))).body.receipts).toEqual([]);
+  });
+
+  it('still issues the receipt when fiscalization cannot be reached, and says it is pending', async () => {
+    const { registerId, session } = await openTill();
+    const res = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+      on: appOffline,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      receiptNumber: '1/POSL1/1',
+      total: 360,
+      fiscal: {
+        status: 'pending',
+        mode: 'simulated',
+        zki: null,
+        jir: null,
+        fiscalizedAt: null,
+        attempts: 1,
+        lastError: {
+          kind: 'unavailable',
+          code: 'unavailable',
+          message: 'no connection',
+          at: NOW.toISOString(),
+        },
+        notice: 'OVO NIJE FISKALIZIRANI RAČUN',
+      },
+    });
+  });
+
+  it('has no way to edit or delete a receipt', async () => {
+    const { registerId, session } = await openTill();
+    const sale = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    const url = till(cafe, `receipts/${String(sale.body.id)}`);
+    expect((await call('PATCH', tokenA, url, { total: 1 })).status).toBe(404);
+    expect((await call('DELETE', tokenA, url)).status).toBe(404);
+  });
+});

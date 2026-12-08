@@ -1,5 +1,10 @@
 import { getServiceModeDb, getUserModeDb } from '@bi/db';
 import { buildApp } from './build-app.js';
+import {
+  FISCALIZATION_MODE_ENV,
+  createFiscalization,
+  fiscalizationModeFromEnv,
+} from './fiscalization.js';
 import { createJwtVerifier } from './http/auth/verify-jwt.js';
 import { moduleRegistry } from './modules.js';
 
@@ -46,10 +51,20 @@ async function main() {
   const jwtSecret = process.env.SUPABASE_JWT_SECRET;
   const jwtVerifier = createJwtVerifier(jwtSecret ? { supabaseUrl, jwtSecret } : { supabaseUrl });
 
+  // Which fiscalization runs is said in the environment, and a value
+  // that is missing in production or unknown anywhere stops the boot.
+  const clock = () => new Date();
+  const fiscalMode = fiscalizationModeFromEnv({
+    nodeEnv: process.env.NODE_ENV,
+    mode: process.env[FISCALIZATION_MODE_ENV],
+  });
+
   const app = await buildApp({
     serviceDb,
     userDb,
     jwtVerifier,
+    clock,
+    fiscalization: createFiscalization(fiscalMode, { clock }),
     fastify: {
       logger: isDev
         ? { level: logLevel, transport: { target: 'pino-pretty' } }
@@ -63,6 +78,12 @@ async function main() {
   app.log.info('user-mode DB connected');
   app.log.info('service-mode DB connected');
   app.log.info(jwtSecret ? 'JWT verifier configured (HS256)' : 'JWT verifier configured (JWKS)');
+  if (fiscalMode === 'simulated') {
+    app.log.warn(
+      { fiscalMode },
+      'Fiscalization is SIMULATED: no receipt is sent to the tax authority',
+    );
+  }
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen({ port, host: '0.0.0.0' });

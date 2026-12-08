@@ -24,6 +24,9 @@
     },
     {
       "path": "../../packages/catalog"
+    },
+    {
+      "path": "../../packages/till"
     }
   ]
 }

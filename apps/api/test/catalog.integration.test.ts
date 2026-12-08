@@ -203,22 +203,20 @@ describe('the catalog behind its switch', () => {
 
   it('follows the switch both ways and keeps the data while off', async () => {
     const coffee = await group('Kava');
+    const switchModule = (module: string, action: 'enable' | 'disable') =>
+      call('POST', tokenA, `/v1/business-units/${cafe}/modules/${module}/${action}`, {});
 
-    const disable = await call(
-      'POST',
-      tokenA,
-      `/v1/business-units/${cafe}/modules/catalog/disable`,
-      {},
-    );
+    // A cafe's preset also switches on the till, which sells what the
+    // catalog lists. The catalog cannot go off underneath it.
+    const underTheTill = await switchModule('catalog', 'disable');
+    expect(underTheTill.status).toBe(409);
+    expect((await switchModule('till', 'disable')).status).toBe(200);
+
+    const disable = await switchModule('catalog', 'disable');
     expect(disable.status).toBe(200);
     expect((await call('GET', tokenA, catalog(cafe, 'article-groups'))).status).toBe(403);
 
-    const enable = await call(
-      'POST',
-      tokenA,
-      `/v1/business-units/${cafe}/modules/catalog/enable`,
-      {},
-    );
+    const enable = await switchModule('catalog', 'enable');
     expect(enable.status).toBe(200);
     const back = await call('GET', tokenA, catalog(cafe, 'article-groups'));
     expect((back.body.articleGroups as Json[]).map((g) => g.id)).toEqual([coffee]);
