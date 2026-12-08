@@ -2,18 +2,36 @@ import type { AccountId, BusinessUnitId, LegalEntityId } from '@bi/core';
 import type { tillSettings } from '../infrastructure/db/tables/till-settings.js';
 
 /**
- * The four places a sale is posted to, by the part they play. Cash is
- * not among them: it goes to the cash register's own linked account.
+ * The places the till posts to, by the part they play. The first four
+ * are where a sale goes; the cash of a sale is not among them, it goes
+ * to the cash register's own linked account. The last two are for cash
+ * movements: the safe, and what is paid out of a drawer.
  */
-export const TILL_ACCOUNT_ROLES = ['revenue', 'vat', 'consumptionTax', 'cardReceivables'] as const;
+export const TILL_ACCOUNT_ROLES = [
+  'revenue',
+  'vat',
+  'consumptionTax',
+  'cardReceivables',
+  'safe',
+  'paidOut',
+] as const;
 export type TillAccountRole = (typeof TILL_ACCOUNT_ROLES)[number];
 
-/** The four accounts, as given to and returned by the settings. */
+/** The four accounts a sale needs, as given to and returned by the settings. */
 export type TillAccounts = {
   readonly revenueAccountId: AccountId;
   readonly vatAccountId: AccountId;
   readonly consumptionTaxAccountId: AccountId;
   readonly cardReceivablesAccountId: AccountId;
+};
+
+/**
+ * The two accounts cash movements need. Either may be absent (`null`):
+ * the kinds of movement that need it are then refused.
+ */
+export type TillCashAccounts = {
+  readonly safeAccountId: AccountId | null;
+  readonly paidOutAccountId: AccountId | null;
 };
 
 /**
@@ -24,14 +42,15 @@ export type TillAccounts = {
  * `legalEntityId` is always the business unit's legal entity and is
  * never supplied by a caller.
  */
-export type TillSettings = TillAccounts & {
-  readonly businessUnitId: BusinessUnitId;
-  readonly tenantId: string;
-  readonly legalEntityId: LegalEntityId;
-  readonly metadata: Record<string, unknown>;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-};
+export type TillSettings = TillAccounts &
+  TillCashAccounts & {
+    readonly businessUnitId: BusinessUnitId;
+    readonly tenantId: string;
+    readonly legalEntityId: LegalEntityId;
+    readonly metadata: Record<string, unknown>;
+    readonly createdAt: Date;
+    readonly updatedAt: Date;
+  };
 
 export function rowToTillSettings(row: typeof tillSettings.$inferSelect): TillSettings {
   return {
@@ -42,6 +61,8 @@ export function rowToTillSettings(row: typeof tillSettings.$inferSelect): TillSe
     vatAccountId: row.vatAccountId,
     consumptionTaxAccountId: row.consumptionTaxAccountId,
     cardReceivablesAccountId: row.cardReceivablesAccountId,
+    safeAccountId: row.safeAccountId,
+    paidOutAccountId: row.paidOutAccountId,
     metadata: row.metadata,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

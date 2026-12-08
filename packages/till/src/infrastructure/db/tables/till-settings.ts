@@ -22,6 +22,9 @@ export const tillSettings = appSchema.table('till_settings', {
   vatAccountId: accountIdColumn('vat_account_id').notNull(),
   consumptionTaxAccountId: accountIdColumn('consumption_tax_account_id').notNull(),
   cardReceivablesAccountId: accountIdColumn('card_receivables_account_id').notNull(),
+  // Migration 0003: for cash movements. Null until someone sets them.
+  safeAccountId: accountIdColumn('safe_account_id'),
+  paidOutAccountId: accountIdColumn('paid_out_account_id'),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -238,6 +238,32 @@ export async function takeNextNumber(
 }
 
 // ---------------------------------------------------------------------------
+// Racing copies of one request.
+// ---------------------------------------------------------------------------
+
+/**
+ * Run the transactional part of a request, and once more if it met a
+ * unique index that stops a racing copy of the same request (`isRace`).
+ *
+ * In that case the transaction was rolled back whole and the other
+ * copy's work is committed. The second run starts from the top, and its
+ * own checks (the repeat check, "already cancelled", "already
+ * reversed") now find what the winner stored and answer accordingly.
+ */
+export async function withRaceRetry<T>(
+  db: Database,
+  inTx: (tx: TenantTx) => Promise<T>,
+  isRace: (e: unknown) => boolean,
+): Promise<T> {
+  try {
+    return await withTenantTx(db, inTx);
+  } catch (e: unknown) {
+    if (!isRace(e)) throw e;
+    return withTenantTx(db, inTx);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Commit, then fiscalize.
 // ---------------------------------------------------------------------------
 
@@ -264,11 +290,9 @@ export type IssuedReceipt = ReceiptWithDetails & {
  * Run the transactional part of issuing a receipt, then fiscalize what
  * it issued, after the commit and outside it (ADR 0022, decision 6).
  *
- * When the transaction meets one of the two unique indexes that stop a
- * racing copy (the same client request id, or a second cancellation of
- * the same receipt), it was rolled back whole and the other copy's
- * receipt is committed. The transactional part is then run once more:
- * its own checks now find that receipt and answer accordingly.
+ * A racing copy of the request (the same client request id, or a
+ * second cancellation of the same receipt) is handled by
+ * `withRaceRetry`.
  *
  * Whatever happens at fiscalization, the answer is `ok` with the
  * receipt as it then is.
@@ -279,13 +303,7 @@ export async function commitThenFiscalize<E>(
   businessUnitId: BusinessUnitId,
   issueInTx: (tx: TenantTx) => Promise<Result<IssuedInTx, E>>,
 ): Promise<Result<IssuedReceipt, E>> {
-  let outcome: Result<IssuedInTx, E>;
-  try {
-    outcome = await withTenantTx(db, issueInTx);
-  } catch (e: unknown) {
-    if (!isReceiptRaceViolation(e)) throw e;
-    outcome = await withTenantTx(db, issueInTx);
-  }
+  const outcome = await withRaceRetry(db, issueInTx, isReceiptRaceViolation);
   if (!isOk(outcome)) return err(outcome.error);
 
   const { details, repeated } = outcome.value;

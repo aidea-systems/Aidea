@@ -17,8 +17,15 @@ import {
 } from './require-active-business-unit.js';
 import type { TillDeps } from './till-deps.js';
 
+/**
+ * The four accounts a sale needs are required. The two for cash
+ * movements may be left out or given as `null`; either way they are
+ * then not set afterwards, because this replaces the settings whole.
+ */
 export type SetTillSettingsInput = TillAccounts & {
   businessUnitId: BusinessUnitId;
+  safeAccountId?: AccountId | null;
+  paidOutAccountId?: AccountId | null;
 };
 
 type AccountType = AccountSummary['accountType'];
@@ -32,16 +39,24 @@ type AccountType = AccountSummary['accountType'];
  * (docs/domain-model.md, "Revenue and expenses by tag"). A VAT account
  * of type `revenue` would silently show tax as revenue; a revenue
  * account of any other type would show no revenue at all.
+ *
+ * The same holds for cash movements. Cash paid out of a drawer is meant
+ * to show as the venue's expense, so that account is an `expense`
+ * account; cash moved to or from the safe is neither income nor cost,
+ * so the safe is an `asset` account like the drawer it trades with
+ * (ADR 0022, "Cash movements").
  */
 export const TILL_ACCOUNT_TYPES: Readonly<Record<TillAccountRole, AccountType>> = {
   revenue: 'revenue',
   vat: 'liability',
   consumptionTax: 'liability',
   cardReceivables: 'asset',
+  safe: 'asset',
+  paidOut: 'expense',
 };
 
 /**
- * What can be wrong with one of the four accounts. `role` says which.
+ * What can be wrong with one of the accounts. `role` says which.
  * `TillAccountNotFound` also covers an account of another legal entity
  * or another tenant.
  */
@@ -60,10 +75,11 @@ export type TillAccountError =
 export type SetTillSettingsError = BusinessUnitGateError | TillAccountError;
 
 /**
- * Set where a business unit's sales go in the ledger: the four accounts
- * of docs/modules/till.md, "TillSettings". Creates the unit's settings
- * or replaces the accounts of the settings that are there; either way
- * all four are given.
+ * Set where a business unit's sales and cash movements go in the
+ * ledger: the accounts of docs/modules/till.md, "TillSettings". Creates
+ * the unit's settings or replaces the accounts of the settings that are
+ * there; either way the four a sale needs are given, and the two for
+ * cash movements are set to what is given or cleared.
  *
  * Each account must exist in the unit's legal entity, be active and
  * postable, and be of the type its role needs (`TILL_ACCOUNT_TYPES`).
@@ -86,12 +102,16 @@ export async function setTillSettings(
     const unit = await requireActiveBusinessUnit(tx, deps.businessUnits, input.businessUnitId);
     if (!isOk(unit)) return err(unit.error);
 
-    const chosen: ReadonlyArray<readonly [TillAccountRole, AccountId]> = [
+    const safeAccountId = input.safeAccountId ?? null;
+    const paidOutAccountId = input.paidOutAccountId ?? null;
+    const chosen: Array<readonly [TillAccountRole, AccountId]> = [
       ['revenue', input.revenueAccountId],
       ['vat', input.vatAccountId],
       ['consumptionTax', input.consumptionTaxAccountId],
       ['cardReceivables', input.cardReceivablesAccountId],
     ];
+    if (safeAccountId !== null) chosen.push(['safe', safeAccountId]);
+    if (paidOutAccountId !== null) chosen.push(['paidOut', paidOutAccountId]);
     for (const [role, accountId] of chosen) {
       const account = await deps.accounts.findAccount(tx, accountId);
       if (account === null || account.legalEntityId !== unit.value.legalEntityId) {
@@ -123,6 +143,8 @@ export async function setTillSettings(
       vatAccountId: input.vatAccountId,
       consumptionTaxAccountId: input.consumptionTaxAccountId,
       cardReceivablesAccountId: input.cardReceivablesAccountId,
+      safeAccountId,
+      paidOutAccountId,
     });
     return ok(settings);
   });

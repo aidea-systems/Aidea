@@ -3,6 +3,7 @@ import type { TenantTx } from '@bi/db';
 import { eq, sql } from 'drizzle-orm';
 import {
   type TillAccounts,
+  type TillCashAccounts,
   type TillSettings,
   rowToTillSettings,
 } from '../../domain/till-settings.js';
@@ -22,15 +23,17 @@ export async function findTillSettings(
   return row ? rowToTillSettings(row) : null;
 }
 
-export type TillSettingsWriteData = TillAccounts & {
-  tenantId: string;
-  businessUnitId: BusinessUnitId;
-  legalEntityId: LegalEntityId;
-};
+export type TillSettingsWriteData = TillAccounts &
+  TillCashAccounts & {
+    tenantId: string;
+    businessUnitId: BusinessUnitId;
+    legalEntityId: LegalEntityId;
+  };
 
 /**
- * Write the one row of a business unit: insert it, or replace the four
- * accounts of the row that is there. `metadata` and `created_at` of an
+ * Write the one row of a business unit: insert it, or replace the
+ * accounts of the row that is there, the two optional ones included (a
+ * `null` clears one). `metadata` and `created_at` of an
  * existing row are kept.
  */
 export async function writeTillSettings(
@@ -42,6 +45,8 @@ export async function writeTillSettings(
     vatAccountId: data.vatAccountId,
     consumptionTaxAccountId: data.consumptionTaxAccountId,
     cardReceivablesAccountId: data.cardReceivablesAccountId,
+    safeAccountId: data.safeAccountId,
+    paidOutAccountId: data.paidOutAccountId,
   };
   const written = await tx
     .insert(tillSettings)

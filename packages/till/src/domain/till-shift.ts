@@ -11,6 +11,7 @@ import {
   sub,
 } from '@bi/core';
 import type { tillShifts } from '../infrastructure/db/tables/till-shifts.js';
+import type { CashMovementKind } from './cash-movement.js';
 import type { PaymentMethod } from './receipt.js';
 
 /**
@@ -79,9 +80,10 @@ export type TillShift = {
 };
 
 /**
- * What a shift's receipts add up to. For an open shift these are the
- * figures so far; for a closed one they never change, because its
- * receipts cannot and no receipt can join it.
+ * What a shift's receipts and cash movements add up to. For an open
+ * shift these are the figures so far; for a closed one they never
+ * change, because its receipts and movements cannot and none can join
+ * it.
  *
  * Every amount counts a cancellation with its negative sign, so
  * `total` is what was actually taken. `saleCount` and
@@ -116,11 +118,25 @@ export type TillShiftTotals = {
     readonly cancellationCount: number;
     readonly total: Money;
   }>;
-  /** The float, plus what was taken in cash: what should be in the drawer now. */
+  /**
+   * One entry per kind of cash movement, also when there was none.
+   * `count` is the movements that stand (a reversed one is not
+   * counted); `total` is what they add up to, always zero or more.
+   */
+  readonly cashMovements: ReadonlyArray<{
+    readonly kind: CashMovementKind;
+    readonly count: number;
+    readonly total: Money;
+  }>;
+  /**
+   * What should be in the drawer now: the float, plus what was taken in
+   * cash, plus cash brought in from the safe, minus cash taken to the
+   * safe, minus cash paid out.
+   */
   readonly expectedCash: Money;
 };
 
-/** A shift with what its receipts add up to: the report of a shift. */
+/** A shift with what its receipts and cash movements add up to: the report of a shift. */
 export type TillShiftWithTotals = {
   readonly shift: TillShift;
   readonly totals: TillShiftTotals;

@@ -4,7 +4,7 @@ The prose model for the `till` module. Code implements this document; when they 
 
 `till` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `catalog` (what is sold), `org` (where, and by whom) and `financial` (tax classes, cash registers, the ledger).
 
-**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, shifts, issuing a receipt, cancelling a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
+**Status.** Written 2026-12-07, before the code. Built 2026-12-08: settings, registers, shifts, cash movements, issuing a receipt, cancelling a receipt, the fiscalization port with its simulator, and reading receipts. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -17,6 +17,7 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - **TillSettings** - per business unit: the ledger accounts a sale posts to.
 - **TillRegister** - a cash register the business unit sells from.
 - **TillShift** - from counting the cash in a register's drawer in, to counting it out.
+- **CashMovement** - cash put into or taken out of a drawer during a shift, without a sale.
 - **Receipt** - one sale, with its lines and its tax breakdown; or the cancellation of one.
 - **Fiscal record** - on the receipt: what fiscalization has done with it.
 
@@ -47,13 +48,16 @@ It is a capability, not a kind of business. A cafe, a restaurant, a night club a
 - `vat_account_id` - VAT inside the prices is credited here.
 - `consumption_tax_account_id` - consumption tax inside the prices is credited here.
 - `card_receivables_account_id` - a sale paid by card is debited here: money the card acquirer owes.
+- `safe_account_id` - optional. Where cash taken out of a drawer goes and where cash brought into one comes from: the safe.
+- `paid_out_account_id` - optional. What cash paid out of a drawer is booked to.
 - `metadata`, `created_at`, `updated_at`.
 
 **Invariants.**
 
-- All four accounts belong to the unit's legal entity. The database enforces it with composite foreign keys.
+- Every account belongs to the unit's legal entity. The database enforces it with composite foreign keys.
+- The first four are required. The last two are for cash movements and may be left out; then the kinds of movement that need them are refused.
 - Each account is active and postable when it is set. Whether it still is, the ledger checks at every posting.
-- Each account is of the type its part needs: the revenue account is a `revenue` account, the two tax accounts are `liability` accounts, the card account is an `asset` account. This is what keeps the owner's overview right: it counts as revenue what is credited to revenue accounts and nothing else, so tax on a revenue account would be shown as takings, and revenue on any other account would not be shown at all.
+- Each account is of the type its part needs: the revenue account is a `revenue` account, the two tax accounts are `liability` accounts, the card account is an `asset` account, the safe account is an `asset` account, the paid-out account is an `expense` account. This is what keeps the owner's overview right: it counts as revenue what is credited to revenue accounts and nothing else, so tax on a revenue account would be shown as takings, and revenue on any other account would not be shown at all.
 - The row is never deleted. Accounts are changed by an edit, which decides where sales go from then on; entries already posted keep their accounts.
 
 **Why not accounts per tax class or per article group.** The owner's breakdown by article group and hour comes from the receipt lines, not from the ledger, and one VAT account and one consumption tax account are what the seeded chart has. An accountant who wants VAT split by rate gets it from the receipt tax lines. Accounts per rate can be added when someone needs them in the ledger itself.
@@ -94,7 +98,7 @@ The law does not know shifts: the Fiscalization Act has no rule on an opening fl
 - `opened_at`, `opened_by_staff_member_id`, `opened_by_name` - when and by whom; the name is copied, like the operator's name on a receipt.
 - `opening_float` - the cash in the drawer when the shift is opened, as counted by whoever opens it. Zero is allowed.
 - `closed_at`, `closed_by_staff_member_id`, `closed_by_name` - set when the shift is closed.
-- `expected_cash` - what should be in the drawer at closing: the float, plus cash sales, minus cash cancellations.
+- `expected_cash` - what should be in the drawer at closing: the float, plus cash sales, minus cash cancellations, plus cash brought in from the safe, minus cash taken to the safe, minus cash paid out.
 - `counted_cash` - what was counted.
 - `closing_note` - 1 to 500 characters. Required when the count differs from the expected amount.
 - `created_at`.
@@ -113,13 +117,62 @@ There is no `is_active`: a shift is open until it is closed, and then closed for
 
 - **Open.** A logged-in staff member (an OIB is not needed for this) opens a shift on a register and gives the float. The unit's till must be set up and the register must be one a sale could be made from, so that a till that cannot sell says so at the start of the day and not at the first guest. Refused when the register already has an open shift.
 - **Close.** A logged-in staff member, not necessarily the one who opened it, gives the counted cash. The expected amount is worked out at that moment and stored with the count. When the two differ, a note is required. Closing is always possible: it asks nothing of the register's state.
-- **Totals.** For a shift, open or closed: how many sales and cancellations; the total by payment method; net amount and taxes, and the tax per pair of rates; the total per staff member; the expected cash. For a closed shift these never change, because its receipts cannot.
+- **Totals.** For a shift, open or closed: how many sales and cancellations; the total by payment method; net amount and taxes, and the tax per pair of rates; the total per staff member; the cash movements per kind; the expected cash. For a closed shift these never change, because its receipts and movements cannot.
 
 Opening and closing take the register's numbering lock, the one a sale takes, so a shift cannot be closed in the middle of a sale.
 
 A shift is not closed by the clock. It stays open until someone closes it and may run past midnight; each receipt keeps its own business day.
 
-**Not built.** Cash taken out of the drawer or put into it during a shift (paying a supplier, the owner taking the day's cash, change brought in): until that exists, such cash shows up as a difference and has to be explained in the note. Checking the cash maximum. Booking a difference to the ledger. Closing by the clock. A report for the whole day across registers. A blind count, where the person counting does not see the expected amount: it needs permissions per staff member.
+**Not built.** Checking the cash maximum. Booking a difference to the ledger. Closing by the clock. A report for the whole day across registers. A blind count, where the person counting does not see the expected amount: it needs permissions per staff member.
+
+## CashMovement
+
+**Purpose.** Cash that goes into or out of a register's drawer during a shift without a sale: the owner takes the morning's cash to the safe, change is brought in, the window cleaner is paid from the drawer. Each is recorded when it happens, so that at closing the cash that should be in the drawer is the cash that should be there, and a difference means something.
+
+The Act requires every payout of cash to a citizen to be recorded (ADR 0022, "Cash movements"). This is that record on our side.
+
+**Kinds.**
+
+- `to_safe` - cash taken out of the drawer to the safe or the bank. Also what the owner taking cash for himself is: it is not an expense of the venue.
+- `from_safe` - cash brought into the drawer from the safe, such as change.
+- `paid_out` - cash paid out of the drawer for something. It needs a description of what for.
+
+**Fields.**
+
+- `id` - UUID. `TillCashMovementId` in `@bi/core`.
+- `business_unit_id`, `legal_entity_id`, `till_register_id`.
+- `shift_id` - the till shift it happened in.
+- `kind`.
+- `currency`, `amount` - positive on a movement; negative on the record that reverses one.
+- `description` - 1 to 500 characters. Required for `paid_out`.
+- `occurred_at` - the server's clock.
+- `staff_member_id`, `staff_name` - who recorded it; the name is copied.
+- `client_request_id` - a UUID the client makes up, as for a sale.
+- `transaction_id` - the ledger entry.
+- `reverses_movement_id`, `reversal_reason` - on a reversal only: the movement it takes back, and why.
+- `created_at`.
+
+**Invariants.**
+
+- A movement is recorded only while its register has an open shift, and belongs to that shift. The database refuses one for a closed shift.
+- A movement is never edited or deleted; the application's roles can only insert. A wrong one is reversed by a second record: the same kind, the amount with the opposite sign, a reason. A movement is reversed at most once, a reversal cannot be reversed, and both are in the same shift.
+- **A movement can be reversed only while its shift is still open.** Once the shift is closed, its count has been made against what was recorded; a correction then would change a closed shift's figures. What was wrong is explained in the closing note.
+- `(business_unit_id, client_request_id)` is unique: the same request sent twice records one movement.
+- Every movement has exactly one ledger entry; a reversal's entry is the reversal of the entry it takes back.
+
+**The ledger.** Posted in the same transaction, dated with the business day, with the receipt-like cause `module_document` (module `till`, the movement's id). The drawer's side is always the register's linked account, and that leg names the register.
+
+- `to_safe`: debit the safe account, credit the register.
+- `from_safe`: debit the register, credit the safe account.
+- `paid_out`: debit the paid-out account, credit the register.
+
+The safe account and the paid-out account are in the till's settings. A kind whose account is not set is refused.
+
+**What the owner sees.** The paid-out account is an expense account, so a payout shows in the owner's overview as an expense of that venue on that day. Moving cash to or from the safe is between two asset accounts and changes nothing there. That is why cash the owner takes for himself must be recorded as `to_safe`: recorded as `paid_out` it would show as a cost.
+
+**Operations.** Anyone logged in at the till may record a movement or reverse one; an OIB is not needed. Both take the register's numbering lock, like a sale and like closing a shift, so a movement is either in a shift's count or refused.
+
+**Not built.** A choice of expense category per payout (everything paid out goes to one account, for the accountant to sort); attaching the supplier's receipt; the limit of 700 EUR on cash paid to another business, which the till cannot check because it does not know who is paid; cash received that is not a sale; an owner's approval.
 
 ## Receipt
 
@@ -226,7 +279,7 @@ Every till route for that business unit answers `403 module_not_enabled`, reads 
 
 Under the business unit and behind the module guard, `/v1/business-units/:unitId/till/`:
 
-- `GET`, `PUT settings` - the four accounts.
+- `GET`, `PUT settings` - the four accounts, and optionally the safe and the paid-out account.
 - `GET`, `POST registers`; `POST registers/:id/deactivate`, `/reactivate`; `PUT registers/:id/years/:year` - the first number of a year. A register comes with the cash register behind it and `canSell`.
 - `POST receipts` - issue. The staff session token travels in the header `x-staff-session`. 201 for a new receipt, 200 with `"repeated": true` for a repeated request. A missing or invalid staff session is 403, never 401.
 - `POST receipts/:id/cancel` - cancel, with `reason` and `clientRequestId`. Answers like a sale, with the cancellation.
@@ -234,13 +287,16 @@ Under the business unit and behind the module guard, `/v1/business-units/:unitId
 - `POST registers/:id/shifts` - open a shift, with `openingFloat`. `GET registers/:id/shifts/current` - the open shift with its totals, or 404.
 - `POST shifts/:id/close` - close, with `countedCash` and, when it differs from the expected amount, `note`.
 - `GET shifts`, `GET shifts/:id` - newest first; filters `tillRegisterId`, `status`. One shift comes with its totals.
+- `POST registers/:id/cash-movements` - record one, with `kind`, `amount`, `description` and `clientRequestId`. `POST cash-movements/:id/reverse` - take one back, with `reason` and `clientRequestId`. Both answer 201, or 200 with `"repeated": true`.
+- `GET cash-movements` - newest first; filters `shiftId`, `tillRegisterId`, `kind`.
 
 Amounts are integer minor units. A PIN never appears on a till route. The operator's OIB is stored for the tax authority and is not returned. A receipt handled by the simulator carries the sentence it must be shown with in `fiscal.notice`.
 
 ## Deferred
 
 - Taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation, and changing a receipt's payment method without cancelling it.
-- Cash taken out of or put into a drawer during a shift, the cash maximum, booking a count's difference, closing a shift by the clock, a day's report across registers, a blind count.
+- The cash maximum, booking a count's difference, closing a shift by the clock, a day's report across registers, a blind count.
+- An expense category per payout, the supplier's receipt, the 700 EUR limit on cash paid to a business, cash received that is not a sale.
 - Tips. The law requires them to be reported, as a message of their own tied to a fiscalized receipt.
 - Tables and tabs, and the pre-bill, which must carry »OVO NIJE FISKALIZIRANI RAČUN«.
 - Discounts, consumption on the house, receipts for a buyer with an OIB, packaging deposit.

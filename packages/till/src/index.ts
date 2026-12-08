@@ -14,6 +14,7 @@ export { tillRegisters } from './infrastructure/db/tables/till-registers.js';
 export { tillRegisterYears } from './infrastructure/db/tables/till-register-years.js';
 export { receipts } from './infrastructure/db/tables/receipts.js';
 export { tillShifts } from './infrastructure/db/tables/till-shifts.js';
+export { tillCashMovements } from './infrastructure/db/tables/till-cash-movements.js';
 export { receiptLines } from './infrastructure/db/tables/receipt-lines.js';
 export { receiptTaxes } from './infrastructure/db/tables/receipt-taxes.js';
 
@@ -22,8 +23,17 @@ export {
   TILL_ACCOUNT_ROLES,
   type TillAccountRole,
   type TillAccounts,
+  type TillCashAccounts,
   type TillSettings,
 } from './domain/till-settings.js';
+export {
+  CASH_MOVEMENT_DRAWER_SIGN,
+  CASH_MOVEMENT_KINDS,
+  CASH_MOVEMENT_TEXT_MAX_LENGTH,
+  type CashMovement,
+  type CashMovementKind,
+  parseCashMovementKind,
+} from './domain/cash-movement.js';
 export {
   NUMBER_YEAR_MAX,
   NUMBER_YEAR_MIN,
@@ -152,6 +162,26 @@ export {
   type CloseTillShiftInput,
   closeTillShift,
 } from './services/close-till-shift.js';
+export {
+  DEFAULT_CASH_MOVEMENT_LIST_LIMIT,
+  MAX_CASH_MOVEMENT_LIST_LIMIT,
+  type CashMovementCursor,
+  type CashMovementListFilters,
+  type CashMovementPage,
+  findCashMovementById,
+  listCashMovements,
+} from './infrastructure/repositories/cash-movement-repository.js';
+export {
+  type RecordCashMovementError,
+  type RecordCashMovementInput,
+  type RecordedCashMovement,
+  recordCashMovement,
+} from './services/record-cash-movement.js';
+export {
+  type ReverseCashMovementError,
+  type ReverseCashMovementInput,
+  reverseCashMovement,
+} from './services/reverse-cash-movement.js';
 export {
   type IssueReceiptError,
   type IssueReceiptInput,

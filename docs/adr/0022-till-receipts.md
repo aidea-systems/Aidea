@@ -152,3 +152,21 @@ Left open above ("Shifts and cash"); decided with the user on 2026-12-08, after 
 - **Cash taken out or put in during a shift is not recorded yet**, on the user's decision: it is to be built next, together with its ledger side, and until then it shows as a difference.
 
 **Not decided.** The cash maximum (the amount per category of taxpayer is in the rulebook), a day's closing across registers, and a blind count, which needs permissions per staff member.
+
+## Cash movements (2026-12-08)
+
+Left out of "Shifts" on purpose and decided with the user the same day.
+
+**What the law says.** Every payout of cash to a citizen must be recorded (Act čl. 30 st. 5). Cash may be paid to another taxpayer only up to 700,00 EUR per receipt (čl. 30 st. 3). Nothing else in the Act concerns cash leaving a till during the day; the cash maximum is about what stays at the end of it.
+
+**Decisions.**
+
+- **Three kinds**: taken to the safe, brought from the safe, paid out. Each is a record on the register's open shift and a ledger entry in the same transaction, and each counts in the cash the shift expects at closing.
+- **Two accounts in the till's settings, without waiting for the accountant.** Chosen by the user: a safe account, and one account for everything paid out, for the accountant to sort. Both are settings and can be pointed elsewhere when the accountant has spoken. Both are optional, so a venue that never moves cash this way sets neither.
+- **A payout is the venue's expense in the owner's overview.** Chosen by the user. The paid-out account must be an expense account. The alternative was a neutral holding account; in a management ledger that nobody re-books, a payout parked there would never reach the owner's figures. The cost: cash the owner takes for himself has to be recorded as "to the safe", or it shows as a cost. The screen that records a movement has to say so.
+- **Cash to and from the safe is not income or cost**: both sides are asset accounts.
+- **Wrong entries are reversed, not edited, and only while the shift is open.** A reversal is a second record with the opposite sign and a reason; in the ledger it is the reversal of the first entry. After the shift is closed its count stands against what was recorded, so nothing recorded in it changes.
+- **The 700 EUR limit is not enforced.** The till does not know whether the person paid is a business. The limit is written where a payout is described.
+- **Booking cash out of a register ends a drift.** Until now the ledger's balance of a register's account only grew, because sales debited it and nothing ever credited it.
+
+**Not decided.** An expense category per payout, attaching the supplier's receipt, and cash received that is not a sale.

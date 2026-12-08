@@ -41,6 +41,7 @@ export async function cleanupTillTestData(superuserDb: Database): Promise<void> 
       'receipt_taxes',
       'receipt_lines',
       'receipts',
+      'till_cash_movements',
       'till_shifts',
       'till_register_years',
       'till_registers',

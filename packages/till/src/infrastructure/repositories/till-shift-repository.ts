@@ -9,11 +9,13 @@ import {
   add,
   isOk,
   money,
+  multiply,
   parseBasisPoints,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import { type SQL, and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { CASH_MOVEMENT_DRAWER_SIGN, CASH_MOVEMENT_KINDS } from '../../domain/cash-movement.js';
 import { sumOf } from '../../domain/money-sum.js';
 import { PAYMENT_METHODS } from '../../domain/receipt.js';
 import {
@@ -24,6 +26,7 @@ import {
 } from '../../domain/till-shift.js';
 import { receiptTaxes } from '../db/tables/receipt-taxes.js';
 import { receipts } from '../db/tables/receipts.js';
+import { tillCashMovements } from '../db/tables/till-cash-movements.js';
 import { tillShifts } from '../db/tables/till-shifts.js';
 
 export const DEFAULT_SHIFT_LIST_LIMIT = 50;
@@ -229,9 +232,9 @@ export async function findLastReceiptTimeOfShift(
 }
 
 /**
- * What the receipts of a shift add up to (`TillShiftTotals`). Three
- * aggregate queries over the shift's receipts; every cancellation
- * counts with its negative amounts.
+ * What the receipts and cash movements of a shift add up to
+ * (`TillShiftTotals`). Four aggregate queries; every cancellation and
+ * every reversal counts with its negative amounts.
  *
  * For an open shift, read this under the register's numbering lock when
  * the answer has to be exact (closing does); otherwise it is the figure
@@ -290,6 +293,22 @@ export async function computeTillShiftTotals(
     .groupBy(receipts.staffMemberId)
     .orderBy(sql`max(${receipts.operatorName})`, receipts.staffMemberId);
 
+  const movementRows = await tx
+    .select({
+      kind: tillCashMovements.kind,
+      // A reversal takes one movement back out of the count.
+      count: sql<number>`(count(*) filter (where ${tillCashMovements.reversesMovementId} is null) - count(*) filter (where ${tillCashMovements.reversesMovementId} is not null))::int`,
+      total: sumAsText(tillCashMovements.amount),
+    })
+    .from(tillCashMovements)
+    .where(eq(tillCashMovements.shiftId, shift.id))
+    .groupBy(tillCashMovements.kind);
+
+  const cashMovements = CASH_MOVEMENT_KINDS.map((kind) => {
+    const row = movementRows.find((r) => r.kind === kind);
+    return { kind, count: row?.count ?? 0, total: m(row?.total ?? '0') };
+  });
+
   const countOf = (kind: string): number =>
     byKindAndMethod.filter((r) => r.kind === kind).reduce((n, r) => n + r.count, 0);
 
@@ -302,8 +321,15 @@ export async function computeTillShiftTotals(
   }));
   const cash = byPaymentMethod.find((p) => p.paymentMethod === 'cash');
   if (cash === undefined) throw new Error('computeTillShiftTotals: no cash total');
-  const expectedCash = add(shift.openingFloat, cash.total);
-  if (!isOk(expectedCash)) throw new Error('computeTillShiftTotals: mixed currencies');
+  // The float, what was taken in cash, and each kind of movement with
+  // the sign of what it does to the drawer.
+  const expectedCash = sumOf(currency, [
+    shift.openingFloat,
+    cash.total,
+    ...cashMovements.map((movement) =>
+      multiply(movement.total, CASH_MOVEMENT_DRAWER_SIGN[movement.kind]),
+    ),
+  ]);
 
   return {
     saleCount: countOf('sale'),
@@ -340,6 +366,7 @@ export async function computeTillShiftTotals(
       cancellationCount: r.cancellationCount,
       total: m(r.total),
     })),
-    expectedCash: expectedCash.value,
+    cashMovements,
+    expectedCash,
   };
 }

@@ -308,11 +308,15 @@ export type VenueAccounts = {
   revenue: AccountId;
   vat: AccountId;
   consumptionTax: AccountId;
+  /** For cash movements: the safe, and what is paid out of a drawer. */
+  safe: AccountId;
+  paidOut: AccountId;
 };
 
 /**
  * One company with one cafe that is ready to sell: chart accounts, till
- * settings, premises `POSL1` with register `1` attached to the cafe,
+ * settings (the two accounts for cash movements included), premises
+ * `POSL1` with register `1` attached to the cafe,
  * two tax classes, three articles, a waiter with an OIB who is logged
  * in, and a shift she has opened on the register with a float of 50.00
  * (`shift` is null when the venue was asked for without one).
@@ -353,6 +357,8 @@ export async function venue(
     revenue: await account(db, asA, company, '7500', 'revenue'),
     vat: await account(db, asA, company, '2400', 'liability'),
     consumptionTax: await account(db, asA, company, '2410', 'liability'),
+    safe: await account(db, asA, company, '1010', 'asset'),
+    paidOut: await account(db, asA, company, '6290', 'expense'),
   };
   const cafe = await businessUnit(db, asA, company, 'Caffe bar Centar');
   must(
@@ -364,6 +370,8 @@ export async function venue(
         vatAccountId: accounts.vat,
         consumptionTaxAccountId: accounts.consumptionTax,
         cardReceivablesAccountId: accounts.cardReceivables,
+        safeAccountId: accounts.safe,
+        paidOutAccountId: accounts.paidOut,
       }),
     ),
   );

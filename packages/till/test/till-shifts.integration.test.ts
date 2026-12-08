@@ -400,6 +400,11 @@ describe('what a shift adds up to', () => {
           total: eur(350n),
         },
       ],
+      cashMovements: [
+        { kind: 'to_safe', count: 0, total: eur(0n) },
+        { kind: 'from_safe', count: 0, total: eur(0n) },
+        { kind: 'paid_out', count: 0, total: eur(0n) },
+      ],
       // The float of 50.00 and the cash that stayed: 11.30.
       expectedCash: eur(6130n),
     });
@@ -420,6 +425,11 @@ describe('what a shift adds up to', () => {
       ],
       taxes: [],
       byStaffMember: [],
+      cashMovements: [
+        { kind: 'to_safe', count: 0, total: eur(0n) },
+        { kind: 'from_safe', count: 0, total: eur(0n) },
+        { kind: 'paid_out', count: 0, total: eur(0n) },
+      ],
       expectedCash: eur(5000n),
     });
   });
