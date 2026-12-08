@@ -61,8 +61,16 @@ async function seedLegalEntity(tenantId: string, oib: string, name = 'Period API
   });
 }
 
+/**
+ * The app's clock. It stands long after every period these tests close,
+ * so the rule on when a period may be closed does not interfere; the
+ * test of that rule moves it.
+ */
+const LONG_AFTER = new Date('2030-01-01T00:00:00.000Z');
+let now = LONG_AFTER;
+
 beforeAll(async () => {
-  ({ app, serviceDb, userDb, superuserDb } = await buildTestApp());
+  ({ app, serviceDb, userDb, superuserDb } = await buildTestApp({ clock: () => now }));
 
   await serviceDb
     .insert(tenants)
@@ -96,6 +104,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await cleanupTestData(superuserDb);
+  now = LONG_AFTER;
 });
 
 async function getJson<T>(token: string, url: string): Promise<{ status: number; body: T }> {
@@ -444,6 +453,37 @@ describe('POST /v1/periods/:id/close', () => {
     expect(res.body.status).toBe('closed');
     expect(res.body.closedAt).not.toBeNull();
     expect(res.body.closedBy).toBe(USER_A);
+  });
+
+  it('answers 409 PeriodNotYetClosable until two days after the last day', async () => {
+    const token = await signTestJwt(USER_A);
+    const le = await seedLegalEntity(TENANT_A, OIB_RAW_A);
+    const period = await createPeriodViaApi(token, {
+      legalEntityId: le.id,
+      periodKind: 'month',
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+    });
+
+    now = new Date('2026-02-01T23:00:00.000Z');
+    const tooEarly = await postJson<{
+      error: string;
+      id: string;
+      endDate: string;
+      closableFrom: string;
+    }>(token, `/v1/periods/${period.id}/close`, {});
+    expect(tooEarly.status).toBe(409);
+    expect(tooEarly.body).toEqual({
+      error: 'PeriodNotYetClosable',
+      id: period.id,
+      endDate: '2026-01-31',
+      closableFrom: '2026-02-02',
+    });
+
+    now = new Date('2026-02-02T00:00:00.000Z');
+    const closed = await postJson<PeriodResponse>(token, `/v1/periods/${period.id}/close`, {});
+    expect(closed.status).toBe(200);
+    expect(closed.body.status).toBe('closed');
   });
 
   it('returns 409 CannotClosePeriodWithOpenSubperiods when contained finer-kind period is still open', async () => {

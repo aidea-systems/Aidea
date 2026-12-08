@@ -27,6 +27,9 @@ import {
   ensureTestTenants,
 } from './helpers/test-tenants.js';
 
+/** A clock long after every period these tests close, so the not-before rule never interferes. */
+const LATER = { clock: () => new Date('2030-01-01T00:00:00.000Z') };
+
 let userDb: Database;
 let serviceDb: Database;
 let superuserDb: Database;
@@ -83,7 +86,7 @@ async function closeMonth(year: number, month: number, lastDay: number): Promise
       endDate: day(year, month, lastDay),
     });
     if (!isOk(created)) throw new Error(`closeMonth: ${JSON.stringify(created.error)}`);
-    const closed = await closePeriod(userDb, created.value.id);
+    const closed = await closePeriod(userDb, LATER, created.value.id);
     if (!isOk(closed)) throw new Error(`closeMonth: ${JSON.stringify(closed.error)}`);
   });
 }

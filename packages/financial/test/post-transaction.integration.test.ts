@@ -49,6 +49,9 @@ import {
   ensureTestTenants,
 } from './helpers/test-tenants.js';
 
+/** A clock long after every period these tests close, so the not-before rule never interferes. */
+const LATER = { clock: () => new Date('2030-01-01T00:00:00.000Z') };
+
 const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
 
 let userDb: Database;
@@ -116,8 +119,8 @@ async function openMonth(year: number, month: number, lastDay: number) {
   return r.value;
 }
 
-async function closeOk(periodId: Parameters<typeof closePeriod>[1]): Promise<void> {
-  const r = await as(ACTOR_A, () => closePeriod(userDb, periodId));
+async function closeOk(periodId: Parameters<typeof closePeriod>[2]): Promise<void> {
+  const r = await as(ACTOR_A, () => closePeriod(userDb, LATER, periodId));
   if (!isOk(r)) throw new Error(`closeOk: ${JSON.stringify(r.error)}`);
 }
 
@@ -472,6 +475,19 @@ describe('postTransaction: accounting periods', () => {
     });
   });
 
+  it('still accepts a sale for last night when someone tries to close the month too early', async () => {
+    // 1 February, 02:00. A night club's business day is still 31 January.
+    const january = await openMonth(2026, 1, 31);
+    const earlyMorning = { clock: () => new Date('2026-02-01T02:00:00.000Z') };
+
+    const closing = await as(ACTOR_A, () => closePeriod(userDb, earlyMorning, january.id));
+    expect(isErr(closing) && closing.error.kind).toBe('PeriodNotYetClosable');
+
+    // So the sale, dated with its business day, is not refused by bookkeeping.
+    const posted = await post(userDb, sale({ effectiveDate: day(2026, 1, 31) }));
+    expect(isOk(posted)).toBe(true);
+  });
+
   it('makes closing a period wait for a posting that is in flight', async () => {
     const march = await openMonth(2026, 3, 31);
 
@@ -496,7 +512,7 @@ describe('postTransaction: accounting periods', () => {
     await posted;
 
     let closeFinished = false;
-    const closing = as(ACTOR_A, () => closePeriod(userDb, march.id)).then((r) => {
+    const closing = as(ACTOR_A, () => closePeriod(userDb, LATER, march.id)).then((r) => {
       closeFinished = true;
       return r;
     });

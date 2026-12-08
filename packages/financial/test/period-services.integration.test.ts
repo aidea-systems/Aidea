@@ -25,6 +25,9 @@ import {
   ensureTestTenants,
 } from './helpers/test-tenants.js';
 
+/** A clock long after every period these tests close, so the not-before rule never interferes. */
+const LATER = { clock: () => new Date('2030-01-01T00:00:00.000Z') };
+
 const OIB_LE = (() => {
   const r = parseOib('18683136487');
   if (!isOk(r)) throw new Error('fixture OIB invalid');
@@ -177,7 +180,7 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id, 'jan 2026 close'),
+      () => closePeriod(userDb, LATER, month.id, 'jan 2026 close'),
     );
     expect(isOk(r)).toBe(true);
     if (!isOk(r)) return;
@@ -203,7 +206,7 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     const closed = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     if (!isOk(closed)) throw new Error('first close failed');
     const updatedAtAfterFirst = closed.value.updatedAt.getTime();
@@ -211,7 +214,7 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     const second = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     expect(isOk(second)).toBe(true);
     if (!isOk(second)) return;
@@ -223,14 +226,14 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     const first = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id, 'first close'),
+      () => closePeriod(userDb, LATER, month.id, 'first close'),
     );
     if (!isOk(first)) throw new Error('first close failed');
     const closedAtFirst = first.value.closedAt;
 
     const second = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id, 'late note from auditor'),
+      () => closePeriod(userDb, LATER, month.id, 'late note from auditor'),
     );
     expect(isOk(second)).toBe(true);
     if (!isOk(second)) return;
@@ -256,7 +259,7 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
@@ -264,7 +267,7 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
     );
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     expect(isOk(r)).toBe(true);
     if (!isOk(r)) return;
@@ -274,11 +277,111 @@ describe('closePeriod: monotonic transitions and idempotency', () => {
   it('PeriodNotFound when id does not exist', async () => {
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, '00000000-0000-0000-0000-0000000000bb' as PeriodId, 'reason'),
+      () =>
+        closePeriod(userDb, LATER, '00000000-0000-0000-0000-0000000000bb' as PeriodId, 'reason'),
     );
     expect(isErr(r)).toBe(true);
     if (!isErr(r)) return;
     expect(r.error.kind).toBe('PeriodNotFound');
+  });
+});
+
+describe('closePeriod: not before the period has ended', () => {
+  const asA = <T>(fn: () => Promise<T>): Promise<T> =>
+    runWithTenantContext({ tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] }, fn);
+  /** Close with the clock standing at `iso`. */
+  const closeAt = (iso: string, id: PeriodId, reason?: string) =>
+    asA(() => closePeriod(userDb, { clock: () => new Date(iso) }, id, reason));
+  const reread = (id: PeriodId) => asA(() => withTenantTx(userDb, (tx) => findPeriodById(tx, id)));
+
+  it('refuses until two days after the last day, and allows from then on', async () => {
+    const leId = await setupLE();
+    // January 2026 ends on the 31st, so it can be closed from 2 February.
+    const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
+
+    for (const tooEarly of [
+      '2026-01-15T12:00:00.000Z', // in the middle of the month
+      '2026-01-31T23:59:59.999Z', // its last day
+      '2026-02-01T00:00:00.000Z', // the day after: a night's business day may still be running
+      '2026-02-01T23:59:59.999Z',
+    ]) {
+      const refused = await closeAt(tooEarly, month.id);
+      expect(isErr(refused) && refused.error).toEqual({
+        kind: 'PeriodNotYetClosable',
+        id: month.id,
+        endDate: isoDate(2026, 1, 31),
+        closableFrom: isoDate(2026, 2, 2),
+      });
+    }
+
+    const closed = await closeAt('2026-02-02T00:00:00.000Z', month.id);
+    expect(isOk(closed) && closed.value.status).toBe('closed');
+  });
+
+  it('changes nothing when it refuses', async () => {
+    const leId = await setupLE();
+    const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
+
+    const refused = await closeAt('2026-02-01T10:00:00.000Z', month.id, 'too eager');
+
+    expect(isErr(refused)).toBe(true);
+    const after = await reread(month.id);
+    expect(after).toMatchObject({ status: 'open', closedAt: null, closedBy: null });
+    expect(after?.updatedAt.getTime()).toBe(month.updatedAt.getTime());
+    // Only the entry written at creation; the refused attempt left no trace.
+    expect(after?.metadata.status_history).toHaveLength(1);
+  });
+
+  it('steps over the end of a month and of a year when it works out the first closable day', async () => {
+    const leId = await setupLE();
+    const year = await createPeriodOk(leId, 'year', isoDate(2026, 1, 1), isoDate(2026, 12, 31));
+    const february = await createPeriodOk(leId, 'month', isoDate(2026, 2, 1), isoDate(2026, 2, 28));
+
+    const yearTooEarly = await closeAt('2027-01-01T12:00:00.000Z', year.id);
+    expect(isErr(yearTooEarly) && yearTooEarly.error).toMatchObject({
+      kind: 'PeriodNotYetClosable',
+      closableFrom: isoDate(2027, 1, 2),
+    });
+    const februaryTooEarly = await closeAt('2026-03-01T12:00:00.000Z', february.id);
+    expect(isErr(februaryTooEarly) && februaryTooEarly.error).toMatchObject({
+      closableFrom: isoDate(2026, 3, 2),
+    });
+  });
+
+  it('answers "not yet" before it looks at the periods inside', async () => {
+    const leId = await setupLE();
+    const year = await createPeriodOk(leId, 'year', isoDate(2026, 1, 1), isoDate(2026, 12, 31));
+    await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
+
+    // The year has an open month inside, which would also refuse it. A
+    // year that has not ended says so first, whatever its months are.
+    const refused = await closeAt('2026-06-01T00:00:00.000Z', year.id);
+    expect(isErr(refused) && refused.error.kind).toBe('PeriodNotYetClosable');
+  });
+
+  it('leaves a period that is already closed alone, whatever the clock says', async () => {
+    const leId = await setupLE();
+    const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
+    const closed = await closeAt('2026-02-02T08:00:00.000Z', month.id);
+    if (!isOk(closed)) throw new Error('unexpected err');
+
+    // A clock set back (or a second server whose clock is behind) must not un-close it or refuse.
+    const again = await closeAt('2026-01-20T00:00:00.000Z', month.id);
+    expect(isOk(again) && again.value.status).toBe('closed');
+    expect(isOk(again) && again.value.closedAt?.getTime()).toBe(closed.value.closedAt?.getTime());
+  });
+
+  it('stamps the history entry with the clock it was given', async () => {
+    const leId = await setupLE();
+    const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
+
+    const closed = await closeAt('2026-02-03T09:30:00.000Z', month.id, 'month end');
+
+    if (!isOk(closed)) throw new Error('unexpected err');
+    expect(closed.value.metadata.status_history).toMatchObject([
+      { event: 'create' },
+      { event: 'close', reason: 'month end', occurredAt: '2026-02-03T09:30:00.000Z' },
+    ]);
   });
 });
 
@@ -297,15 +400,15 @@ describe('closePeriod: close-order check', () => {
     );
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, quarter.id),
+      () => closePeriod(userDb, LATER, quarter.id),
     );
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, year.id),
+      () => closePeriod(userDb, LATER, year.id),
     );
     expect(isOk(r)).toBe(true);
     if (!isOk(r)) return;
@@ -318,7 +421,7 @@ describe('closePeriod: close-order check', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, year.id),
+      () => closePeriod(userDb, LATER, year.id),
     );
     expect(isErr(r)).toBe(true);
     if (!isErr(r)) return;
@@ -334,7 +437,7 @@ describe('closePeriod: close-order check', () => {
     const q1 = await createPeriodOk(leId, 'quarter', isoDate(2026, 1, 1), isoDate(2026, 3, 31));
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, year.id),
+      () => closePeriod(userDb, LATER, year.id),
     );
     expect(isErr(r)).toBe(true);
     if (!isErr(r)) return;
@@ -365,14 +468,14 @@ describe('closePeriod: close-order check', () => {
     for (const id of [m1.id, m2.id, m3.id]) {
       const r = await runWithTenantContext(
         { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-        () => closePeriod(userDb, id),
+        () => closePeriod(userDb, LATER, id),
       );
       if (!isOk(r)) throw new Error(`close month ${id} failed`);
     }
     // Close Q1.
     const closeQ1 = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, q1.id),
+      () => closePeriod(userDb, LATER, q1.id),
     );
     if (!isOk(closeQ1)) throw new Error('close Q1 failed');
 
@@ -380,7 +483,7 @@ describe('closePeriod: close-order check', () => {
     // containing m4 and q2 — but NOT m1/m2/m3 (closed) or q1 (closed).
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, year.id),
+      () => closePeriod(userDb, LATER, year.id),
     );
     expect(isErr(r)).toBe(true);
     if (!isErr(r)) return;
@@ -403,7 +506,7 @@ describe('lockPeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     const r = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
@@ -445,7 +548,7 @@ describe('lockPeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     const locked = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
@@ -468,7 +571,7 @@ describe('lockPeriod: monotonic transitions and idempotency', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     const first = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
@@ -561,7 +664,7 @@ describe('updatePeriodNotes', () => {
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id),
+      () => closePeriod(userDb, LATER, month.id),
     );
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
@@ -594,7 +697,7 @@ describe('Period services: status_history evolves correctly across transitions',
     const month = await createPeriodOk(leId, 'month', isoDate(2026, 1, 1), isoDate(2026, 1, 31));
     await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },
-      () => closePeriod(userDb, month.id, 'eom'),
+      () => closePeriod(userDb, LATER, month.id, 'eom'),
     );
     const final = await runWithTenantContext(
       { tenantId: FINANCIAL_TENANT_A, userId: FINANCIAL_USER_A, roles: [] },

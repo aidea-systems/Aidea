@@ -54,6 +54,8 @@ import {
  */
 export interface PeriodsRoutesOptions {
   userDb: Database;
+  /** The current time, for the rule on when a period may be closed. */
+  clock: () => Date;
 }
 
 export const periodsRoutes: FastifyPluginAsync<PeriodsRoutesOptions> = async (app, opts) => {
@@ -140,7 +142,12 @@ export const periodsRoutes: FastifyPluginAsync<PeriodsRoutesOptions> = async (ap
     if (!isOk(body)) {
       return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
     }
-    const result = await closePeriod(opts.userDb, path.id, body.value.reason);
+    const result = await closePeriod(
+      opts.userDb,
+      { clock: opts.clock },
+      path.id,
+      body.value.reason,
+    );
     return match(result, {
       ok: (p) => reply.code(200).send(serializePeriod(p)),
       err: (e) => {
@@ -152,6 +159,13 @@ export const periodsRoutes: FastifyPluginAsync<PeriodsRoutesOptions> = async (ap
               error: 'CannotClosePeriodWithOpenSubperiods',
               id: e.id,
               offendingPeriods: e.offendingPeriods,
+            });
+          case 'PeriodNotYetClosable':
+            return reply.code(409).send({
+              error: 'PeriodNotYetClosable',
+              id: e.id,
+              endDate: dateToIsoDateString(e.endDate),
+              closableFrom: dateToIsoDateString(e.closableFrom),
             });
         }
       },

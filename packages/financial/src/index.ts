@@ -354,7 +354,12 @@ export {
   type CreatePeriodError,
   createPeriod,
 } from './services/create-period.js';
-export { type ClosePeriodError, closePeriod } from './services/close-period.js';
+export {
+  type ClosePeriodDeps,
+  type ClosePeriodError,
+  PERIOD_CLOSE_MARGIN_DAYS,
+  closePeriod,
+} from './services/close-period.js';
 export { type LockPeriodError, lockPeriod } from './services/lock-period.js';
 export {
   type UpdatePeriodNotesError,

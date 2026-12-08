@@ -45,7 +45,8 @@ export interface BuildAppOptions {
    */
   modules?: { registry: ModuleRegistry; presets: readonly Preset[] };
   /**
-   * The current time, for the few places that need it (PIN lockouts).
+   * The current time, for the few places that need it (PIN lockouts,
+   * when a period may be closed).
    * Defaults to the real clock; tests pass their own so that time can
    * be moved instead of waited for.
    */
@@ -73,7 +74,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(partiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(accountsRoutes, { userDb: opts.userDb });
     await protectedScope.register(bankAccountsRoutes, { userDb: opts.userDb });
-    await protectedScope.register(periodsRoutes, { userDb: opts.userDb });
+    await protectedScope.register(periodsRoutes, { userDb: opts.userDb, clock });
     await protectedScope.register(sourceRecordsRoutes, { userDb: opts.userDb });
     await protectedScope.register(transactionsRoutes, { userDb: opts.userDb });
     await protectedScope.register(taxClassesRoutes, { userDb: opts.userDb });
