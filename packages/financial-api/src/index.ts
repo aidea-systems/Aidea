@@ -16,6 +16,7 @@ export type { TaxClassLookup, TaxClassSummary } from './tax-class-lookup.js';
 export type {
   LedgerPosting,
   PeriodNotOpenError,
+  PostTransactionSource,
   PostableSourceKind,
   PostedTransactionRef,
   PostTransactionError,

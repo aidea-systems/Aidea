@@ -239,6 +239,79 @@ describe('schema invariants — transactions reversal CHECKs', () => {
   });
 });
 
+describe('schema invariants — transactions module_document source (migration 0019)', () => {
+  const DOCUMENT = '00000000-0000-0000-0000-0000000d0c99';
+
+  /** A header-only insert; the balance trigger has nothing to check without legs. */
+  const insert = (
+    legalEntityId: string,
+    number: number,
+    sourceKind: string,
+    sourceModule: string | null,
+    sourceId: string | null,
+  ) =>
+    serviceDb.execute(
+      sql`INSERT INTO app.transactions (tenant_id, legal_entity_id, transaction_number, effective_date, currency, source_kind, source_module, source_id, status, created_by) VALUES (${FINANCIAL_TENANT_A}, ${legalEntityId}, ${number}, ${'2026-04-15'}::date, ${'EUR'}, ${sourceKind}, ${sourceModule}, ${sourceId}, ${'posted'}, ${FINANCIAL_USER_A})`,
+    );
+
+  const violationOf = async (run: () => Promise<unknown>): Promise<unknown> => {
+    try {
+      await run();
+    } catch (e: unknown) {
+      return e;
+    }
+    throw new Error('expected a constraint violation');
+  };
+
+  it('accepts module_document with a module and a document', async () => {
+    const le = await setupLE();
+    await insert(le.id, 1101, 'module_document', 'till', DOCUMENT);
+  });
+
+  it('rejects module_document without a module or without a document', async () => {
+    const le = await setupLE();
+    expectConstraintViolation(
+      await violationOf(() => insert(le.id, 1102, 'module_document', null, DOCUMENT)),
+      'transactions_module_document_source_check',
+    );
+    expectConstraintViolation(
+      await violationOf(() => insert(le.id, 1103, 'module_document', 'till', null)),
+      'transactions_module_document_source_check',
+    );
+  });
+
+  it('rejects a module on any other kind', async () => {
+    const le = await setupLE();
+    expectConstraintViolation(
+      await violationOf(() => insert(le.id, 1104, 'adjustment', 'till', null)),
+      'transactions_module_document_source_check',
+    );
+  });
+
+  it('rejects a module that is not in the module key format', async () => {
+    const le = await setupLE();
+    expectConstraintViolation(
+      await violationOf(() => insert(le.id, 1105, 'module_document', 'Till Module', DOCUMENT)),
+      'transactions_source_module_format_check',
+    );
+  });
+
+  it('rejects a second Transaction for one document, and allows the id under another module', async () => {
+    const le = await setupLE();
+    await insert(le.id, 1106, 'module_document', 'till', DOCUMENT);
+
+    const duplicate = await violationOf(() =>
+      insert(le.id, 1107, 'module_document', 'till', DOCUMENT),
+    );
+    expect(duplicate).toMatchObject({
+      code: '23505',
+      constraint_name: 'transactions_module_document_unique',
+    });
+
+    await insert(le.id, 1108, 'module_document', 'table-service', DOCUMENT);
+  });
+});
+
 describe('schema invariants — transactions transaction_number uniqueness per LE+year', () => {
   it('two rows with identical (legal_entity_id, year_of_effective_date, transaction_number) collide', async () => {
     const le = await setupLE();

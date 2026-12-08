@@ -203,6 +203,9 @@ function replyWithPostError(reply: FastifyReply, e: PostTransactionError): Fasti
     case 'AccountInactive':
     case 'AccountNotPostable':
     case 'AccountCurrencyMismatch':
+    // Not reachable from this route: a manual entry cannot name a
+    // module's document. Mapped so that the switch stays exhaustive.
+    case 'SourceDocumentAlreadyPosted':
       return reply.code(409).send({ error: e.kind, ...e });
     case 'PeriodNotOpen':
       return replyWithPeriodNotOpen(reply, e);
@@ -245,6 +248,7 @@ function serializeTransaction(t: Transaction): Record<string, unknown> {
     currency: t.currency,
     description: t.description,
     sourceKind: t.sourceKind,
+    sourceModule: t.sourceModule,
     sourceId: t.sourceId,
     status: t.status,
     reversesTransactionId: t.reversesTransactionId,

@@ -21,15 +21,17 @@ export type TransactionStatus = (typeof TRANSACTION_STATUSES)[number];
 /**
  * Closed enum values for `transactions.source_kind`. Single source of
  * truth for the cause discriminator at the application layer; mirrored
- * by the DB CHECK `transactions_source_kind_check` (migration 0015).
- * Full 10-value set ships from day one (matching the Currency precedent:
- * declare the closed set once even though some values aren't yet
- * reachable in Phase 2 because the originating entities — Invoice,
- * Payment — don't exist yet).
+ * by the DB CHECK `transactions_source_kind_check` (migration 0015,
+ * recreated by 0019). The set ships whole (matching the Currency
+ * precedent: declare the closed set once even though some values aren't
+ * yet reachable because the originating entities — Invoice, Payment —
+ * don't exist yet).
  *
  * Currently reachable: `'adjustment'`, `'opening_balance'`, `'system'`,
- * `'reversal'`. The remaining six land alongside their originating
- * entities in later sessions.
+ * `'reversal'`, and `'module_document'` (migration 0019): the one kind
+ * every operational module uses for a posting caused by one of its own
+ * documents, named by `source_module` and `source_id` (ADR 0022). The
+ * remaining six land alongside their originating entities.
  *
  * Adding a new value (per ADR 0012) requires updating both the DB CHECK
  * and the consistency CHECK that gates `'reversal'`
@@ -46,6 +48,7 @@ export const SOURCE_KINDS = [
   'fx_revaluation',
   'reversal',
   'system',
+  'module_document',
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
@@ -103,6 +106,9 @@ export const transactions = appSchema.table('transactions', {
   currency: text('currency').notNull(),
   description: text('description'),
   sourceKind: text('source_kind').$type<SourceKind>().notNull(),
+  // Set if and only if source_kind is 'module_document'
+  // (transactions_module_document_source_check, migration 0019).
+  sourceModule: text('source_module'),
   sourceId: uuid('source_id'),
   status: text('status').$type<TransactionStatus>().notNull().default('posted'),
   reversesTransactionId: transactionIdColumn('reverses_transaction_id'),

@@ -1,4 +1,12 @@
-import { type Result, err, getCurrentTenantContext, isOk, ok } from '@bi/core';
+import {
+  type Result,
+  err,
+  getCurrentTenantContext,
+  isModuleKey,
+  isOk,
+  isValidUuid,
+  ok,
+} from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import type { PostTransactionError, PostTransactionInput } from '@bi/financial-api';
 import { checkPostingLegs } from '../domain/posting-legs.js';
@@ -9,7 +17,10 @@ import { findBankAccountById } from '../infrastructure/repositories/bank-account
 import { findCashRegisterById } from '../infrastructure/repositories/cash-register-repository.js';
 import { findLegalEntityById } from '../infrastructure/repositories/legal-entity-repository.js';
 import { findPartyById } from '../infrastructure/repositories/party-repository.js';
-import { insertTransactionWithLegs } from '../infrastructure/repositories/transaction-repository.js';
+import {
+  findTransactionByModuleDocument,
+  insertTransactionWithLegs,
+} from '../infrastructure/repositories/transaction-repository.js';
 import { checkPostingPeriod } from './check-posting-period.js';
 
 /** A Transaction together with its legs, in line-number order. */
@@ -37,10 +48,17 @@ export type PostedTransaction = {
  *     aborted the transaction by then, so there is nothing to recover.
  *
  * Order of work: leg rules that need no database, the legal entity,
- * the accounts, parties, bank accounts and cash registers, the Period
- * rule (which locks
- * the covering Periods), then the number lock and the inserts. The
- * number lock comes last so that a refused posting never waits for it.
+ * whether the module's document was posted before, the accounts,
+ * parties, bank accounts and cash registers, the Period rule (which
+ * locks the covering Periods), then the number lock and the inserts.
+ * The number lock comes last so that a refused posting never waits for
+ * it.
+ *
+ * A `module_document` posting names the module and the document. A
+ * malformed module key or document id is the calling module's bug and
+ * throws. A document that already has its Transaction is refused with
+ * `SourceDocumentAlreadyPosted`; two postings of one document that race
+ * past that check meet the unique index, and the second one throws.
  *
  * Not done here: no event is published (there is no outbox yet) and tag
  * keys are not checked. A module that posts for a business unit is
@@ -51,6 +69,7 @@ export async function postTransaction(
   input: PostTransactionInput,
 ): Promise<Result<PostedTransaction, PostTransactionError>> {
   assertCalendarDate(input.effectiveDate, 'postTransaction');
+  const source = sourceOf(input);
   const ctx = getCurrentTenantContext();
 
   const legsCheck = checkPostingLegs(input.legs);
@@ -64,6 +83,22 @@ export async function postTransaction(
   const legalEntity = await findLegalEntityById(tx, input.legalEntityId);
   if (legalEntity === null || !legalEntity.isActive) {
     return err({ kind: 'LegalEntityNotFound', legalEntityId: input.legalEntityId });
+  }
+
+  if (source.sourceModule !== null && source.sourceId !== null) {
+    const existing = await findTransactionByModuleDocument(
+      tx,
+      source.sourceModule,
+      source.sourceId,
+    );
+    if (existing !== null) {
+      return err({
+        kind: 'SourceDocumentAlreadyPosted',
+        sourceModule: source.sourceModule,
+        sourceId: source.sourceId,
+        transactionId: existing.id,
+      });
+    }
   }
 
   const accountIds = [...new Set(input.legs.map((leg) => leg.accountId))];
@@ -134,6 +169,8 @@ export async function postTransaction(
     currency,
     description: input.description ?? null,
     sourceKind: input.sourceKind,
+    sourceModule: source.sourceModule,
+    sourceId: source.sourceId,
     reversesTransactionId: null,
     metadata: input.metadata ?? {},
     createdBy: ctx.userId,
@@ -149,4 +186,28 @@ export async function postTransaction(
     })),
   });
   return ok(posted);
+}
+
+/**
+ * The module and document a posting names, or two nulls for the kinds
+ * that name nothing. Throws on a `module_document` posting whose module
+ * key or document id is malformed: both come from the calling module's
+ * own code, never from a user.
+ */
+function sourceOf(input: PostTransactionInput): {
+  sourceModule: string | null;
+  sourceId: string | null;
+} {
+  if (input.sourceKind !== 'module_document') {
+    return { sourceModule: null, sourceId: null };
+  }
+  if (!isModuleKey(input.sourceModule)) {
+    throw new Error(
+      `postTransaction: sourceModule ${JSON.stringify(input.sourceModule)} is not a module key`,
+    );
+  }
+  if (!isValidUuid(input.sourceId)) {
+    throw new Error(`postTransaction: sourceId ${JSON.stringify(input.sourceId)} is not a UUID`);
+  }
+  return { sourceModule: input.sourceModule, sourceId: input.sourceId };
 }

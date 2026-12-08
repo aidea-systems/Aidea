@@ -421,6 +421,7 @@ export { reverseTransaction } from './services/reverse-transaction.js';
 // imports this package and not the -api one.
 export type {
   PeriodNotOpenError,
+  PostTransactionSource,
   PostableSourceKind,
   PostTransactionError,
   PostTransactionInput,

@@ -44,6 +44,11 @@ export type { SourceKind, TransactionStatus };
  * depends on `sourceKind` ('invoice_issued' → Invoice.id, etc.). Carried
  * as `string | null` in the domain; the application layer interprets.
  *
+ * `sourceModule` is the key of the operational module whose document
+ * caused the Transaction, with that document's id in `sourceId`. Both
+ * are set when `sourceKind` is `'module_document'`, and `sourceModule`
+ * is null for every other kind (a DB CHECK holds this).
+ *
  * `reversesTransactionId` and `reversedByTransactionId` are
  * mutually-exclusive nullable self-references; the cross-field CHECK
  * `transactions_reversal_source_kind_consistency_check` ties
@@ -66,6 +71,7 @@ export type Transaction = {
   readonly currency: Currency;
   readonly description: string | null;
   readonly sourceKind: SourceKind;
+  readonly sourceModule: string | null;
   readonly sourceId: string | null;
   readonly status: TransactionStatus;
   readonly reversesTransactionId: TransactionId | null;
@@ -164,6 +170,7 @@ export function rowToTransaction(row: typeof transactions.$inferSelect): Transac
     currency: parseCurrencyFromDb(row.currency, 'transactions.currency', row.id),
     description: row.description,
     sourceKind: parseSourceKind(row.sourceKind),
+    sourceModule: row.sourceModule,
     sourceId: row.sourceId,
     status: parseTransactionStatus(row.status),
     reversesTransactionId: row.reversesTransactionId,

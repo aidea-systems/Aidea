@@ -93,11 +93,39 @@ export type TransactionInsertData = {
   currency: Currency;
   description: string | null;
   sourceKind: SourceKind;
+  /** Both set for `module_document`; `sourceModule` null for every other kind. */
+  sourceModule: string | null;
+  sourceId: string | null;
   reversesTransactionId: TransactionId | null;
   metadata: Record<string, unknown>;
   createdBy: string;
   legs: readonly TransactionLegInsertData[];
 };
+
+/**
+ * The Transaction a module's document caused, if it has been posted.
+ * `sourceId` must be a UUID. At most one exists
+ * (`transactions_module_document_unique`).
+ */
+export async function findTransactionByModuleDocument(
+  tx: TenantTx,
+  sourceModule: string,
+  sourceId: string,
+): Promise<Transaction | null> {
+  const rows = await tx
+    .select()
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.sourceKind, 'module_document'),
+        eq(transactions.sourceModule, sourceModule),
+        eq(transactions.sourceId, sourceId),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  return row ? rowToTransaction(row) : null;
+}
 
 /**
  * Assign the next `transaction_number` for `(legalEntityId, year)` per
@@ -163,6 +191,8 @@ export async function insertTransactionWithLegs(
       currency: data.currency,
       description: data.description,
       sourceKind: data.sourceKind,
+      sourceModule: data.sourceModule,
+      sourceId: data.sourceId,
       reversesTransactionId: data.reversesTransactionId,
       metadata: data.metadata,
       createdBy: data.createdBy,

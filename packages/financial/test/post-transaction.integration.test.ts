@@ -39,6 +39,7 @@ import {
   day,
   post,
   postOk,
+  reverse,
   setupLedger,
 } from './helpers/ledger-fixture.js';
 import {
@@ -512,6 +513,135 @@ describe('postTransaction: accounting periods', () => {
     expect((await countLedgerRows(serviceDb)).transactions).toBe(1);
     const late = await post(userDb, sale());
     expect(isErr(late) && late.error.kind).toBe('PeriodNotOpen');
+  });
+});
+
+describe("postTransaction: a module's document as the cause", () => {
+  // Ids of two documents of some operational module (a till's receipts).
+  const RECEIPT_1 = '00000000-0000-0000-0000-0000000d0c01';
+  const RECEIPT_2 = '00000000-0000-0000-0000-0000000d0c02';
+
+  /** The cash sale, posted on behalf of a module's document. */
+  function documentSale(sourceId: string, sourceModule = 'till'): PostTransactionInput {
+    return {
+      legalEntityId: ledger.legalEntityId,
+      effectiveDate: day(2026, 3, 15),
+      sourceKind: 'module_document',
+      sourceModule,
+      sourceId,
+      description: 'Receipt',
+      legs: [
+        { accountId: ledger.cash, direction: 'debit', amount: money(1250n, 'EUR') },
+        { accountId: ledger.revenue, direction: 'credit', amount: money(1000n, 'EUR') },
+        { accountId: ledger.vat, direction: 'credit', amount: money(250n, 'EUR') },
+      ],
+    };
+  }
+
+  it('stores the module and the document, and other kinds name neither', async () => {
+    const posted = await postOk(userDb, documentSale(RECEIPT_1));
+    expect(posted.transaction).toMatchObject({
+      sourceKind: 'module_document',
+      sourceModule: 'till',
+      sourceId: RECEIPT_1,
+    });
+
+    const manual = await postOk(userDb, sale());
+    expect(manual.transaction).toMatchObject({ sourceModule: null, sourceId: null });
+  });
+
+  it('refuses the same document a second time, names the first Transaction, and writes nothing', async () => {
+    const first = await postOk(userDb, documentSale(RECEIPT_1));
+
+    const outcome = await as(ACTOR_A, () =>
+      withTenantTx(userDb, async (tx) => {
+        const again = await postTransaction(tx, documentSale(RECEIPT_1));
+        // The refusal left the caller's transaction usable.
+        const other = await postTransaction(tx, documentSale(RECEIPT_2));
+        return { again, other };
+      }),
+    );
+
+    expect(isErr(outcome.again) && outcome.again.error).toEqual({
+      kind: 'SourceDocumentAlreadyPosted',
+      sourceModule: 'till',
+      sourceId: RECEIPT_1,
+      transactionId: first.transaction.id,
+    });
+    expect(isOk(outcome.other)).toBe(true);
+    expect(await countLedgerRows(serviceDb)).toEqual({ transactions: 2, legs: 6 });
+  });
+
+  it('treats the same id under another module, or in another tenant, as another document', async () => {
+    await postOk(userDb, documentSale(RECEIPT_1));
+
+    const otherModule = await post(userDb, documentSale(RECEIPT_1, 'table-service'));
+    expect(isOk(otherModule)).toBe(true);
+
+    const ledgerB = await setupLedger(userDb, ACTOR_B);
+    const inTenantB = await post(
+      userDb,
+      {
+        ...documentSale(RECEIPT_1),
+        legalEntityId: ledgerB.legalEntityId,
+        legs: [
+          { accountId: ledgerB.cash, direction: 'debit', amount: money(500n, 'EUR') },
+          { accountId: ledgerB.revenue, direction: 'credit', amount: money(500n, 'EUR') },
+        ],
+      },
+      ACTOR_B,
+    );
+    expect(isOk(inTenantB)).toBe(true);
+  });
+
+  it('lets only one of two racing postings of one document through', async () => {
+    // Both pass the "already posted?" check before either has written;
+    // the unique index is what stops the second.
+    const results = await Promise.allSettled([
+      post(userDb, documentSale(RECEIPT_1)),
+      post(userDb, documentSale(RECEIPT_1)),
+    ]);
+
+    const posted = results.filter((r) => r.status === 'fulfilled' && isOk(r.value));
+    expect(posted).toHaveLength(1);
+    // The loser either saw the winner's row (a typed refusal) or met the index (it throws).
+    const loser = results.find((r) => !(r.status === 'fulfilled' && isOk(r.value)));
+    if (loser?.status === 'fulfilled') {
+      expect(isErr(loser.value) && loser.value.error.kind).toBe('SourceDocumentAlreadyPosted');
+    } else {
+      expect(loser?.reason).toMatchObject({
+        code: '23505',
+        constraint_name: 'transactions_module_document_unique',
+      });
+    }
+    expect(await countLedgerRows(serviceDb)).toEqual({ transactions: 1, legs: 3 });
+  });
+
+  it.each([
+    ['a module key that is not one', 'Till', RECEIPT_1, /is not a module key/],
+    ['an empty module key', '', RECEIPT_1, /is not a module key/],
+    ['a document id that is not a UUID', 'till', 'receipt-17', /is not a UUID/],
+  ])('throws on %s, before writing anything', async (_label, sourceModule, sourceId, message) => {
+    await expect(post(userDb, documentSale(sourceId, sourceModule))).rejects.toThrow(message);
+    await expectNothingWritten();
+  });
+
+  it('keeps the document posted after its Transaction is reversed', async () => {
+    const posted = await postOk(userDb, documentSale(RECEIPT_1));
+    const reversed = await reverse(userDb, { transactionId: posted.transaction.id });
+    if (!isOk(reversed)) throw new Error('unexpected err');
+
+    // The reversal is found through the original, and names no module.
+    expect(reversed.value.transaction).toMatchObject({
+      sourceKind: 'reversal',
+      sourceModule: null,
+      sourceId: null,
+      reversesTransactionId: posted.transaction.id,
+    });
+    // The document has had its Transaction. Correcting it is the module's
+    // business (a new document), not a second posting of the same one.
+    const again = await post(userDb, documentSale(RECEIPT_1));
+    expect(isErr(again) && again.error.kind).toBe('SourceDocumentAlreadyPosted');
   });
 });
 

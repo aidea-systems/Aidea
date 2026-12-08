@@ -15,13 +15,27 @@ import type { TenantTx } from '@bi/db';
 /**
  * The causes a caller may give for a posting today.
  *
- * `reversal` is not here: only `reverseTransaction` sets it. The kind an
- * operational module uses for its own postings is added together with
- * the first such module (see docs/backlog.md, "Source kind for postings
- * made by operational modules"). The remaining values of the database's
- * closed set wait for Invoice and Payment.
+ * `reversal` is not here: only `reverseTransaction` sets it. The
+ * remaining values of the database's closed set wait for Invoice and
+ * Payment.
  */
-export type PostableSourceKind = 'adjustment' | 'opening_balance' | 'system';
+export type PostableSourceKind = 'adjustment' | 'opening_balance' | 'system' | 'module_document';
+
+/**
+ * What caused a posting.
+ *
+ * An operational module that posts on behalf of one of its own
+ * documents (the till, for a receipt) uses `module_document` and names
+ * itself and the document: `sourceModule` is its module key and
+ * `sourceId` the document's id, a UUID (ADR 0022). A document causes at
+ * most one Transaction; posting the same one again is refused with
+ * `SourceDocumentAlreadyPosted`.
+ *
+ * The other kinds name nothing.
+ */
+export type PostTransactionSource =
+  | { sourceKind: 'adjustment' | 'opening_balance' | 'system' }
+  | { sourceKind: 'module_document'; sourceModule: string; sourceId: string };
 
 /**
  * One side of a posting.
@@ -56,11 +70,10 @@ export type PostTransactionLegInput = {
 export type PostTransactionInput = {
   legalEntityId: LegalEntityId;
   effectiveDate: Date;
-  sourceKind: PostableSourceKind;
   description?: string;
   metadata?: Record<string, unknown>;
   legs: readonly PostTransactionLegInput[];
-};
+} & PostTransactionSource;
 
 /**
  * The effective date falls inside a Period that is closed or locked.
@@ -81,9 +94,18 @@ export type PeriodNotOpenError = {
  * `AccountNotFound`, `PartyNotFound`, `BankAccountNotFound` and
  * `CashRegisterNotFound` also cover a row that exists but belongs to
  * another legal entity.
+ *
+ * `SourceDocumentAlreadyPosted` can only answer a `module_document`
+ * posting: the document already has its Transaction, whose id is given.
  */
 export type PostTransactionError =
   | { kind: 'LegalEntityNotFound'; legalEntityId: LegalEntityId }
+  | {
+      kind: 'SourceDocumentAlreadyPosted';
+      sourceModule: string;
+      sourceId: string;
+      transactionId: TransactionId;
+    }
   | { kind: 'TooFewLegs'; legCount: number }
   | { kind: 'NonPositiveLegAmount'; lineNumber: number }
   | { kind: 'MixedCurrencies'; currencies: readonly Currency[] }

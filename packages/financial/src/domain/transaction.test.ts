@@ -54,8 +54,9 @@ describe('parseSourceKind', () => {
     expect(() => parseSourceKind(input)).toThrow(/Transaction\.source_kind/);
   });
 
-  it('SOURCE_KINDS contains the full 10-value set', () => {
-    expect(SOURCE_KINDS).toHaveLength(10);
+  it('SOURCE_KINDS is exactly the set the database CHECK allows', () => {
+    // Paired with transactions_source_kind_check (migration 0015,
+    // recreated by 0019 to add module_document).
     expect(SOURCE_KINDS).toEqual([
       'invoice_issued',
       'invoice_received',
@@ -67,6 +68,7 @@ describe('parseSourceKind', () => {
       'fx_revaluation',
       'reversal',
       'system',
+      'module_document',
     ]);
   });
 });

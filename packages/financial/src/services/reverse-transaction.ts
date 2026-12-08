@@ -85,6 +85,11 @@ export async function reverseTransaction(
     currency: original.currency,
     description: `Reversal of ${originalNumber}`,
     sourceKind: 'reversal',
+    // A reversal is found through reverses_transaction_id. It does not
+    // repeat the module and document of the original: a document causes
+    // at most one Transaction, and the reversal is not that one.
+    sourceModule: null,
+    sourceId: null,
     reversesTransactionId: original.id,
     metadata: input.reason === undefined ? {} : { reversal_reason: input.reason },
     createdBy: ctx.userId,
