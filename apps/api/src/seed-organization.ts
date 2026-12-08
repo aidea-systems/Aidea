@@ -19,15 +19,18 @@ import {
   type CreateBusinessUnitInput,
   MAX_LIST_LIMIT,
   createBusinessUnit,
+  enableModule,
   listBusinessUnits,
 } from '@bi/org';
 import { createClient } from '@supabase/supabase-js';
 import { moduleRegistry, presets } from './modules.js';
+import { seedTillDemo } from './seed-till-demo.js';
 
 /**
- * Development data for the web app: someone to sign in as, and an
- * organization to see. Run after `pnpm db:seed`, which creates the dev
- * tenant's legal entity.
+ * Development data for the web app: someone to sign in as, an
+ * organization to see, and one venue whose till is ready to sell
+ * (`./seed-till-demo.ts`). Run after `pnpm db:seed`, which creates the
+ * dev tenant's legal entity and its chart of accounts.
  *
  * It lives in `apps/api` because it spans modules (`financial` for the legal
  * entity, `org` for the business units) and the control plane (who may
@@ -37,8 +40,10 @@ import { moduleRegistry, presets } from './modules.js';
  * to run unless SUPABASE_URL points at this machine.
  *
  * Idempotent, record by record: a business unit whose name exists is left
- * as it is; the sign-in user is created once and afterwards only has its
- * password set to the configured one.
+ * as it is, except that the modules of its industry's preset are switched
+ * on if they are not (a unit seeded before a module joined its preset does
+ * not gain it by itself); the sign-in user is created once and afterwards
+ * only has its password set to the configured one.
  *
  * Business units go through `createBusinessUnit` on the user-mode
  * connection, like a request would, so RLS and the same checks apply. The
@@ -103,8 +108,10 @@ async function seedBusinessUnits(
   const ids = await unitIdsByName(userDb, tenantId);
 
   for (const { inside, ...unit } of UNITS) {
-    if (ids.has(unit.name)) {
+    const existingId = ids.get(unit.name);
+    if (existingId !== undefined) {
       console.info(`Seed: business unit "${unit.name}" exists; left as it is.`);
+      await enablePresetModules(userDb, tenantId, existingId, unit.industry);
       continue;
     }
     const input: CreateBusinessUnitInput = { ...unit, legalEntityId };
@@ -124,6 +131,32 @@ async function seedBusinessUnits(
     }
     ids.set(unit.name, result.value.id);
     console.info(`Seed: created business unit "${unit.name}" (${unit.industry}).`);
+  }
+}
+
+/**
+ * Switch on, for a unit that already exists, the modules its industry's
+ * preset holds today. Each call is a no-op for a module that is on.
+ */
+async function enablePresetModules(
+  userDb: Database,
+  tenantId: string,
+  unitId: BusinessUnitId,
+  industry: CreateBusinessUnitInput['industry'],
+): Promise<void> {
+  const preset = presets.find((p) => p.key === industry);
+  // In dependency order, so that a module's dependencies are on before it.
+  const keys = moduleRegistry.ordered
+    .map((m) => m.key)
+    .filter((key) => preset?.modules.includes(key));
+  for (const moduleKey of keys) {
+    const result = await runWithTenantContext(
+      { tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
+      () => enableModule(userDb, { modules: moduleRegistry }, unitId, moduleKey),
+    );
+    if (!isOk(result)) {
+      throw new Error(`Seed: switching on "${moduleKey}" failed: ${JSON.stringify(result.error)}`);
+    }
   }
 }
 
@@ -185,6 +218,16 @@ async function main(): Promise<void> {
   }
 
   await seedBusinessUnits(userDb, tenantId, company.id);
+
+  // One venue made ready to sell. The PIN of its demo waiter comes from
+  // the environment and is never printed.
+  await seedTillDemo(
+    userDb,
+    tenantId,
+    company.id,
+    await unitIdsByName(userDb, tenantId),
+    process.env.BI_DEV_STAFF_PIN,
+  );
 
   // Control plane: who may sign in to the tenant. Both ids are given
   // explicitly; this is the one write here that RLS does not scope.

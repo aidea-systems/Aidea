@@ -75,6 +75,14 @@
     "parent": "12"
   },
   {
+    "code": "1210",
+    "name": "Potraživanja po kartičnim plaćanjima",
+    "accountType": "asset",
+    "isPostable": true,
+    "parent": "12",
+    "description": "Card payments the acquirer has not paid out yet"
+  },
+  {
     "code": "13",
     "name": "Zalihe",
     "accountType": "asset",
@@ -139,6 +147,14 @@
     "isPostable": true,
     "parent": "24",
     "description": "VAT payable"
+  },
+  {
+    "code": "2420",
+    "name": "Obveze za porez na potrošnju",
+    "accountType": "liability",
+    "isPostable": true,
+    "parent": "24",
+    "description": "Consumption tax payable"
   },
 
   {
