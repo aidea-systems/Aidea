@@ -102,5 +102,8 @@ export type { TillRegisterId } from './till-register-id.js';
 export { parseReceiptId, unsafeReceiptId } from './receipt-id.js';
 export type { ReceiptId } from './receipt-id.js';
 
+export { parseTillShiftId, unsafeTillShiftId } from './till-shift-id.js';
+export type { TillShiftId } from './till-shift-id.js';
+
 export { isValidUuid } from './uuid-id.js';
 export type { InvalidIdError } from './uuid-id.js';
