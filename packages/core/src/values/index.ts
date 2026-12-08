@@ -96,5 +96,11 @@ export type { StaffMemberId } from './staff-member-id.js';
 export { parseStaffSessionId, unsafeStaffSessionId } from './staff-session-id.js';
 export type { StaffSessionId } from './staff-session-id.js';
 
+export { parseTillRegisterId, unsafeTillRegisterId } from './till-register-id.js';
+export type { TillRegisterId } from './till-register-id.js';
+
+export { parseReceiptId, unsafeReceiptId } from './receipt-id.js';
+export type { ReceiptId } from './receipt-id.js';
+
 export { isValidUuid } from './uuid-id.js';
 export type { InvalidIdError } from './uuid-id.js';
