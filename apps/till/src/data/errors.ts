@@ -1,0 +1,90 @@
+import { ApiError, NotSignedInError } from '@web/data/api/http'
+
+import { text } from '../text'
+
+/**
+ * What to tell the person at the till when a request fails: one sentence they
+ * can act on. The server's own code is never shown.
+ */
+export function describeProblem(error: unknown): string {
+  const p = text.problems
+  if (error instanceof NotSignedInError) return p.tabletSignedOut
+  if (!(error instanceof ApiError)) {
+    // fetch itself failed: no connection, or the server is down.
+    return error instanceof TypeError ? p.offline : p.unknown
+  }
+  switch (error.code) {
+    case 'staff_session_not_valid':
+      return p.sessionEnded
+    case 'NoOpenShift':
+    case 'no_open_shift':
+      return p.noOpenShift
+    case 'module_not_enabled':
+      return p.tillOff
+    case 'TillNotSetUp':
+      return p.tillNotSetUp
+    case 'TillRegisterNotUsable':
+      return p.registerNotUsable
+    case 'StaffMemberHasNoOib':
+      return p.staffHasNoOib
+    case 'ArticleInactive':
+    case 'article_not_found':
+    case 'TaxClassInactive':
+    case 'ArticleCurrencyMismatch':
+      return p.articleUnavailable
+    case 'ZeroTotal':
+      return p.zeroTotal
+    case 'TillShiftAlreadyOpen':
+      return p.shiftAlreadyOpen
+    case 'TillShiftAlreadyClosed':
+      return p.shiftAlreadyClosed
+    case 'AccountingPeriodClosed':
+      return p.periodClosed
+    case 'LedgerRefused':
+      return p.ledgerRefused
+    default:
+      return error.status >= 500 ? p.offline : p.unknown
+  }
+}
+
+/** Did the server say that nobody is logged in at the till any more? */
+export const isStaffSessionEnded = (error: unknown): boolean => error instanceof ApiError && error.code === 'staff_session_not_valid'
+
+/** Did the server say that the register has no open shift? */
+export const isNoOpenShift = (error: unknown): boolean =>
+  error instanceof ApiError && (error.code === 'NoOpenShift' || error.code === 'no_open_shift')
+
+const field = (payload: unknown, name: string): unknown =>
+  typeof payload === 'object' && payload !== null && name in payload ? (payload as Record<string, unknown>)[name] : undefined
+
+/**
+ * A PIN that was not accepted, in words. The server says how many tries are
+ * left, or until when the person is locked out; it never says anything about
+ * the PIN itself.
+ */
+export function describePinProblem(error: unknown, formatTime: (iso: string) => string): string {
+  if (error instanceof ApiError) {
+    if (error.code === 'wrong_pin') {
+      const attemptsLeft = field(error.payload, 'attemptsLeft')
+      if (typeof attemptsLeft === 'number') return text.staffLogin.wrongPin(attemptsLeft)
+    }
+    if (error.code === 'staff_pin_locked') {
+      const lockedUntil = field(error.payload, 'lockedUntil')
+      if (typeof lockedUntil === 'string') return text.staffLogin.locked(formatTime(lockedUntil))
+    }
+    if (error.status === 404) return text.staffLogin.notHere
+  }
+  return describeProblem(error)
+}
+
+/**
+ * The server refused to close a shift because the count differs from what the
+ * drawer should hold and no note came with it. It says both amounts, so the
+ * screen can show them and ask for the note.
+ */
+export function differenceOf(error: unknown): { expectedCash: number; countedCash: number } | null {
+  if (!(error instanceof ApiError) || error.code !== 'NoteRequiredForDifference') return null
+  const expectedCash = field(error.payload, 'expectedCash')
+  const countedCash = field(error.payload, 'countedCash')
+  return typeof expectedCash === 'number' && typeof countedCash === 'number' ? { expectedCash, countedCash } : null
+}

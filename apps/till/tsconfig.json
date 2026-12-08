@@ -1,0 +1,15 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.app.json" },
+    { "path": "./tsconfig.node.json" },
+    { "path": "./tsconfig.test.json" }
+  ],
+  "compilerOptions": {
+    "paths": {
+      "@/design/*": ["../web/src/design/*"],
+      "@web/*": ["../web/src/*"],
+      "@/*": ["./src/*"]
+    }
+  }
+}

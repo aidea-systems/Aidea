@@ -1,0 +1,84 @@
+import { ApiError, NotSignedInError } from '@web/data/api/http'
+import { describe, expect, it } from 'vitest'
+
+import { text } from '../text'
+import { describePinProblem, describeProblem, differenceOf, isNoOpenShift, isStaffSessionEnded } from './errors'
+
+const time = (iso: string) => `[${iso}]`
+
+describe('telling the person at the till what went wrong', () => {
+  it('names what they can act on, and never shows the server’s code', () => {
+    const cases: [unknown, string][] = [
+      [new ApiError(403, 'staff_session_not_valid'), text.problems.sessionEnded],
+      [new ApiError(409, 'NoOpenShift'), text.problems.noOpenShift],
+      [new ApiError(404, 'no_open_shift'), text.problems.noOpenShift],
+      [new ApiError(403, 'module_not_enabled'), text.problems.tillOff],
+      [new ApiError(409, 'TillNotSetUp'), text.problems.tillNotSetUp],
+      [new ApiError(409, 'TillRegisterNotUsable'), text.problems.registerNotUsable],
+      [new ApiError(409, 'StaffMemberHasNoOib'), text.problems.staffHasNoOib],
+      [new ApiError(409, 'ArticleInactive'), text.problems.articleUnavailable],
+      [new ApiError(404, 'article_not_found'), text.problems.articleUnavailable],
+      [new ApiError(409, 'ZeroTotal'), text.problems.zeroTotal],
+      [new ApiError(409, 'AccountingPeriodClosed'), text.problems.periodClosed],
+      [new ApiError(409, 'LedgerRefused'), text.problems.ledgerRefused],
+      [new ApiError(400, 'invalid_body'), text.problems.unknown],
+      [new ApiError(503, 'unknown_error'), text.problems.offline],
+      [new NotSignedInError(), text.problems.tabletSignedOut],
+      // What fetch throws when there is no connection.
+      [new TypeError('Failed to fetch'), text.problems.offline],
+      [new Error('anything else'), text.problems.unknown],
+      ['not even an error', text.problems.unknown],
+    ]
+    for (const [error, sentence] of cases) {
+      expect(describeProblem(error)).toBe(sentence)
+      expect(sentence).not.toMatch(/_|[a-z][A-Z]/)
+    }
+  })
+
+  it('recognises the two answers the screens react to', () => {
+    expect(isStaffSessionEnded(new ApiError(403, 'staff_session_not_valid'))).toBe(true)
+    expect(isStaffSessionEnded(new ApiError(403, 'module_not_enabled'))).toBe(false)
+    expect(isNoOpenShift(new ApiError(409, 'NoOpenShift'))).toBe(true)
+    expect(isNoOpenShift(new ApiError(404, 'no_open_shift'))).toBe(true)
+    expect(isNoOpenShift(new Error('NoOpenShift'))).toBe(false)
+  })
+})
+
+describe('a PIN that was not accepted', () => {
+  it('says how many tries are left', () => {
+    expect(describePinProblem(new ApiError(403, 'wrong_pin', { error: 'wrong_pin', attemptsLeft: 3 }), time)).toBe(
+      'That PIN is not right. 3 tries left.',
+    )
+    expect(describePinProblem(new ApiError(403, 'wrong_pin', { error: 'wrong_pin', attemptsLeft: 1 }), time)).toBe(
+      'That PIN is not right. One try left.',
+    )
+  })
+
+  it('says until when the person is locked out', () => {
+    const locked = new ApiError(423, 'staff_pin_locked', { error: 'staff_pin_locked', lockedUntil: '2026-12-08T10:05:00.000Z' })
+    expect(describePinProblem(locked, time)).toBe('Too many wrong PINs. Try again after [2026-12-08T10:05:00.000Z].')
+  })
+
+  it('says when the person cannot log in here, and falls back for the rest', () => {
+    expect(describePinProblem(new ApiError(404, 'staff_member_not_found'), time)).toBe(text.staffLogin.notHere)
+    expect(describePinProblem(new ApiError(403, 'wrong_pin'), time)).toBe(text.problems.unknown)
+    expect(describePinProblem(new TypeError('Failed to fetch'), time)).toBe(text.problems.offline)
+  })
+})
+
+describe('a count that differs', () => {
+  it('reads both amounts from the server’s answer', () => {
+    const refused = new ApiError(409, 'NoteRequiredForDifference', {
+      error: 'NoteRequiredForDifference',
+      expectedCash: 5810,
+      countedCash: 5610,
+    })
+    expect(differenceOf(refused)).toEqual({ expectedCash: 5810, countedCash: 5610 })
+  })
+
+  it('is not read out of anything else', () => {
+    expect(differenceOf(new ApiError(409, 'TillShiftAlreadyClosed'))).toBeNull()
+    expect(differenceOf(new ApiError(409, 'NoteRequiredForDifference', { expectedCash: 'a lot' }))).toBeNull()
+    expect(differenceOf(new Error('x'))).toBeNull()
+  })
+})

@@ -1,0 +1,107 @@
+# apps/till
+
+The till: a small app for a tablet at the counter. It rings up sales against the API in this repository and nothing else. It is a separate app from `apps/web` on purpose (ADR 0021, point 5): the web app shows a till's sales, it never enters them.
+
+The rules behind every screen are the till module's, not this app's. Read `docs/modules/till.md` and `docs/adr/0022-till-receipts.md` before changing what a screen does.
+
+## What is here now
+
+One working day at one register:
+
+- **Sign in the tablet** with an email and password (Supabase Auth, the same accounts as the web app). Done once; the tablet stays signed in.
+- **Say where the tablet is**: the venue (only venues with the till switched on are listed), then the register. Asked once; the tablet remembers.
+- **Log in at the till**: tap your name, enter your PIN. A wrong PIN says how many tries are left; a locked one says until when.
+- **Count the drawer in**: opens the register's shift with the cash that is in it.
+- **Sell**: articles by group, a ticket with quantities, Cash or Card. The tablet sends articles and quantities only; the server reads the prices and returns the receipt.
+- **The receipt**: its number, lines, tax rows, total, payment method, ZKI and JIR, and the notice the server sends for a receipt that was not really fiscalized (»OVO NIJE FISKALIZIRANI RAČUN«), shown as it comes.
+- **Count the drawer out**: the shift's figures, the cash counted, and a note when the count differs from what the drawer should hold. Then the closed shift with its difference.
+- **Log out** (the person) and **sign out** (the tablet).
+
+One person is logged in at a tablet at a time. A colleague logs in after the first logs out; the shift belongs to the register and carries on.
+
+Not here yet: cancelling a receipt, cash put into or taken out of the drawer, a list of past receipts, printing, working without a connection, installing to the home screen. The server can already do the first three.
+
+## Running it
+
+It uses the web app's two public settings, from the same file. If `apps/web/.env.local` exists, there is nothing to set.
+
+```bash
+# once, if not done for the web app
+cp apps/web/.env.example apps/web/.env.local   # then fill in the anon key
+
+# once: a venue that can sell, an account to sign the tablet in with,
+# and a waiter (local stack only)
+#   needs BI_DEV_USER_EMAIL, BI_DEV_USER_PASSWORD and BI_DEV_STAFF_PIN in the root .env
+set -a; source .env; set +a
+pnpm db:seed
+pnpm db:seed:organization
+
+# daily
+pnpm dev                     # API on :3000, the web app on :5173, the till on :5174
+```
+
+Open http://localhost:5174, sign in with the email and password from the root `.env`, choose "Caffe bar Centar" and its register, and log in as the demo waiter with the PIN from the root `.env`.
+
+What the root `.env.example` says about `SUPABASE_URL` and `BI_DEV_AUTH_BYPASS` applies here exactly as for the web app (`apps/web/README.md`, "Running it"). The dev server passes `/v1` on to the API (`API_PROXY_TARGET`, default `http://localhost:3000`).
+
+## What it shares with the web app
+
+The till has no design system of its own and no second copy of sign-in. It reads these files of `apps/web` where they are (ADR 0021, "The till app and the design system"):
+
+| Read as | Files | For |
+|---|---|---|
+| `@/design/...` | `apps/web/src/design` | Buttons, inputs, tokens, theme. The design files import each other by this name, so it means the same here as there. |
+| the stylesheet | `apps/web/src/index.css` | Imported by `src/index.css`: the same Tailwind setup and tokens. |
+| `@web/data/api/http` | request helper | Attaches the tablet's sign-in to every request. |
+| `@web/data/api/types` | answer types | The organization and module answers. |
+| `@web/data/repositories/session` | sign-in | Sign in, sign out, the stored session. |
+
+The first and last of the three `@web` files bring `data/api/supabase.ts` with them. `oxlint.config.ts` refuses any other import from `apps/web`, by `@web/...` or by a relative path.
+
+What follows from it:
+
+- **A change to those files in `apps/web` changes the till.** Run the till's checks too.
+- **The till cannot be built without `apps/web`**, and the packages its design files need (Radix, the Supabase client) are installed for `apps/web`. The till declares `@bi/web` as a workspace dependency so that a filtered install brings them.
+- `@/` means two folders: `@/design/...` is the web app's, everything else under `@/` is this app's `src`. `vite.config.ts` and `tsconfig.app.json` say so in the same order.
+
+## What the tablet keeps
+
+In the browser's local storage:
+
+- the tablet's sign-in (kept by the Supabase client, as in the web app);
+- which venue and register it stands at;
+- who is logged in: the person's id and name, and the **staff session token**.
+
+A PIN is typed, sent once and never kept. The token is the server's: it ends on log-out, when the person's PIN is changed, or after 16 hours, and the tablet checks it against the server when it starts. Signing the tablet out, or signing in as a different account, clears all of it.
+
+The list of names to tap comes from `GET /v1/staff`, which returns more about a person than a pick list needs; the app keeps only id and name (see the backlog).
+
+## How it is put together
+
+There are no addresses and no router. `src/app/App.tsx` asks four things in turn and shows the screen for the first "no": is the tablet signed in, does it know its venue and register, is someone logged in, does the register have an open shift.
+
+- `src/screens` - one file per screen. `Counter.tsx` holds the till at work and is where every failure is reported, so two answers are handled in one place: the log-in has ended (back to the PIN) and the shift is closed (back to counting in).
+- `src/data/api.ts` - every request the app makes, one function each. `errors.ts` turns the server's codes into a sentence for the person; a code is never shown.
+- `src/domain` - the ticket and the cash keypad, as pure functions with tests. Amounts are whole minor units everywhere; nothing is computed in floating point.
+- `src/state/device.ts` - what the tablet remembers.
+- `src/text.ts` - every word on screen. A second language is a second file like it.
+
+Two rules worth knowing before changing a screen:
+
+- **The total on the sale screen is for the person; the receipt is the truth.** The server reads prices itself. Do not send an amount with a sale.
+- **A sale is sent with one id until it succeeds.** A ticket gets a `clientRequestId` when it starts and keeps it through every attempt, so a retry after a dropped connection returns the one receipt and charges nothing twice. A new id is made only after a receipt came back.
+
+## Tools
+
+The same as `apps/web`, so the shared files compile the same way in both: TypeScript 7, Vitest 5, oxlint, no semicolons. Biome skips this folder.
+
+```bash
+pnpm --filter @bi/till-app typecheck   # also compiles the files read from apps/web
+pnpm --filter @bi/till-app lint
+pnpm --filter @bi/till-app test
+pnpm --filter @bi/till-app build
+```
+
+The root `pnpm lint`, `typecheck`, `test` and `build` include all four.
+
+The unit tests cover the ticket, the keypad, paging and the error sentences. The screens themselves were checked by a headless browser working a whole day at the till against the real API (2026-12-08); that run is not in CI (see the backlog).

@@ -17,6 +17,7 @@ export default {
         'till',
         'api',
         'web',
+        'till-app',
         'docs',
         'infra',
         'deps',

@@ -1,0 +1,135 @@
+/**
+ * Every word the till shows, in one place, so that a second language is one
+ * more file like this and not a search through the screens.
+ *
+ * English, like the rest of the product (ADR 0021). The one exception is the
+ * sentence the law prescribes for a receipt no tax authority has seen: that
+ * one comes from the server, in Croatian, and is shown as it comes.
+ */
+export const text = {
+  product: 'AIDEA Till',
+  loading: 'One moment…',
+  retry: 'Try again',
+  back: 'Back',
+  cancel: 'Cancel',
+
+  signIn: {
+    title: 'Sign in this tablet',
+    hint: 'Use the email and password of the account this tablet works under. Staff log in afterwards with their own PIN.',
+    email: 'Email',
+    password: 'Password',
+    submit: 'Sign in',
+    missingEmail: 'Enter the email.',
+    missingPassword: 'Enter the password.',
+    notConfigured: 'This tablet was started without its sign-in settings. Ask whoever set it up.',
+    failed: 'Sign-in did not complete. Try again.',
+  },
+
+  setup: {
+    venueTitle: 'Which venue is this tablet in?',
+    venueHint: 'Only venues with a till are listed.',
+    noVenues: 'No venue of this organization has a till switched on.',
+    registerTitle: 'Which register is this tablet?',
+    registerHint: 'The register gives receipts their number. Choose the one this tablet stands at.',
+    noRegisters: 'This venue has no register yet. One is added in the till’s settings.',
+    cannotSell: 'Cannot sell yet',
+    cannotSellHint: 'This register is not ready: it may be switched off or have no ledger account for its cash.',
+    otherVenue: 'Another venue',
+    signOut: 'Sign out this tablet',
+  },
+
+  staffLogin: {
+    title: 'Who is at the till?',
+    hint: 'Tap your name, then enter your PIN.',
+    noStaff: 'Nobody is set up to work at this venue yet.',
+    pinFor: (name: string) => `PIN for ${name}`,
+    pinHint: '4 to 8 digits',
+    submit: 'Log in',
+    wrongPin: (attemptsLeft: number) => (attemptsLeft === 1 ? 'That PIN is not right. One try left.' : `That PIN is not right. ${attemptsLeft} tries left.`),
+    locked: (time: string) => `Too many wrong PINs. Try again after ${time}.`,
+    notHere: 'This person cannot log in at this venue.',
+    changeRegister: 'Change venue or register',
+  },
+
+  shift: {
+    openTitle: 'Count the drawer in',
+    openHint: 'Count the cash in the drawer and enter it. The shift starts with this amount.',
+    open: 'Open the shift',
+    float: 'Cash in the drawer',
+    closeTitle: 'Count the drawer out',
+    closeHint: 'Count the cash in the drawer and enter what you counted.',
+    counted: 'Cash counted',
+    close: 'Close the shift',
+    noteLabel: 'What explains the difference?',
+    noteNeeded: (expected: string, counted: string) => `The drawer should hold ${expected} and you counted ${counted}. Say what explains the difference, or count again.`,
+    recount: 'Count again',
+    closedTitle: 'The shift is closed',
+    expected: 'Should be in the drawer',
+    difference: 'Difference',
+    noDifference: 'The count matches.',
+    openedBy: (name: string, time: string) => `Opened by ${name} at ${time}`,
+    sales: 'Sales',
+    cancellations: 'Cancellations',
+    total: 'Total',
+    cash: 'Cash',
+    card: 'Card',
+    perPerson: 'By person',
+    startNext: 'Open the next shift',
+  },
+
+  sale: {
+    emptyTicket: 'Tap an article to start a sale.',
+    noArticles: 'This venue has nothing on its price list yet.',
+    noArticlesInGroup: 'Nothing in this group.',
+    allGroups: 'All',
+    total: 'Total',
+    pieces: (count: number) => (count === 1 ? '1 piece' : `${count} pieces`),
+    payCash: 'Cash',
+    payCard: 'Card',
+    clear: 'Clear',
+    sending: 'Issuing the receipt…',
+    fewer: (name: string) => `One fewer ${name}`,
+    more: (name: string) => `One more ${name}`,
+    remove: (name: string) => `Remove ${name}`,
+  },
+
+  receipt: {
+    title: 'Receipt',
+    number: 'Number',
+    issued: 'Issued',
+    operator: 'Served by',
+    paidBy: { cash: 'Paid in cash', card: 'Paid by card' },
+    net: 'Without tax',
+    vat: (rate: string) => `VAT ${rate}`,
+    consumptionTax: (rate: string) => `Consumption tax ${rate}`,
+    total: 'Total',
+    zki: 'ZKI',
+    jir: 'JIR',
+    pending: 'Not yet delivered to fiscalization. The sale stands; it will be sent again.',
+    next: 'New sale',
+  },
+
+  menu: {
+    closeShift: 'Close shift',
+    logOut: 'Log out',
+  },
+
+  problems: {
+    title: 'That did not work',
+    offline: 'The server could not be reached. Check the connection and try again. Nothing was charged twice.',
+    sessionEnded: 'Your log-in has ended. Log in again.',
+    tabletSignedOut: 'This tablet was signed out. Sign it in again.',
+    noOpenShift: 'The shift on this register is closed. Count the drawer in to sell.',
+    tillOff: 'The till is switched off for this venue.',
+    tillNotSetUp: 'The till of this venue is not set up yet: it has no ledger accounts.',
+    registerNotUsable: 'This register cannot be sold from right now. It may be switched off or have no ledger account for its cash.',
+    staffHasNoOib: 'You have no OIB on record, and a receipt needs one. Ask the owner to add it.',
+    articleUnavailable: 'An article on this ticket is no longer on sale. Remove it and try again.',
+    zeroTotal: 'A receipt cannot be issued for nothing.',
+    shiftAlreadyOpen: 'This register already has an open shift.',
+    shiftAlreadyClosed: 'This shift is already closed.',
+    periodClosed: 'The accounting period for today is closed. The sale cannot be booked; tell the owner.',
+    ledgerRefused: 'The sale could not be booked. The till’s ledger accounts need looking at; tell the owner.',
+    unknown: 'Something went wrong. Try again.',
+  },
+} as const

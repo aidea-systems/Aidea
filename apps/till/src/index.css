@@ -1,0 +1,32 @@
+/*
+ * The till's stylesheet is the web app's: the same Tailwind setup, the same
+ * tokens, the same theme mapping. Read in place, not copied (ADR 0021).
+ *
+ * @source tells Tailwind to look for class names in the design system's
+ * files too: they live outside this app's folder, where it would not look by
+ * itself.
+ */
+@import "../../web/src/index.css";
+@source "../../web/src/design";
+
+/*
+ * A till is used standing up, by touch, often in a hurry.
+ *   - No text selection or tap highlight on what are buttons.
+ *   - No pull-to-refresh or rubber-band scrolling of the whole page.
+ */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button {
+  user-select: none;
+  -webkit-user-select: none;
+}
