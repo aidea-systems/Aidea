@@ -220,7 +220,7 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 - Registering the premises with the tax authority. The taxpayer does that in ePorezna; we store the code they were given.
 - Working hours, working days and the activity carried out, which the taxpayer also reports there.
-- Whether receipt numbers run per premises or per cash register (oznaka slijednosti). Decided with the till's receipt numbering.
+- Receipt numbers that run per premises. They run per cash register (ADR 0022, decision 2; `docs/modules/till.md`).
 
 ---
 
@@ -314,8 +314,8 @@ For self-Parties, the `addresses`, `contacts`, and `bank_accounts` arrays repres
 
 **Deferred.**
 
-- Which ledger accounts receive the VAT and the consumption tax of a class. Decided with the till's posting rules.
-- Whether something that still refers to a deactivated class can be sold. The catalog refuses to assign a deactivated class to an article but lets an article keep one; the till decides at the sale.
+- Ledger accounts per class. The till posts VAT and consumption tax to one account each per business unit, set in its settings (ADR 0022, decision 4).
+- Whether something that still refers to a deactivated class can be sold. The catalog refuses to assign a deactivated class to an article but lets an article keep one; the till refuses to sell such an article.
 
 ---
 

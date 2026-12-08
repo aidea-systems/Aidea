@@ -117,7 +117,7 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **Behaviour.** `createBusinessUnit` switches on the modules of the preset of the unit's industry, in the same transaction that creates the unit. There is no separate choice of preset. After that the preset plays no part: the unit's switches change independently.
 
-**Current list.** `cafe`, `restaurant` and `nightclub` each contain `catalog`, the only switchable module so far; `hotel` is empty. All grow as modules are built. A unit created before a module was added to its preset does not gain it by itself; it is switched on for that unit.
+**Current list.** `cafe`, `restaurant` and `nightclub` each contain `catalog` and `till`; `hotel` is empty. All grow as modules are built. A unit created before a module was added to its preset does not gain it by itself; it is switched on for that unit.
 
 ---
 

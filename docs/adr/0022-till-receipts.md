@@ -102,3 +102,15 @@ The client sends an id of its own with each sale. A request repeated with the sa
 - Shifts and cash. The Act has rules on the cash maximum and banking cash (čl. 30, 31).
 - Working without a connection (ADR 0017, point 7).
 - For real use the customer needs an internal act (Act čl. 9 st. 3) and must report the maker of the software in ePorezna (čl. 17). Our data holds what the internal act lists.
+
+## Settled while building (2026-12-08)
+
+The module was built the day after this ADR. Five points were decided in the code and are recorded here so that the ADR and the code say the same thing. None changes a decision above.
+
+- **The numbering lock is per cash register, not per register and year.** The year a number belongs to is the year of the moment the number is taken, so the clock has to be read while the lock is held; a lock whose key contains the year would need the year first. Reading the clock under the lock also means that on one register a higher number never carries an earlier time.
+- **The ledger entry is posted before the receipt row is written**, inside the same transaction. The row's `transaction_id` is NOT NULL, and the entry names the receipt as its cause, so the receipt's id is asked of the database first (`select gen_random_uuid()`). What exists after the commit is the same either way.
+- **The accounts in the till's settings must be of the right type**: revenue on a `revenue` account, the two taxes on `liability` accounts, card payments on an `asset` account. The overview counts as revenue what is credited to revenue accounts and nothing else; without the rule a wrong choice would show tax as takings, or no takings at all, and no error would point at it. The cash register's own linked account is the financial core's and is not checked yet (backlog).
+- **`fiscal_mode` is written when the receipt is issued**, from the fiscalization the server runs with, and again by the attempt that fiscalizes it. A receipt that is still `pending` already says whether it is a simulated one.
+- **The mode comes from `BI_FISCALIZATION_MODE`.** An unknown value stops the server from starting. So does a missing value in production: running the simulator there has to be something someone wrote down.
+
+The simulator does not check OIBs, although the model first said it would: a value typed `Oib` has passed the checksum, and checking it again would be validating the same thing twice. Its refusals carry its own codes, not the tax authority's error numbers, which were not verified one by one.

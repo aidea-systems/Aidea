@@ -88,7 +88,7 @@ The prose model for the `catalog` module. Code implements this document; when th
 
 - **org.** `business_unit_id` is a foreign key to `app.business_units`. To learn a unit's legal entity and whether it is active, `catalog` calls `BusinessUnitLookup` from `@bi/org-api`.
 - **financial.** `tax_class_id` is a foreign key to `app.tax_classes`. To check a tax class, `catalog` calls `TaxClassLookup` from `@bi/financial-api`.
-- **Modules that come later** (the till) read articles and store what they need of them on their own records.
+- **till.** Reads the articles of a sale through `ArticleLookup` from `@bi/catalog-api` (each with its group's name, price and tax class) and copies what it needs onto its receipt lines. `till` cannot be on while `catalog` is off, so the catalog cannot be switched off for a unit whose till is on.
 
 ## What switching the module off does
 

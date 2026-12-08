@@ -45,7 +45,8 @@ pnpm db:seed
 
 # 9. For the web app: its two public settings, then venues and an account
 #    to sign in with. Set BI_DEV_USER_EMAIL and BI_DEV_USER_PASSWORD in .env
-#    first. See apps/web/README.md.
+#    first. See apps/web/README.md. The same seed makes one cafe ready to
+#    sell; set BI_DEV_STAFF_PIN (4 to 8 digits) to get a demo waiter too.
 cp apps/web/.env.example apps/web/.env.local   # fill in the anon key
 set -a; source .env; set +a
 pnpm db:seed:organization
@@ -142,7 +143,9 @@ pnpm db:seed
 - `packages/org` - org module: business units (venues) under a legal entity, and the per-unit module switches. See `docs/modules/org.md`.
 - `packages/org-api` - the org module's public interface for other modules.
 - `packages/catalog` - catalog module: what a business unit sells and at what price. Switchable per business unit. See `docs/modules/catalog.md`.
-- Further operational modules (`till`, `table-service`, ...) and the till's tablet app are decided but not built yet. See `docs/adr/0017`-`0021`.
+- `packages/catalog-api` - the catalog module's public interface for other modules.
+- `packages/till` - till module: rings up articles and issues receipts, posting each sale to the ledger. Switchable per business unit. Fiscalization is simulated. See `docs/modules/till.md` and `docs/adr/0022`.
+- Further operational modules (`table-service`, ...) and the till's tablet app are decided but not built yet. See `docs/adr/0017`-`0022`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
 
@@ -173,7 +176,7 @@ Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-sh
 - `pnpm db:migrate` - run Drizzle migrations.
 - `pnpm db:generate` - generate new migration from schema changes.
 - `pnpm db:seed` - seed development data.
-- `pnpm db:seed:organization` - venues and a sign-in account for the web app. Local stack only; run after `pnpm db:seed`.
+- `pnpm db:seed:organization` - venues and a sign-in account for the web app, and one cafe whose till is ready to sell (placeholder tax rates). Local stack only; run after `pnpm db:seed`.
 
 ## Commits
 

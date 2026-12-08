@@ -627,6 +627,78 @@ adapter.
 
 ---
 
+### Receipts left `pending` are not sent again
+
+**Why it's here.** Surfaced on 2026-12-08 with the till (ADR 0022, "Negative"). `fiscalizeReceipt` is called once, right after a sale. When that attempt does not end in a JIR the receipt stays `pending` with the reason, and nothing tries again; the service can be called again, but nothing calls it.
+
+**What it'd take.** A job that reads `pending` receipts per tenant (the partial index `receipts_tenant_pending_idx` is there for it) and calls `fiscalizeReceipt`, with a pause between attempts and a stop for `rejected` ones, which need a person. A screen or an alert for receipts that are `rejected` or older than a working day. The law allows two working days.
+
+**Cost of not fixing.** None while fiscalization is simulated: the simulator never answers `unavailable`, and a `rejected` receipt means a tax rate that has to be corrected by hand anyway. With a real client, a receipt issued during an outage would never reach the tax authority.
+
+**Trigger.** The first real implementation of the fiscalization port. Must be closed before it is used with a live certificate.
+
+---
+
+### The database does not check that a receipt's lines add up to its totals
+
+**Why it's here.** Surfaced on 2026-12-08. Row by row the schema holds the arithmetic (`receipts_totals_add_up_check`, `receipt_lines_line_total_check`, `receipt_taxes_parts_add_up_check`), and the application roles cannot change a receipt after the insert. What it does not hold is the relation between rows: that the lines of a receipt sum to its `total`, that its tax lines do, and that a receipt has at least one line. One function computes all of it (`computeReceiptAmounts`) and one service writes it, both tested.
+
+**What it'd take.** A deferred constraint trigger on the three tables, like `app.check_transaction_balance()` in the ledger, comparing the sums at commit.
+
+**Cost of not fixing.** A future second writer of receipts (cancellation, an import) could store a receipt whose parts disagree, and only a test would notice.
+
+**Trigger.** The second code path that inserts receipts, which cancelling a receipt will be.
+
+---
+
+### A cash register's linked account can be of any type
+
+**Why it's here.** Surfaced on 2026-12-08. The till checks the type of the four accounts in its settings, because the overview counts as revenue what is credited to `revenue` accounts. Cash is debited to the cash register's linked account, which belongs to the financial core, and `createCashRegister` / `updateCashRegister` accept an account of any type there. Linked to a revenue account, every cash sale would debit revenue and the venue's takings would show as zero.
+
+**What it'd take.** A rule in the financial core that a register's linked account is an `asset` account, a decision about registers that already break it, and a test.
+
+**Cost of not fixing.** A setup mistake that no error points at: the figures are simply wrong.
+
+**Trigger.** The screen where someone other than us links a register to an account.
+
+---
+
+### Whether a company is in the VAT system is not stored
+
+**Why it's here.** Surfaced on 2026-12-08. The tax authority's receipt message says whether the issuer is a VAT payer (u sustavu PDV-a). A venue that is not charges no VAT and its receipts must say so. A legal entity here has no such field; the simulator does not ask.
+
+**What it'd take.** A field on the legal entity (or a dated history of it, since the status can change on 1 January), the till refusing a tax class with VAT for a company outside the system, and the field in the fiscalization request.
+
+**Cost of not fixing.** None with the simulator. A real client cannot build a correct message without it.
+
+**Trigger.** The real implementation of the fiscalization port, or the first customer below the VAT threshold.
+
+---
+
+### Every sale of a company waits for one ledger number lock
+
+**Why it's here.** Surfaced on 2026-12-08. Receipt numbers are locked per cash register, so two tills do not wait for each other there. But each sale also posts to the ledger, and the ledger numbers Transactions per legal entity and year under one lock (ADR 0016), held until the sale's transaction ends. All tills of one company therefore still take turns for the last part of a sale.
+
+**What it'd take.** Measuring first. Then either accepting gaps in ledger numbers for `module_document` postings (ADR 0016 already tolerates gaps) and taking them from a sequence, or numbering them apart from manual entries.
+
+**Cost of not fixing.** A few milliseconds per sale today. It grows with the number of tills selling at the same moment in one company.
+
+**Trigger.** A venue with several busy registers reporting waits, or a load test before the first night club goes live.
+
+---
+
+### The simulator's list of VAT rates is fixed in code
+
+**Why it's here.** Surfaced on 2026-12-08. `SIMULATED_ALLOWED_VAT_RATES_BP` in `packages/till` lists 0, 5, 13 and 25 %. The list was not checked against the law in force for any customer, and rates change by law (a proposal on VAT for food service was open in April 2026). The seed's two tax classes are placeholders for the same reason.
+
+**What it'd take.** The client's accountant confirming the rates and which articles carry which, then correcting the list and the seed.
+
+**Cost of not fixing.** The simulator could refuse a rate that is valid, or accept one that is not. The real tax authority decides in the end.
+
+**Trigger.** The first conversation with a customer's accountant; before any demo in front of one.
+
+---
+
 ### Deactivating a business unit leaves its outlets open
 
 **Why it's here.** Surfaced on 2026-12-07. `deactivateBusinessUnit` does not cascade, like every other deactivation in the codebase, so a hotel can be closed while its restaurant stays open. `GET /v1/organization` then still lists the closed hotel, because an open outlet is inside it.
@@ -672,6 +744,18 @@ adapter.
 **Cost of not fixing.** A route can change its answer and the web app finds out at run time. With three endpoints read, that is easy to keep in one's head.
 
 **Trigger.** The first bug of that kind, or about ten endpoints read by the web app.
+
+---
+
+### Web app: the Menu cannot be switched off while the till is on
+
+**Why it's here.** Surfaced on 2026-12-08. A cafe, restaurant or night club now starts with the till on, and the till depends on the catalog. Administration > Modules shows one switch that follows the catalog ("Menu"); switching it off for such a venue is refused by the server and the screen says that nothing was changed, without saying why. No screen switches the till.
+
+**What it'd take.** A decision with the user on how the till appears in Administration (its own line, or switched together with the Menu), then a line in `SERVER_MODULE` or a second request, and a message that names the module in the way.
+
+**Cost of not fixing.** An owner who tries to switch the Menu off for a venue that sells gets a message that explains nothing. Switching it off for a hotel still works.
+
+**Trigger.** The till's tablet app arriving, or the user asking for the switch.
 
 ---
 
