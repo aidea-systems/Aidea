@@ -998,6 +998,70 @@ describe('the trading day over HTTP', () => {
   });
 });
 
+describe('sales by article over HTTP', () => {
+  it('adds up what each article sold in the range, without tax', async () => {
+    const { registerId, session } = await openTill();
+    const sale = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect(sale.status).toBe(201);
+
+    const res = await call(
+      'GET',
+      tokenA,
+      till(cafe, 'article-sales?from=2026-12-01&to=2026-12-08'),
+    );
+    expect([res.status, res.body]).toEqual([
+      200,
+      {
+        from: '2026-12-01',
+        to: '2026-12-08',
+        // Two espressos: 3.60 with tax, 2.82 without.
+        articles: [{ articleId: espresso, currency: 'EUR', quantity: 2, sales: 282 }],
+      },
+    ]);
+
+    const before = await call(
+      'GET',
+      tokenA,
+      till(cafe, 'article-sales?from=2026-12-01&to=2026-12-07'),
+    );
+    expect(before.body.articles).toEqual([]);
+  });
+
+  it('refuses a missing, malformed or oversized range, and follows the switch', async () => {
+    const answers = [];
+    for (const query of [
+      '',
+      '?from=2026-12-01',
+      '?from=2026-02-30&to=2026-12-08',
+      '?from=x&to=y',
+    ]) {
+      const res = await call('GET', tokenA, till(cafe, `article-sales${query}`));
+      answers.push([res.status, res.body.error]);
+    }
+    expect(answers).toEqual(Array.from({ length: 4 }, () => [400, 'invalid_query']));
+
+    for (const query of ['?from=2026-12-08&to=2026-12-01', '?from=2025-01-01&to=2026-12-08']) {
+      const res = await call('GET', tokenA, till(cafe, `article-sales${query}`));
+      expect([res.status, res.body.error]).toEqual([400, 'invalid_range']);
+    }
+
+    const atHotel = await call(
+      'GET',
+      tokenA,
+      till(hotel, 'article-sales?from=2026-12-01&to=2026-12-08'),
+    );
+    expect([atHotel.status, atHotel.body.error]).toEqual([403, 'module_not_enabled']);
+    const foreign = await call(
+      'GET',
+      tokenB,
+      till(cafe, 'article-sales?from=2026-12-01&to=2026-12-08'),
+    );
+    expect([foreign.status, foreign.body.error]).toEqual([404, 'business_unit_not_found']);
+  });
+});
+
 describe('cancelling a receipt over HTTP', () => {
   const cancelUrl = (receiptId: unknown) => till(cafe, `receipts/${String(receiptId)}/cancel`);
   const cancelBody = (overrides: Json = {}): Json => ({
