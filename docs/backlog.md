@@ -843,6 +843,42 @@ adapter.
 
 ---
 
+### Web app: the cafe's Today is missing three lists and the daily target
+
+**Why it's here.** Decided on 2026-12-09 when Today moved in. The original shows, below the sales, what needs attention, low stock and open tasks, and beside the sales a target for the day. None has a backend: there is no inventory, no tasks, no record of findings, and nothing holds sales targets. The blocks were left out, not shown empty.
+
+**What it'd take.** Each list returns as built (copy it from the original's `Today.tsx`) with its module: inventory for low stock, tasks for open tasks, and for "needs attention" a decision on what the first findings are; a pending fiscalization or a shift open since yesterday could be shown from what exists today. Targets need a place to enter them, per venue and month.
+
+**Cost of not fixing.** Today is the sales and nothing else.
+
+**Trigger.** The module behind each list; or the user asking for till findings on Today.
+
+---
+
+### Web app: the cafe's Menu screen needs figures we do not have
+
+**Why it's here.** Surfaced on 2026-12-09. The original's Menu is the product catalogue with units sold, sales and an estimated gross margin per product, and a volume-against-margin chart. Units sold and sales per article can be read from receipt lines. The margin rests on recipes and supplier prices, which do not exist here.
+
+**What it'd take.** A read in the till module of units sold and sales per article over a period; the catalogue from `catalog`; and a decision with the user on the margin: leave the column and the chart out until recipes exist, or let an article carry a cost entered by hand.
+
+**Cost of not fixing.** The owner sees how much was sold, not what.
+
+**Trigger.** The next slice of the cafe screens.
+
+---
+
+### The trading day compares with one day only
+
+**Why it's here.** Surfaced on 2026-12-09. `readTradingDay` compares today with the business date seven days earlier, as the screen was built. When that day was a holiday, or the venue was closed, the comparison says little. A venue's first week has nothing to compare with and shows zeros beside its sales.
+
+**What it'd take.** An average of the last four same weekdays, or saying on the screen that the earlier day had no sales at all. A decision with the user first: the screen's wording names one day.
+
+**Cost of not fixing.** A misleading "+100 %" after a holiday.
+
+**Trigger.** The first owner who asks why the arrow is wrong, or the analytics screens.
+
+---
+
 ### Web app: decisions to make before it is hosted
 
 **Why it's here.** Surfaced on 2026-12-07. Hosting is undecided (ADR 0021). Until it is, three things are in their development form: the sign-in session is kept in the browser's local storage (the Supabase client's default), the page is served without a content security policy, and `/v1` reaches the API through the dev server's proxy.
