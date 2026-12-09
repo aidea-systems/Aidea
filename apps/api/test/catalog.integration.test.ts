@@ -207,9 +207,12 @@ describe('the catalog behind its switch', () => {
       call('POST', tokenA, `/v1/business-units/${cafe}/modules/${module}/${action}`, {});
 
     // A cafe's preset also switches on the till, which sells what the
-    // catalog lists. The catalog cannot go off underneath it.
+    // catalog lists, and table service, which has the till issue its
+    // receipts. Neither can go off underneath the one that needs it.
     const underTheTill = await switchModule('catalog', 'disable');
     expect(underTheTill.status).toBe(409);
+    expect((await switchModule('till', 'disable')).status).toBe(409);
+    expect((await switchModule('table-service', 'disable')).status).toBe(200);
     expect((await switchModule('till', 'disable')).status).toBe(200);
 
     const disable = await switchModule('catalog', 'disable');

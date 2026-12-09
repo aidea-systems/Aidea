@@ -3,6 +3,7 @@ import { createModuleRegistry } from '@bi/core';
 import { type ModuleMigrations, orderModuleMigrations } from '@bi/db';
 import { financialMigrations, financialModule } from '@bi/financial';
 import { type Preset, orgMigrations, orgModule, validatePresets } from '@bi/org';
+import { tableServiceMigrations, tableServiceModule } from '@bi/table-service';
 import { tillMigrations, tillModule } from '@bi/till';
 
 /**
@@ -19,6 +20,7 @@ export const moduleRegistry = createModuleRegistry([
   orgModule,
   catalogModule,
   tillModule,
+  tableServiceModule,
 ]);
 
 /** Every module's migrations, in dependency order, for `pnpm db:migrate`. */
@@ -27,6 +29,7 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
   orgMigrations,
   catalogMigrations,
   tillMigrations,
+  tableServiceMigrations,
 ]);
 
 /**
@@ -38,11 +41,12 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * that depend on org.
  *
  * A venue that sells over a counter starts with `catalog` (what it
- * sells) and `till` (ringing it up). A hotel has no use for either and
- * starts with nothing. The presets grow as `table-service` and the
- * hotel's modules are built. A unit created before a module was added
- * to its preset does not gain it by itself; it is switched on for that
- * unit.
+ * sells) and `till` (ringing it up). A cafe and a restaurant also
+ * serve tables and start with `table-service`; a night club sells at
+ * the bar and has it switched on if it wants it. A hotel has no use for
+ * any of them and starts with nothing. The presets grow as the hotel's
+ * modules are built. A unit created before a module was added to its
+ * preset does not gain it by itself; it is switched on for that unit.
  *
  * Checked against the registry and the list of industries at import
  * time; a list that is invalid, or that leaves an industry without a
@@ -50,8 +54,8 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  */
 export const presets: readonly Preset[] = [
   { key: 'hotel', name: 'Hotel', modules: [] },
-  { key: 'cafe', name: 'Cafe', modules: ['catalog', 'till'] },
-  { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till'] },
+  { key: 'cafe', name: 'Cafe', modules: ['catalog', 'till', 'table-service'] },
+  { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till', 'table-service'] },
   { key: 'nightclub', name: 'Night club', modules: ['catalog', 'till'] },
 ];
 validatePresets(moduleRegistry, presets);

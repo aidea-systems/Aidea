@@ -47,6 +47,9 @@ importers:
       '@bi/org':
         specifier: workspace:*
         version: link:../../packages/org
+      '@bi/table-service':
+        specifier: workspace:*
+        version: link:../../packages/table-service
       '@bi/till':
         specifier: workspace:*
         version: link:../../packages/till
@@ -423,6 +426,49 @@ importers:
         specifier: workspace:*
         version: link:../db
     devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.17
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.19.17)(lightningcss@1.33.0)
+
+  packages/table-service:
+    dependencies:
+      '@bi/catalog-api':
+        specifier: workspace:*
+        version: link:../catalog-api
+      '@bi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@bi/db':
+        specifier: workspace:*
+        version: link:../db
+      '@bi/org-api':
+        specifier: workspace:*
+        version: link:../org-api
+      '@bi/till-api':
+        specifier: workspace:*
+        version: link:../till-api
+      drizzle-orm:
+        specifier: ^0.36.0
+        version: 0.36.4(@types/react@19.3.3)(postgres@3.4.9)(react@19.3.1)
+    devDependencies:
+      '@bi/catalog':
+        specifier: workspace:*
+        version: link:../catalog
+      '@bi/financial':
+        specifier: workspace:*
+        version: link:../financial
+      '@bi/org':
+        specifier: workspace:*
+        version: link:../org
+      '@bi/till':
+        specifier: workspace:*
+        version: link:../till
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.17

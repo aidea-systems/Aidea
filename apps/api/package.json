@@ -19,6 +19,7 @@
     "@bi/db": "workspace:*",
     "@bi/financial": "workspace:*",
     "@bi/org": "workspace:*",
+    "@bi/table-service": "workspace:*",
     "@bi/till": "workspace:*",
     "@fastify/cors": "^10.0.0",
     "@supabase/supabase-js": "^2.45.0",

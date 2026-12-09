@@ -349,6 +349,9 @@ describe('the till behind its switch', () => {
     });
     expect(sale.status).toBe(201);
 
+    // Table service has the till issue its receipts, so it goes off first.
+    const tables = `/v1/business-units/${cafe}/modules/table-service/disable`;
+    expect((await call('POST', tokenA, tables, {})).status).toBe(200);
     const off = await call('POST', tokenA, `/v1/business-units/${cafe}/modules/till/disable`, {});
     expect(off.status).toBe(200);
     const refused = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {

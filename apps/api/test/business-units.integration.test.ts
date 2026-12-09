@@ -588,7 +588,7 @@ describe('modules and presets with the real registry', () => {
   // preset grows.
   type Modules = { modules: { key: string; alwaysOn: boolean; enabled: boolean }[] };
 
-  it('switches on the preset of the industry: catalog and till for a cafe, nothing for a hotel', async () => {
+  it('switches on the preset of the industry: catalog, till and table service for a cafe, nothing for a hotel', async () => {
     const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
     const cafe = await unit(tokenA, le, 'Caffe bar Centar', { industry: 'cafe' });
     const hotel = await unit(tokenA, le, 'Hotel Dunav', { industry: 'hotel' });
@@ -600,6 +600,7 @@ describe('modules and presets with the real registry', () => {
       { key: 'org', alwaysOn: true, enabled: true },
       { key: 'catalog', alwaysOn: false, enabled: true },
       { key: 'till', alwaysOn: false, enabled: true },
+      { key: 'table-service', alwaysOn: false, enabled: true },
     ]);
 
     const ofHotel = await send<Modules>('GET', tokenA, `/v1/business-units/${hotel.id}/modules`);
@@ -608,6 +609,7 @@ describe('modules and presets with the real registry', () => {
       { key: 'org', alwaysOn: true, enabled: true },
       { key: 'catalog', alwaysOn: false, enabled: false },
       { key: 'till', alwaysOn: false, enabled: false },
+      { key: 'table-service', alwaysOn: false, enabled: false },
     ]);
   });
 
@@ -616,8 +618,8 @@ describe('modules and presets with the real registry', () => {
     expect(res.status).toBe(200);
     expect(res.body.presets).toMatchObject([
       { key: 'hotel', modules: [] },
-      { key: 'cafe', modules: ['catalog', 'till'] },
-      { key: 'restaurant', modules: ['catalog', 'till'] },
+      { key: 'cafe', modules: ['catalog', 'till', 'table-service'] },
+      { key: 'restaurant', modules: ['catalog', 'till', 'table-service'] },
       { key: 'nightclub', modules: ['catalog', 'till'] },
     ]);
   });

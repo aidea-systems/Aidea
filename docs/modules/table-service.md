@@ -4,7 +4,7 @@ The prose model for the `table-service` module. Code implements this document; w
 
 `table-service` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `till` (which issues the receipt when a table pays), `catalog` (what is ordered) and `org` (where, and by whom).
 
-**Status.** Written 2026-12-09, before the code.
+**Status.** Written 2026-12-09, before the code. Built the same day: areas, tables, tabs, paying through the till, and the floor. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -139,18 +139,18 @@ There is no `is_active`: a tab has a status, like a Period (ADR 0015).
 `addToTab` takes the business unit, the staff session, the table, the client's request id and lines of `{ articleId, quantity }`.
 
 1. Who: a valid staff session at this venue. No OIB is needed.
-2. Repeat: if lines with this request id exist in the unit, the answer is the tab they are on, with `repeated: true`, and nothing is written.
-3. Where: the business unit is active; the table belongs to it and is active.
-4. What: at least one line; every quantity from 1 to 999; every article exists in the unit and is **on sale**. An article that is not on sale cannot be ordered.
-5. The table's row is locked. The table's open tab is looked up; if there is none, one is created.
-6. The lines are written after the tab's last line, and the tab's version rises by one.
+2. Where: the business unit is active and the table belongs to it. The table's row is locked from here on.
+3. Repeat: if lines with this request id exist in the unit, the answer is the tab they are on, with `repeated: true`, and nothing is written. Asked under the lock, so a copy of the request that is still running has finished first.
+4. What: the table is active; at least one line and at most 100; every quantity from 1 to 999; every article exists in the unit and is **on sale**. An article that is not on sale cannot be ordered.
+5. The table's open tab is looked up; if there is none, one is created.
+6. The tab's version rises by one and the lines are written after the tab's last line.
 
 ## Taking something off
 
 `removeFromTab` takes the business unit, the staff session, the table, the client's request id, an article, a quantity and a reason.
 
-1. Who, repeat and where, as above.
-2. The table's row is locked. The table must have an open tab, and at least that many pieces of the article must be on it.
+1. Who, where and repeat, as above. The table need not be active.
+2. The table must have an open tab, and at least that many pieces of the article must be on it.
 3. The pieces are taken from the article's order lines, newest first: one removal line per order line touched, each naming the line it takes from, all with the same reason.
 4. The version rises by one. If nothing is left on the tab, it becomes `emptied`.
 
@@ -162,7 +162,7 @@ There is no way to take something off without a reason, and no way to undo a rem
 
 In one database transaction:
 
-1. The tab is found in the unit and its table's row is locked.
+1. Who: a valid staff session. The tab is found in the unit and its table's row is locked.
 2. Repeat: a tab already `paid` by a request with this id answers with its receipt and `repeated: true`.
 3. The tab must be `open` (`TabNotOpen`) and at the version the client saw (`TabChanged`). The second rule is what stops a waiter from charging a total the guest was not told: a colleague's round added in between sends them back to look.
 4. What is on the tab becomes the lines of a sale: one per article, in the order the articles first appeared.
