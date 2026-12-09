@@ -1,10 +1,11 @@
 import { type BusinessUnitId, type Result, err, ok } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import type { BusinessUnitLookup, BusinessUnitSummary } from '@bi/org-api';
+import type { BusinessUnitGateError } from '@bi/till-api';
 
-export type BusinessUnitGateError =
-  | { kind: 'BusinessUnitNotFound'; businessUnitId: BusinessUnitId }
-  | { kind: 'BusinessUnitInactive'; businessUnitId: BusinessUnitId };
+// Defined in `@bi/till-api`, because a module that has the till issue a
+// receipt for it is refused for the same reasons.
+export type { BusinessUnitGateError };
 
 /**
  * The check every till write starts with: the business unit exists in

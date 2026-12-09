@@ -24,6 +24,7 @@
     "@bi/db": "workspace:*",
     "@bi/financial-api": "workspace:*",
     "@bi/org-api": "workspace:*",
+    "@bi/till-api": "workspace:*",
     "drizzle-orm": "^0.36.0"
   },
   "devDependencies": {

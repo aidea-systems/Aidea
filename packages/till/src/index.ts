@@ -207,3 +207,7 @@ export {
   cancelReceipt,
 } from './services/cancel-receipt.js';
 export { type FiscalizeReceiptError, fiscalizeReceipt } from './services/fiscalize-receipt.js';
+
+// For modules that depend on the till: the implementation of `ReceiptIssuing`
+// from `@bi/till-api`.
+export { createReceiptIssuing } from './api/receipt-issuing.js';

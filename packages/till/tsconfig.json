@@ -21,6 +21,9 @@
     },
     {
       "path": "../catalog-api"
+    },
+    {
+      "path": "../till-api"
     }
   ]
 }

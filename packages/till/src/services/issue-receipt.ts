@@ -1,8 +1,6 @@
 import {
   type ArticleId,
   type BusinessUnitId,
-  type Currency,
-  type PeriodId,
   type Result,
   type TaxClassId,
   type TillRegisterId,
@@ -15,11 +13,8 @@ import {
   ok,
 } from '@bi/core';
 import type { Database, TenantTx } from '@bi/db';
-import type {
-  PostTransactionError,
-  PostTransactionLegInput,
-  TaxClassSummary,
-} from '@bi/financial-api';
+import type { PostTransactionLegInput, TaxClassSummary } from '@bi/financial-api';
+import type { IssueReceiptError, IssueReceiptLineInput } from '@bi/till-api';
 import { type PricedLine, computeReceiptAmounts } from '../domain/receipt-amounts.js';
 import {
   type PaymentMethod,
@@ -39,26 +34,14 @@ import { TILL_MODULE_KEY } from '../module.js';
 import {
   type IssuedInTx,
   type IssuedReceipt,
-  type NoOpenShiftError,
-  type OperatorError,
-  type RegisterError,
   commitThenFiscalize,
   requireOpenShift,
   requireOperator,
   requireUsableRegister,
   takeNextNumber,
 } from './issuing-steps.js';
-import {
-  type BusinessUnitGateError,
-  requireActiveBusinessUnit,
-} from './require-active-business-unit.js';
+import { requireActiveBusinessUnit } from './require-active-business-unit.js';
 import type { TillDeps } from './till-deps.js';
-
-export type IssueReceiptLineInput = {
-  articleId: ArticleId;
-  /** A whole number of pieces, 1 to `RECEIPT_LINE_QUANTITY_MAX`. */
-  quantity: number;
-};
 
 /**
  * What a client sends to ring up a sale. Articles and quantities, never
@@ -77,53 +60,31 @@ export type IssueReceiptInput = {
   lines: readonly IssueReceiptLineInput[];
 };
 
-/**
- * Why a sale was refused. `lineNumber` is the line's position in the
- * input, counted from 1.
- *
- *   - `StaffSessionNotValid` covers every way of not being logged in at
- *     this venue alike; `org` does not say which.
- *   - `ArticleNotFound` also covers an article of another business unit.
- *   - `AccountingPeriodClosed` cannot happen in normal use: a Period
- *     cannot be closed until two days after it ends.
- *   - `LedgerRefused` means the till's setup no longer fits the ledger,
- *     for example an account of the settings was deactivated since.
- *   - `NoOpenShift`: nobody has opened a shift on the register, or the
- *     last one was closed.
- */
-export type IssueReceiptError =
-  | OperatorError
-  | BusinessUnitGateError
-  | { kind: 'TillNotSetUp'; businessUnitId: BusinessUnitId }
-  | RegisterError
-  | { kind: 'NoLines' }
-  | { kind: 'InvalidQuantity'; lineNumber: number }
-  | { kind: 'ArticleNotFound'; lineNumber: number; articleId: ArticleId }
-  | { kind: 'ArticleInactive'; lineNumber: number; articleId: ArticleId }
-  | {
-      kind: 'ArticleCurrencyMismatch';
-      lineNumber: number;
-      articleId: ArticleId;
-      articleCurrency: Currency;
-      registerCurrency: Currency;
-    }
-  | { kind: 'TaxClassInactive'; lineNumber: number; articleId: ArticleId; taxClassId: TaxClassId }
-  | { kind: 'ZeroTotal' }
-  | NoOpenShiftError
-  | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
-  | { kind: 'LedgerRefused'; error: PostTransactionError };
+/** What the transactional part does with an article that is no longer on sale. */
+type IssueOptions = { offSaleArticles: 'refuse' | 'charge' };
 
 /**
  * Ring up a sale: steps 1 to 10 of "Issuing a receipt" in
  * docs/modules/till.md, in one database transaction. Either the
  * receipt, its number and its ledger entry all exist afterwards, or
  * none of them does.
+ *
+ * The transaction is the caller's. `issueReceipt` below opens one for a
+ * sale over the counter; another module's sale reaches this through
+ * `ReceiptIssuing` (`api/receipt-issuing.ts`), inside its own.
+ *
+ * `clientRequestId` must be a UUID; anything else is a programming
+ * error and throws.
  */
-async function issueInTx(
+export async function issueSaleInTx(
   tx: TenantTx,
   deps: Omit<TillDeps, 'accounts' | 'legalEntities'>,
   input: IssueReceiptInput,
+  options: IssueOptions,
 ): Promise<Result<IssuedInTx, IssueReceiptError>> {
+  if (!isValidUuid(input.clientRequestId)) {
+    throw new Error('issueReceipt: clientRequestId must be a UUID');
+  }
   const ctx = getCurrentTenantContext();
   const { businessUnitId, clientRequestId } = input;
 
@@ -184,7 +145,10 @@ async function issueInTx(
     if (article === undefined) {
       return err({ kind: 'ArticleNotFound', lineNumber, articleId });
     }
-    if (!article.isActive) {
+    // What a guest has already had is charged, on sale or not
+    // (ADR 0023, decision 4). Over the counter it is refused.
+    const chargeOffSale = options.offSaleArticles === 'charge';
+    if (!article.isActive && !chargeOffSale) {
       return err({ kind: 'ArticleInactive', lineNumber, articleId });
     }
     if (article.price.currency !== currency) {
@@ -207,7 +171,7 @@ async function issueInTx(
       taxClasses.set(found.id, found);
       taxClass = found;
     }
-    if (!taxClass.isActive) {
+    if (!taxClass.isActive && !chargeOffSale) {
       return err({ kind: 'TaxClassInactive', lineNumber, articleId, taxClassId: taxClass.id });
     }
 
@@ -404,8 +368,10 @@ export async function issueReceipt(
   deps: Omit<TillDeps, 'accounts'>,
   input: IssueReceiptInput,
 ): Promise<Result<IssuedReceipt, IssueReceiptError>> {
-  if (!isValidUuid(input.clientRequestId)) {
-    throw new Error('issueReceipt: clientRequestId must be a UUID');
-  }
-  return commitThenFiscalize(db, deps, input.businessUnitId, (tx) => issueInTx(tx, deps, input));
+  return commitThenFiscalize(db, deps, input.businessUnitId, (tx) =>
+    issueSaleInTx(tx, deps, input, { offSaleArticles: 'refuse' }),
+  );
 }
+
+// Defined in `@bi/till-api`; see there.
+export type { IssueReceiptError, IssueReceiptLineInput };

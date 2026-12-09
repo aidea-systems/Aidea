@@ -13,6 +13,12 @@ import {
 import { type Database, type TenantTx, withTenantTx } from '@bi/db';
 import type { CashRegisterSummary } from '@bi/financial-api';
 import type { BusinessUnitSummary } from '@bi/org-api';
+import type {
+  NoOpenShiftError,
+  OperatorError,
+  RegisterError,
+  TillRegisterNotUsableReason,
+} from '@bi/till-api';
 import type { ReceiptWithDetails } from '../domain/receipt.js';
 import type { TillRegister } from '../domain/till-register.js';
 import type { TillShift, TillShiftActor } from '../domain/till-shift.js';
@@ -47,13 +53,10 @@ export type Operator = {
   readonly oib: Oib;
 };
 
-/**
- * `StaffSessionNotValid` covers every way of not being logged in at
- * this venue alike; `org` does not say which.
- */
-export type OperatorError =
-  | { kind: 'StaffSessionNotValid' }
-  | { kind: 'StaffMemberHasNoOib'; staffMemberId: StaffMemberId };
+// The error types of these steps are defined in `@bi/till-api`: a
+// module that has the till issue a receipt for it is refused for the
+// same reasons.
+export type { NoOpenShiftError, OperatorError, RegisterError, TillRegisterNotUsableReason };
 
 /**
  * The staff session decides who is at the till; a PIN is never part of
@@ -106,21 +109,6 @@ export async function requireLoggedIn(
 // Where.
 // ---------------------------------------------------------------------------
 
-/** Why a register that is attached to the unit cannot issue a receipt right now. */
-export type TillRegisterNotUsableReason =
-  | 'till_register_inactive'
-  | 'cash_register_inactive'
-  | 'premises_inactive'
-  | 'no_linked_account';
-
-export type RegisterError =
-  | { kind: 'TillRegisterNotFound'; tillRegisterId: TillRegisterId }
-  | {
-      kind: 'TillRegisterNotUsable';
-      tillRegisterId: TillRegisterId;
-      reason: TillRegisterNotUsableReason;
-    };
-
 export type UsableRegister = {
   readonly tillRegister: TillRegister;
   readonly cashRegister: CashRegisterSummary;
@@ -165,8 +153,6 @@ export async function requireUsableRegister(
 // ---------------------------------------------------------------------------
 // In which shift.
 // ---------------------------------------------------------------------------
-
-export type NoOpenShiftError = { kind: 'NoOpenShift'; tillRegisterId: TillRegisterId };
 
 /**
  * The open shift of the register a receipt is about to be issued from

@@ -15,6 +15,7 @@ export default {
         'catalog',
         'catalog-api',
         'till',
+        'till-api',
         'api',
         'web',
         'till-app',
