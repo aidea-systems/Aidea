@@ -47,6 +47,13 @@ import {
   staffSessionLookup,
 } from '@bi/org';
 import {
+  MAX_LIST_LIMIT as FLOOR_LIST_LIMIT,
+  createDiningArea,
+  createDiningTable,
+  listDiningAreas,
+  listDiningTables,
+} from '@bi/table-service';
+import {
   type TillDeps,
   attachTillRegister,
   createSimulatedFiscalization,
@@ -71,6 +78,7 @@ import {
  *     to the chart's `Blagajna` account;
  *   - each venue's till settings (the accounts for cash movements
  *     included) and its register;
+ *   - each venue's dining areas and tables, all free;
  *   - for each, a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set. Both
  *     have that one PIN.
  *
@@ -114,6 +122,11 @@ export type DemoVenue = {
     address: { street: string; postalCode: string; city: string; country: string };
   };
   cashRegister: { code: string; name: string };
+  /** The venue's tables, area by area, in the order to show them. */
+  floor: ReadonlyArray<{
+    area: string;
+    tables: ReadonlyArray<{ label: string; seats: number }>;
+  }>;
   /** An invented person. The OIB passes the checksum and is plainly made up. */
   waiter: { name: string; oib: string };
 };
@@ -148,6 +161,28 @@ export const DEMO_VENUES: readonly DemoVenue[] = [
       address: { street: 'Trg slobode 2', postalCode: '31000', city: 'Osijek', country: 'HR' },
     },
     cashRegister: { code: '1', name: 'Šank' },
+    floor: [
+      {
+        area: 'Unutra',
+        tables: [
+          { label: '1', seats: 2 },
+          { label: '2', seats: 2 },
+          { label: '3', seats: 4 },
+          { label: '4', seats: 4 },
+          { label: '5', seats: 4 },
+          { label: '6', seats: 6 },
+        ],
+      },
+      {
+        area: 'Terasa',
+        tables: [
+          { label: 'T1', seats: 4 },
+          { label: 'T2', seats: 4 },
+          { label: 'T3', seats: 4 },
+          { label: 'T4', seats: 4 },
+        ],
+      },
+    ],
     waiter: { name: 'Ana (demo)', oib: '11111111119' },
   },
   {
@@ -179,6 +214,18 @@ export const DEMO_VENUES: readonly DemoVenue[] = [
       address: { street: 'Šetalište 4', postalCode: '31000', city: 'Osijek', country: 'HR' },
     },
     cashRegister: { code: '1', name: 'Lobby bar' },
+    floor: [
+      {
+        area: 'Lobby',
+        tables: [
+          { label: '1', seats: 2 },
+          { label: '2', seats: 2 },
+          { label: '3', seats: 4 },
+          { label: '4', seats: 4 },
+          { label: '5', seats: 6 },
+        ],
+      },
+    ],
     waiter: { name: 'Ivan (demo)', oib: '22222222226' },
   },
 ];
@@ -435,6 +482,55 @@ async function seedVenue(
       ),
     );
     console.info(`Seed: "${VENUE}" now sells from register ${CASH_REGISTER.code}.`);
+  }
+
+  // --- Tables to serve. ----------------------------------------------------
+  // Area by area and table by table, each only if it is not there yet.
+  // Nothing is put on a table: the floor starts free.
+  const floorDeps = { businessUnits: businessUnitLookup };
+  const areas = await read((tx) =>
+    listDiningAreas(tx, unitId, { includeInactive: true }, null, FLOOR_LIST_LIMIT),
+  );
+  const tables = await read((tx) =>
+    listDiningTables(tx, unitId, { includeInactive: true }, null, FLOOR_LIST_LIMIT),
+  );
+  const tableLabels = new Set(tables.diningTables.map((t) => t.label.toLowerCase()));
+  for (const [areaIndex, entry] of venue.floor.entries()) {
+    let area = areas.diningAreas.find((a) => a.name.toLowerCase() === entry.area.toLowerCase());
+    if (area === undefined) {
+      area = must(
+        `dining area "${entry.area}"`,
+        await asSystem(() =>
+          createDiningArea(userDb, floorDeps, {
+            businessUnitId: unitId,
+            name: entry.area,
+            sortOrder: areaIndex,
+          }),
+        ),
+      );
+      console.info(`Seed: created dining area "${area.name}" at "${VENUE}".`);
+    }
+    const areaId = area.id;
+    let made = 0;
+    for (const [tableIndex, table] of entry.tables.entries()) {
+      if (tableLabels.has(table.label.toLowerCase())) continue;
+      must(
+        `table "${table.label}"`,
+        await asSystem(() =>
+          createDiningTable(userDb, floorDeps, {
+            businessUnitId: unitId,
+            diningAreaId: areaId,
+            label: table.label,
+            seats: table.seats,
+            sortOrder: tableIndex,
+          }),
+        ),
+      );
+      made += 1;
+    }
+    if (made > 0) {
+      console.info(`Seed: created ${made} tables in "${area.name}" at "${VENUE}".`);
+    }
   }
 
   // --- Someone to sell. ----------------------------------------------------
