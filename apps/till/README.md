@@ -54,6 +54,7 @@ The till has no design system of its own and no second copy of sign-in. It reads
 |---|---|---|
 | `@/design/...` | `apps/web/src/design` | Buttons, inputs, tokens, theme. The design files import each other by this name, so it means the same here as there. |
 | the stylesheet | `apps/web/src/index.css` | Imported by `src/index.css`: the same Tailwind setup and tokens. |
+| the tab's icon | `apps/web/public` | The till's `publicDir`. Without an icon the browser logs a 404 for `/favicon.ico` on every load. |
 | `@web/data/api/http` | request helper | Attaches the tablet's sign-in to every request. |
 | `@web/data/api/types` | answer types | The organization and module answers. |
 | `@web/data/repositories/session` | sign-in | Sign in, sign out, the stored session. |

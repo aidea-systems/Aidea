@@ -35,6 +35,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     envDir: web,
+    // The tab's icon is the web app's too, read from where it is. Without one the
+    // browser asks for /favicon.ico and logs a 404 on every load.
+    publicDir: `${web}/public`,
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: [
