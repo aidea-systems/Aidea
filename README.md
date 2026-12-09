@@ -137,7 +137,7 @@ pnpm db:seed
 
 - `apps/api` - the deployable API process (Fastify).
 - `apps/web` - the web app (React and Vite). Its screens arrive piece by piece from a separate repository; it keeps its own TypeScript, test and lint tools. See `apps/web/README.md` and `docs/adr/0021`.
-- `apps/till` - the till: a small app for a tablet at the counter (log in with a PIN, open a shift, sell, close the shift). It reads the web app's design system in place and uses the same tools. See `apps/till/README.md`.
+- `apps/till` - the till: a small app for a tablet at the counter (log in with a PIN, open a shift, sell, cancel a receipt, record cash in and out, close the shift). It reads the web app's design system in place and uses the same tools. See `apps/till/README.md`.
 - `packages/core` - shared primitives (Money, Result, tenant context, event bus, Supabase client).
 - `packages/db` - shared database code: connection factories, tenant-scoped transactions, migration runner.
 - `packages/financial` - financial module: ledger, invoices, payments, adapters, migrations.

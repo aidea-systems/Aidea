@@ -14,12 +14,14 @@ One working day at one register:
 - **Count the drawer in**: opens the register's shift with the cash that is in it.
 - **Sell**: articles by group, a ticket with quantities, Cash or Card. The tablet sends articles and quantities only; the server reads the prices and returns the receipt.
 - **The receipt**: its number, lines, tax rows, total, payment method, ZKI and JIR, and the notice the server sends for a receipt that was not really fiscalized (»OVO NIJE FISKALIZIRANI RAČUN«), shown as it comes.
-- **Count the drawer out**: the shift's figures, the cash counted, and a note when the count differs from what the drawer should hold. Then the closed shift with its difference.
+- **Receipts**: the register's receipts, newest first, with "Show earlier" for older ones. Tapping one shows it. A sale that still stands can be cancelled: a reason (one tap for the usual ones, or typed), a confirming tap, and the server issues the cancellation, which is shown. **Ring up again** then puts the same articles on a new ticket at today's prices, for the usual case of a sale rung up as cash and paid by card.
+- **Cash in / out**: cash taken to the safe, brought from the safe, or paid for something (which needs to say what for). The shift's movements are listed below; one that was wrong is taken back with a reason, while its shift is open.
+- **Count the drawer out**: the shift's figures, including cash that moved without a sale, the cash counted, and a note when the count differs from what the drawer should hold. Then the closed shift with its difference.
 - **Log out** (the person) and **sign out** (the tablet).
 
 One person is logged in at a tablet at a time. A colleague logs in after the first logs out; the shift belongs to the register and carries on.
 
-Not here yet: cancelling a receipt, cash put into or taken out of the drawer, a list of past receipts, printing, working without a connection, installing to the home screen. The server can already do the first three.
+Not here yet: printing, working without a connection, installing to the home screen, searching receipts by number or date, and changing a receipt's payment method without cancelling it (the server cannot do that yet either).
 
 ## Running it
 
@@ -86,10 +88,15 @@ There are no addresses and no router. `src/app/App.tsx` asks four things in turn
 - `src/state/device.ts` - what the tablet remembers.
 - `src/text.ts` - every word on screen. A second language is a second file like it.
 
-Two rules worth knowing before changing a screen:
+Rules worth knowing before changing a screen:
 
 - **The total on the sale screen is for the person; the receipt is the truth.** The server reads prices itself. Do not send an amount with a sale.
 - **A sale is sent with one id until it succeeds.** A ticket gets a `clientRequestId` when it starts and keeps it through every attempt, so a retry after a dropped connection returns the one receipt and charges nothing twice. A new id is made only after a receipt came back.
+- **The ticket lives in `Counter.tsx`, not on the sale screen**, so a look at the receipts or a cash movement in the middle of a sale does not lose it, and "Ring up again" can fill it.
+- **Nothing is edited or deleted, here or on the server.** A cancelled receipt stays and a second receipt takes it back; a cash movement taken back stays and a second record reverses it. The screens show each pair as what a person would call it: a cancelled sale and its cancellation, one movement that was taken back.
+- **A cancellation and a taking-back keep one id from the moment their screen opens.** A cash movement keeps its id through retries of the same thing and gets a new one when what is entered changes: changed, it is a different movement.
+- **Receipts and cash movements are never shown from memory.** Each list is read again when it is opened and shows that it is loading until the answer is in; a single receipt is not kept at all. A receipt cancelled a moment ago must not look as it did before.
+- **The wording of the three cash choices is deliberate** (`text.cash.kinds`, agreed with the user on 2026-12-08). A payout counts as a cost of the venue in the owner's overview and cash to the safe does not, so the hint under "Take cash to the safe" says that it is also for cash the owner takes.
 
 ## Tools
 
@@ -104,4 +111,4 @@ pnpm --filter @bi/till-app build
 
 The root `pnpm lint`, `typecheck`, `test` and `build` include all four.
 
-The unit tests cover the ticket, the keypad, paging and the error sentences. The screens themselves were checked by a headless browser working a whole day at the till against the real API (2026-12-08); that run is not in CI (see the backlog).
+The unit tests cover the ticket (and filling it from a receipt), the keypad, cash movements as the screens show them, paging and the error sentences. The screens themselves were checked by a headless browser working a whole day at the till against the real API (2026-12-08, 26 steps); that run is not in CI (see the backlog).

@@ -659,7 +659,7 @@ adapter.
 
 **Cost of not fixing.** The overview's expenses from the till are right in total and say nothing about what they were. A mis-recorded owner's draw overstates a venue's costs until someone reverses it, which is only possible while that shift is open.
 
-**Trigger.** The accountant's answer; or the tablet app's screen for cash movements, which is where the wording that steers people is decided.
+**Trigger.** The accountant's answer. (The tablet app's screen for cash movements exists since 2026-12-08; the hint under "Take cash to the safe" says that it is also for cash the owner takes, and the one under "Pay for something" that it counts as a cost of the venue.)
 
 ---
 
@@ -719,7 +719,7 @@ adapter.
 
 **Cost of not fixing.** More cancellations than a venue would otherwise have, each of which looks like a taken-back sale in the list of cancellations.
 
-**Trigger.** Cancelling a receipt arriving in the tablet app, which is where a wrong payment method is corrected today; or a venue complaining about how often it cancels for this reason.
+**Trigger.** A venue complaining about how often it cancels for this reason, or the real tax-authority client, which needs the message anyway. (Since 2026-12-08 the tablet app offers "Ring up again" after a cancellation, which makes the detour two taps; it does not make it one receipt.)
 
 ---
 
@@ -903,15 +903,27 @@ adapter.
 
 ---
 
-### Till app: what the first version leaves out
+### Till app: no printing, no offline, no search in receipts
 
-**Why it's here.** Agreed with the user on 2026-12-08: the first version of `apps/till` covers one working day (log-in, shift, sale, receipt, close). The server already does more than the tablet offers: cancelling a receipt, cash put into and taken out of the drawer, and the list of receipts. Until the first two have screens, a wrong sale and a payout can only be recorded by calling the API. Also not there: printing a receipt (the buyer must be given one), working without a connection, and installing to the home screen.
+**Why it's here.** Agreed with the user on 2026-12-08. `apps/till` covers a working day: log-in, shift, sale, receipt, cancelling, cash in and out, close. Not there: printing a receipt (the buyer must be given one), working without a connection, installing to the home screen, and finding a receipt other than by scrolling back through the register's list ("Show earlier", 50 at a time).
 
-**What it'd take.** Cancelling and cash movements are screens over existing routes: a list of the shift's receipts with a "cancel" that asks for the reason, and a form for the three kinds of movement whose wording steers the owner's own cash to "to the safe" (see "Everything paid out of a drawer goes to one expense account"). Printing needs a decision on the printer and how the tablet reaches it. Offline is a design of its own (ADR 0017 postpones it).
+**What it'd take.** Printing needs a decision on the printer and how the tablet reaches it. Offline is a design of its own (ADR 0017 postpones it). Search is a field over the existing route's filters (`businessDateFrom`, `businessDateTo`), or a new filter by number.
 
-**Cost of not fixing.** The tablet cannot yet be the only tool at a counter: a mistake needs someone at the API, and a buyer gets no paper.
+**Cost of not fixing.** A buyer gets no paper. Cancelling a receipt from last month means a lot of tapping.
 
-**Trigger.** The next slice of the tablet app; cancelling and cash movements first.
+**Trigger.** The first real counter for printing; the first complaint about finding an old receipt for search.
+
+---
+
+### Till app: a ticket changed after a lost answer is not rung up as changed
+
+**Why it's here.** Noticed on 2026-12-08 while deciding how cash movements repeat. A ticket keeps one request id until a receipt comes back, and the server answers a repeated id with the receipt it already issued, without comparing the request. If the answer to a sale is lost on the way back and the person adds an article before paying again, they get the first receipt, without the added article. Nothing is charged twice and the receipt on screen is the true one, but nothing tells the person that it is not what they just rang up. (Cash movements take the other side: what is entered changing makes a new id.)
+
+**What it'd take.** In `apps/till/src/screens/Sale.tsx` or the Counter: when the answer says `repeated` and its lines are not the ticket's, say so beside the receipt ("This ticket had already been rung up before your change"), and keep the difference on a new ticket.
+
+**Cost of not fixing.** Rarely, an article that was handed over is on no receipt until someone notices.
+
+**Trigger.** The next change to the sale screen, or working without a connection, where a lost answer stops being rare.
 
 ---
 
