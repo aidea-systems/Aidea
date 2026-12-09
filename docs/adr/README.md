@@ -47,3 +47,4 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0020 - Tax rates in basis points, and how tax is taken out of a price
 - 0021 - The frontend arrives piece by piece; the till is its own app
 - 0022 - Receipts of the till: numbering, tax, posting, fiscalization
+- 0023 - Table service: tabs, and how a tab becomes a receipt
