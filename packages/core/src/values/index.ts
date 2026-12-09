@@ -111,5 +111,17 @@ export {
 } from './till-cash-movement-id.js';
 export type { TillCashMovementId } from './till-cash-movement-id.js';
 
+export { parseDiningAreaId, unsafeDiningAreaId } from './dining-area-id.js';
+export type { DiningAreaId } from './dining-area-id.js';
+
+export { parseDiningTableId, unsafeDiningTableId } from './dining-table-id.js';
+export type { DiningTableId } from './dining-table-id.js';
+
+export { parseTabId, unsafeTabId } from './tab-id.js';
+export type { TabId } from './tab-id.js';
+
+export { parseTabLineId, unsafeTabLineId } from './tab-line-id.js';
+export type { TabLineId } from './tab-line-id.js';
+
 export { isValidUuid } from './uuid-id.js';
 export type { InvalidIdError } from './uuid-id.js';
