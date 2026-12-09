@@ -29,7 +29,7 @@ Everything runs on your machine. Two browser windows: the till (the tablet) and 
    - the owner's app: http://localhost:5173
    - the till: http://localhost:5174 (narrow the window to a tablet's shape, or use a tablet on the same network)
 
-4. Sign in to both with the email and password from `.env`. On the till choose "Caffe bar Centar", then the register "Šank". Leave the till at the list of names. The owner's app opens on Portfolio; leave it there.
+4. Sign in to both with the email and password from `.env`. The till is in Croatian, the owner's app in English; the names of the till's buttons below are as they stand on screen. On the till choose "Caffe bar Centar", then the register "Šank". Leave the till at the list of names ("Tko je na blagajni?"). The owner's app opens on Portfolio; leave it there.
 
 Do not ring anything up yet. The cafe's Today should read €0 beside last week's figures when you get to it.
 
@@ -39,23 +39,23 @@ Do not ring anything up yet. The cafe's Today should read €0 beside last week'
 
 **1. The cafe's day.** "This is the cafe this morning." Today shows nothing sold yet, and beside it what the same weekday last week had made by this time of day; the chart shows last week's hours in grey. Point at "AIDEA Till · just now": the figures come from our own till, not from an import.
 
-**2. The tablet.** Tap "Ana (demo)", enter the PIN. "Staff do not have passwords. They tap their name and type a PIN; five wrong tries lock them out for five minutes."
+**2. The tablet.** Tap "Ana (demo)", enter the PIN, "Prijava". "Staff do not have passwords. They tap their name and type a PIN; five wrong tries lock them out for five minutes."
 
-**3. Count the drawer in.** Type 5, 0, 00 for 50,00 and open the shift. "No sale without an open shift. The drawer is counted in and counted out."
+**3. Count the drawer in ("Otvaranje smjene").** Type 5, 0, 00 for 50,00 and tap "Otvori smjenu". "No sale without an open shift. The drawer is counted in and counted out."
 
-**4. A sale.** Espresso twice, Sendvič once: 8,10 €. Pay Cash. The receipt appears with its number, 3577/POSL1/1. "Number 3577: the register has eight weeks behind it. The tax is split by rate, on the receipt, as the law wants."
+**4. A sale.** Espresso twice, Sendvič once: 8,10 €. Pay "Gotovina". The receipt appears with its number, 3577/POSL1/1. "Number 3577: the register has eight weeks behind it. The tax is split by rate, on the receipt, as the law wants."
 
 Say it before he asks: the orange line »OVO NIJE FISKALIZIRANI RAČUN« is there because fiscalization is simulated. The law requires that sentence on anything that is not a fiscalized receipt; the connection to the tax authority is the part still to be built.
 
 **5. Back to the owner's screen. Do not touch it.** Within ten seconds Sales so far goes from €0 to €7 (6,80 without tax), one transaction, three items, and an orange bar appears in this hour. "Nobody pressed refresh."
 
-**6. A mistake, on the tablet.** "The guest paid by card, and it was rung up as cash." New sale, Receipts, tap the top receipt, Cancel receipt, tap "Wrong payment method", confirm. "Nothing is deleted. The first receipt stays, a second one takes it back, with the waiter's name and the reason. Then one tap:" Ring up again, pay Card.
+**6. A mistake, on the tablet.** "The guest paid by card, and it was rung up as cash." "Nova prodaja", "Računi", tap the top receipt, "Storniraj račun", tap "Pogrešan način plaćanja", confirm with "Storniraj ovaj račun". "Nothing is deleted. The first receipt stays, a second one takes it back, with the waiter's name and the reason. Then one tap:" "Naplati ponovno", pay "Kartica".
 
 On the owner's screen the day still shows one sale of €7: the cancellation took one off, the new sale put it back.
 
-**7. Cash out of the drawer.** Cash in / out, "Take cash to the safe", 20,00, Record. "Every euro that leaves the drawer without a sale is recorded with a name."
+**7. Cash out of the drawer.** "Ulaz / izlaz gotovine", "Odnesi gotovinu u sef", 20,00, "Zabilježi", then "Natrag na prodaju". "Every euro that leaves the drawer without a sale is recorded with a name."
 
-**8. Close the shift.** Close shift. The figures show two sales, one cancellation, the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe): "The count matches." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note.
+**8. Close the shift.** "Zatvori smjenu". The figures show two receipts ("Računi"), one cancellation ("Storna"), the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe) and tap "Zatvori smjenu": "Izbrojeno odgovara očekivanom." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note. "Prebroji ponovno" goes back to the count with 28,00 still on the keypad; take it off with the delete key before typing 30,00.
 
 **9. Menu.** On the owner's app, Menu in the sidebar: the price list with what each product sold in the last four weeks, best seller first. Click a row for one product. "This is the same receipts again, counted by product. Espresso sells most; the sandwich brings in almost twice as much."
 

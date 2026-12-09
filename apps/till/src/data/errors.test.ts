@@ -65,16 +65,16 @@ describe('telling the person at the till what went wrong', () => {
 describe('a PIN that was not accepted', () => {
   it('says how many tries are left', () => {
     expect(describePinProblem(new ApiError(403, 'wrong_pin', { error: 'wrong_pin', attemptsLeft: 3 }), time)).toBe(
-      'That PIN is not right. 3 tries left.',
+      'PIN nije ispravan. Još 3 pokušaja.',
     )
     expect(describePinProblem(new ApiError(403, 'wrong_pin', { error: 'wrong_pin', attemptsLeft: 1 }), time)).toBe(
-      'That PIN is not right. One try left.',
+      'PIN nije ispravan. Još jedan pokušaj.',
     )
   })
 
   it('says until when the person is locked out', () => {
     const locked = new ApiError(423, 'staff_pin_locked', { error: 'staff_pin_locked', lockedUntil: '2026-12-08T10:05:00.000Z' })
-    expect(describePinProblem(locked, time)).toBe('Too many wrong PINs. Try again after [2026-12-08T10:05:00.000Z].')
+    expect(describePinProblem(locked, time)).toBe('Previše pogrešnih PIN-ova. Pokušajte ponovno nakon [2026-12-08T10:05:00.000Z].')
   })
 
   it('says when the person cannot log in here, and falls back for the rest', () => {

@@ -91,7 +91,7 @@ function EnterPin({ person, onBack }: { person: StaffMember; onBack: () => void 
         </Button>
       }
     >
-      <div className="flex h-14 items-center justify-center gap-3 rounded-lg border border-border-strong bg-background" aria-label={`${pin.length} digits entered`} data-slot="pin">
+      <div className="flex h-14 items-center justify-center gap-3 rounded-lg border border-border-strong bg-background" aria-label={t.pinEntered(pin.length)} data-slot="pin">
         {pin.length === 0 ? (
           <span className="text-muted-foreground">····</span>
         ) : (

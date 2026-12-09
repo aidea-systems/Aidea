@@ -87,7 +87,7 @@ There are no addresses and no router. `src/app/App.tsx` asks four things in turn
 - `src/data/api.ts` - every request the app makes, one function each. `errors.ts` turns the server's codes into a sentence for the person; a code is never shown.
 - `src/domain` - the ticket and the cash keypad, as pure functions with tests. Amounts are whole minor units everywhere; nothing is computed in floating point.
 - `src/state/device.ts` - what the tablet remembers.
-- `src/text.ts` - every word on screen. A second language is a second file like it.
+- `src/text.ts` - every word on screen, in Croatian (the owner's app is English; the till is used by a venue's staff). No screen holds a word of its own, labels for screen readers included. The top of the file says how sentences are built so that a name put into them needs no case ending. A second language is a second file like it.
 
 Rules worth knowing before changing a screen:
 

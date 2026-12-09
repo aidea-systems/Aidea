@@ -1,4 +1,4 @@
-import { isBackendConfigured, signIn, SignInError } from '@web/data/repositories/session'
+import { isBackendConfigured, signIn, SignInError, type SignInFailure } from '@web/data/repositories/session'
 import { type FormEvent, useState } from 'react'
 
 import { Frame } from '@/components/Frame'
@@ -7,6 +7,14 @@ import { Button } from '@/design/ui/button'
 import { Input } from '@/design/ui/input'
 import { Label } from '@/design/ui/label'
 import { text } from '@/text'
+
+/** The shared sign-in says why it failed; the till says it in its own words. Its English message is for the owner's app. */
+const WHY: Record<SignInFailure, string> = {
+  not_set_up: text.signIn.notConfigured,
+  unreachable: text.signIn.unreachable,
+  refused: text.signIn.refused,
+  incomplete: text.signIn.failed,
+}
 
 /**
  * Signing the tablet in: once, with the email and password of the account it
@@ -38,7 +46,7 @@ export function SignIn() {
       // On success the tablet's session changes and the app moves on by itself.
       await signIn(email.trim(), password)
     } catch (error) {
-      setProblem(error instanceof SignInError ? error.message : t.failed)
+      setProblem(error instanceof SignInError ? WHY[error.reason] : t.failed)
     } finally {
       setBusy(false)
     }

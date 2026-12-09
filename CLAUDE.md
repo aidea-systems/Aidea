@@ -663,7 +663,7 @@ The screens exist. A colleague built them in a separate repository, `aidea-syste
 - **It moves into `apps/web` piece by piece.** A piece (screens plus the data functions behind them, in its `src/data/repositories`) moves when its backend exists here, and is then changed only here. Do not bulk-import it, restructure it or wire the original to this backend.
 - **The original repository is kept as it is**, as the complete sample demo. `apps/web` shows only what is connected; nothing in it runs on sample data.
 - **The till is a separate small tablet app**, not part of `apps/web`. The frontend forbids order entry inside it and shows a till's sales as imported figures.
-- **The interface is in English.**
+- **The interface is in English.** The one exception is the till's tablet app, which is in Croatian (2026-12-09).
 - No meeting is arranged until the till and the hotel booking system are connected. There is no date.
 
 Order of work:
@@ -702,7 +702,7 @@ Order of work:
 - **The wording of the three cash choices was agreed with the user** (`text.cash.kinds`): "Take cash to the safe" says it is also for cash the owner takes, because a payout shows in the overview as the venue's cost. A kind whose account is not in the till's settings is shown disabled. The header button is "Cash in / out", not "Cash", which is the pay button's name.
 - **What the tablet keeps** (local storage, key `aidea-till-device`): venue, register, and who is logged in with the staff session token. **Never a PIN.** It is cleared when the tablet signs out or a different account signs in. The token is checked against the server when the app starts.
 - **One person at a tablet at a time** (decided with the user): a colleague logs in after the first logs out. The shift belongs to the register and carries on.
-- All interface text is in `src/text.ts`, in English. Server error codes are turned into sentences in `src/data/errors.ts` and never shown.
+- **The till is in Croatian** (decided with the user 2026-12-09; the owner's app stays English). All interface text is in `src/text.ts`, and no screen holds a word of its own, `aria-label`s included. Read the three habits at the top of that file before adding a sentence: names stand after a colon or dash, never where they would need a case ending; nothing says "otvorio" or "otvorila"; pieces are "kom". Server error codes are turned into sentences in `src/data/errors.ts` and never shown. The shared sign-in's `SignInError` carries a `reason` so the till can word a failed sign-in itself.
 - Checked on 2026-12-08 by a headless browser working a whole day against the built API with real sign-in on a database built from zero (26 steps, among them a wrong PIN, a cash and a card sale, a reload, a cancellation rung up again by card, cash to the safe, a payout taken back, a close whose expected cash follows all of it, and a next shift whose list sets the earlier shift's receipts apart). That check is not in CI (backlog).
 - Not here yet: printing, offline, home-screen install, search in receipts, hosting. Open points are in the backlog under "Till app".
 

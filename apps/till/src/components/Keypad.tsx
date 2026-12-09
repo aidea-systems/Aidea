@@ -1,6 +1,7 @@
 import { Delete } from 'lucide-react'
 
 import { Button } from '@/design/ui/button'
+import { text } from '@/text'
 
 /**
  * Ten digits and a way back, in keys big enough for a thumb. Used for a PIN
@@ -36,7 +37,7 @@ export function Keypad({
       <Button type="button" variant="outline" className={key} disabled={disabled} onClick={() => onDigit(0)}>
         0
       </Button>
-      <Button type="button" variant="outline" className={key} disabled={disabled} onClick={onBackspace} aria-label="Delete the last digit">
+      <Button type="button" variant="outline" className={key} disabled={disabled} onClick={onBackspace} aria-label={text.keypad.backspace}>
         <Delete className="size-6" aria-hidden />
       </Button>
     </div>

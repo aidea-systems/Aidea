@@ -84,7 +84,7 @@ export function Sale({
 
   return (
     <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_24rem] md:grid-rows-1">
-      <section className="flex min-h-0 flex-col" aria-label="Articles">
+      <section className="flex min-h-0 flex-col" aria-label={t.articles}>
         <div className="flex gap-2 overflow-x-auto border-b border-border bg-surface px-3 py-2">
           {[{ id: ALL, name: t.allGroups }, ...(priceList.data?.groups ?? [])].map((entry) => (
             <Button
@@ -135,7 +135,7 @@ export function Sale({
         </div>
       </section>
 
-      <aside className="flex min-h-0 flex-col border-t border-border bg-surface md:border-t-0 md:border-l" aria-label="Ticket">
+      <aside className="flex min-h-0 flex-col border-t border-border bg-surface md:border-t-0 md:border-l" aria-label={t.ticket}>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {ticket.lines.length === 0 ? (
             <p className="px-4 py-8 text-center text-base text-muted-foreground">{t.emptyTicket}</p>

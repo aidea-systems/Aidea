@@ -35,6 +35,8 @@ Almost none of what it shows has a backend yet. Of its 150 data functions, this 
 
 7. **The interface language is English**, as built. This replaces "Croatian is the first language" in ADR 0019. Translation is added when a customer needs it.
 
+   *Amended 2026-12-09:* this holds for `apps/web`. The till's tablet app is in Croatian (see "The till app and the design system").
+
 8. **A venue has an industry.** The frontend decides which screens to open from it. See the amendment to ADR 0018 of the same date: the industry is data on the business unit, and one preset exists per industry.
 
 ## What this does not decide
@@ -66,6 +68,7 @@ The till's tablet app was built on 2026-12-08 as `apps/till` (package `@bi/till-
 - **One settings file.** The till reads `apps/web/.env.local`; it has the same two public settings and nothing of its own.
 - **One person at a tablet at a time** (decided with the user). A staff member logs in with a PIN and stays logged in until they log out; a colleague logs in after that. Several people sharing one tablet at once, each tapping their name before a sale, is not built.
 - **No backend change was needed.** The app uses the routes the till, catalog and org modules already had.
+- **The till speaks Croatian** (decided with the user on 2026-12-09). The people at a till are the staff of Croatian venues; the owner's app stays English, as built. All of the till's words are in one file, `apps/till/src/text.ts`, which was translated as a whole; there is no switch between languages. The shared sign-in therefore says *why* it failed (`SignInError.reason`) beside its English sentence, and the till words the failure itself. The product's name is not translated.
 
 Alternatives considered for the design system:
 

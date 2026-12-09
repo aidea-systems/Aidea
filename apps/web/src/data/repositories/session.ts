@@ -37,31 +37,37 @@ export function onSessionChanged(listener: (session: SessionView | null) => void
   return () => data.subscription.unsubscribe()
 }
 
+/** Why a sign-in failed. For a caller that words the failure itself: the till, which speaks another language. */
+export type SignInFailure = 'not_set_up' | 'unreachable' | 'refused' | 'incomplete'
+
 /** Thrown when sign-in fails. The message is written for the person at the form. */
 export class SignInError extends Error {
-  constructor(message: string) {
+  readonly reason: SignInFailure
+
+  constructor(reason: SignInFailure, message: string) {
     super(message)
     this.name = 'SignInError'
+    this.reason = reason
   }
 }
 
 export async function signIn(email: string, password: string): Promise<SessionView> {
-  if (!backendConfigured()) throw new SignInError('Sign-in is not set up on this page.')
+  if (!backendConfigured()) throw new SignInError('not_set_up', 'Sign-in is not set up on this page.')
   let result
   try {
     result = await supabase().auth.signInWithPassword({ email, password })
   } catch {
-    throw new SignInError('The sign-in service could not be reached. Check the connection and try again.')
+    throw new SignInError('unreachable', 'The sign-in service could not be reached. Check the connection and try again.')
   }
   if (result.error) {
     // One message for a wrong email and a wrong password: which of the two it was is not said.
     const refused = result.error.status !== undefined && result.error.status >= 400 && result.error.status < 500
-    throw new SignInError(
-      refused ? 'The email or the password is not right.' : 'The sign-in service could not be reached. Check the connection and try again.',
-    )
+    throw refused
+      ? new SignInError('refused', 'The email or the password is not right.')
+      : new SignInError('unreachable', 'The sign-in service could not be reached. Check the connection and try again.')
   }
   const session = viewOf(result.data.session)
-  if (!session) throw new SignInError('Sign-in did not complete. Try again.')
+  if (!session) throw new SignInError('incomplete', 'Sign-in did not complete. Try again.')
   return session
 }
 
