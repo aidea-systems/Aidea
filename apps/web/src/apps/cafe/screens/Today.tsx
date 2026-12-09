@@ -7,6 +7,8 @@ import { getTradingDay } from '@/data/repositories'
 import { ColumnChart, ImportFreshness, Panel, define, loadError, statusOf, useUnit, wholeMoney, type ColumnDatum } from '@/modules/shared'
 
 const hourLabel = (hour: number) => String(hour).padStart(2, '0')
+/** How often Today reads the sales again. */
+const REFRESH_MS = 10_000
 
 /**
  * Today (spec 8.5): the cafe's trading day so far against the same weekday a
@@ -27,7 +29,9 @@ export function Today() {
   const now = demoNow()
   const showSales = sees('financial')
 
-  const day = useQuery({ queryKey: ['unit', unitId, 'trading-day'], queryFn: () => getTradingDay(unitId), enabled: showSales })
+  // The till is this system's own, so the day can be followed as it happens: the figures are read
+  // again every few seconds while the screen is open and in view.
+  const day = useQuery({ queryKey: ['unit', unitId, 'trading-day'], queryFn: () => getTradingDay(unitId), enabled: showSales, refetchInterval: REFRESH_MS })
 
   const view = day.data ?? undefined
   const noSales = day.isSuccess && !view
