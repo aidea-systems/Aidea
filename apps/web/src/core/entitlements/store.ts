@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { isHomeScreenHere, isModuleScreenHere } from '@/core/connected'
+import { isUnitScreenHere } from '@/core/connected'
 import type { IndustryId } from '@/core/packs'
 import { getDisabledModules, hasServerSwitch, setModuleEnabled } from '@/data/repositories'
 
@@ -47,16 +47,15 @@ export function moduleState(disabled: Record<string, string[]>, unitId: string, 
 }
 
 /**
- * Is the module in the unit's navigation? Its screens have to be in this app
- * (core/connected), and its switch has to be on.
+ * Is the module in the unit's navigation? Its screen has to be in this app
+ * for the unit's application (core/connected), and its switch has to be on.
  *
- * The home screen has no switch and is a different screen in every
- * application, so it is asked by the unit's industry. It is absent while the
- * backend module its figures come from is off for the unit: the server's
- * answer then lists "home" among what is off (data/repositories/entitlements).
+ * The home screen has no switch of its own. It is absent while the backend
+ * module its figures come from is off for the unit: the server's answer then
+ * lists "home" among what is off (data/repositories/entitlements).
  */
 export function isModuleEnabled(disabled: Record<string, string[]>, unitId: string, module: string, industry: IndustryId): boolean {
-  if (module === HOME_MODULE) return isHomeScreenHere(industry) && !(disabled[unitId] ?? []).includes(HOME_MODULE)
-  if (!isModuleScreenHere(module)) return false
+  if (!isUnitScreenHere(industry, module)) return false
+  if (module === HOME_MODULE) return !(disabled[unitId] ?? []).includes(HOME_MODULE)
   return moduleState(disabled, unitId, module) === 'enabled'
 }

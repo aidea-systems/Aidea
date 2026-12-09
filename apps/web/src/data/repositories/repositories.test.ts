@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ModuleStatesResponse, OrganizationResponse, TradingDayResponse } from '../api/types'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
-import { tradingDayViewOf } from './sales'
+import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
 
 /**
@@ -198,5 +198,55 @@ describe('tradingDayViewOf', () => {
     expect(view.comparableSoFar).toEqual({ revenue: 0, transactions: 0, items: 0 })
     expect(view.comparableFullDay).toBe(0)
     expect(view.hours).toEqual([])
+  })
+})
+
+describe('the catalogue with its sales', () => {
+  it('reads the last completed days and the same number before, never the day that is trading', () => {
+    expect(cataloguePeriods('2026-12-09', 28)).toEqual({
+      current: { from: '2026-11-11', to: '2026-12-08' },
+      previous: { from: '2026-10-14', to: '2026-11-10' },
+    })
+    // Across a month and a year end.
+    expect(cataloguePeriods('2027-01-01', 1)).toEqual({
+      current: { from: '2026-12-31', to: '2026-12-31' },
+      previous: { from: '2026-12-30', to: '2026-12-30' },
+    })
+  })
+
+  const ARTICLES = [
+    { id: 'espresso', articleGroupId: 'coffee', name: 'Espresso', price: { amount: 180, currency: 'EUR' } },
+    { id: 'beer', articleGroupId: 'beer', name: 'Točeno pivo 0,5', price: { amount: 380, currency: 'EUR' } },
+    { id: 'tea', articleGroupId: 'gone', name: 'Čaj', price: { amount: 200, currency: 'EUR' } },
+  ]
+  const GROUPS = [
+    { id: 'coffee', name: 'Kava' },
+    { id: 'beer', name: 'Pivo' },
+  ]
+
+  it('lists every product of the price list with what it sold, the most sold first', () => {
+    const products = productsOf(
+      ARTICLES,
+      GROUPS,
+      [
+        { articleId: 'beer', currency: 'EUR', quantity: 310, sales: 92000 },
+        { articleId: 'espresso', currency: 'EUR', quantity: 120, sales: 16920 },
+        // Sold in the period and since taken off the price list: not a row.
+        { articleId: 'removed', currency: 'EUR', quantity: 5, sales: 1000 },
+      ],
+      [{ articleId: 'espresso', currency: 'EUR', quantity: 90, sales: 12690 }],
+    )
+
+    expect(products).toEqual([
+      { id: 'beer', name: 'Točeno pivo 0,5', category: 'Pivo', price: 3.8, qty: 310, revenue: 920, previousQty: 0 },
+      { id: 'espresso', name: 'Espresso', category: 'Kava', price: 1.8, qty: 120, revenue: 169.2, previousQty: 90 },
+      // Never sold, and its group is not in the list: still on the price list.
+      { id: 'tea', name: 'Čaj', category: '', price: 2, qty: 0, revenue: 0, previousQty: 0 },
+    ])
+  })
+
+  it('does not add sales in another currency to a product priced in euros', () => {
+    const [espresso] = productsOf([ARTICLES[0]!], GROUPS, [{ articleId: 'espresso', currency: 'USD', quantity: 7, sales: 900 }], [])
+    expect(espresso).toMatchObject({ qty: 0, revenue: 0 })
   })
 })

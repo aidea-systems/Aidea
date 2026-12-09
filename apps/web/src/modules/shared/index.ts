@@ -9,6 +9,7 @@
 export * from './useUnit'
 export * from './query'
 export * from './format'
+export * from './useRecordParam'
 export * from './Panel'
 export * from './ImportChip'
 export * from './charts'

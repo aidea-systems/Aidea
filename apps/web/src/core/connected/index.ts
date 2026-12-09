@@ -20,19 +20,21 @@ const GROUP_SCREENS: readonly GroupScreen[] = []
 const ADMIN_SCREENS: readonly AdminScreen[] = ['organization', 'modules']
 
 /**
- * Modules of a unit's application whose screens are here, by module slug
- * ("menu", "inventory"). "home" is the unit's home screen.
+ * Screens of a unit's application that are here, by application and by module
+ * slug ("menu", "inventory"). "home" is the unit's home screen.
+ *
+ * Per application, because the same slug is a different screen in each: a
+ * cafe's Menu is not a restaurant's, and every application has its own home.
+ * A shared module is listed for an application once it has been seen working
+ * with that application's configuration.
  */
-const MODULE_SCREENS: readonly string[] = []
+const UNIT_SCREENS: Readonly<Record<IndustryId, readonly string[]>> = {
+  cafe: ['home', 'menu'],
+  hotel: [],
+  restaurant: [],
+  nightclub: [],
+}
 
-/**
- * Applications whose home screen is here. Every application has one at the
- * same place ("home", the unit's own address) and each is a different screen,
- * so the module list above cannot say it.
- */
-const HOME_SCREENS: readonly IndustryId[] = ['cafe']
-
-export const isHomeScreenHere = (industry: IndustryId): boolean => HOME_SCREENS.includes(industry)
+export const isUnitScreenHere = (industry: IndustryId, module: string): boolean => UNIT_SCREENS[industry].includes(module)
 export const isGroupScreenHere = (screen: GroupScreen): boolean => GROUP_SCREENS.includes(screen)
 export const isAdminScreenHere = (screen: AdminScreen): boolean => ADMIN_SCREENS.includes(screen)
-export const isModuleScreenHere = (module: string): boolean => MODULE_SCREENS.includes(module)

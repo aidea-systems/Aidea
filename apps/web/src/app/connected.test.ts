@@ -54,17 +54,24 @@ describe('the owner in an app where little is connected', () => {
 
   it('lands on the first venue that has a screen to show, and on Administration when none has', () => {
     expect(access.home()).toBe('/unit/lobby')
-    const nothingToShow = createAccess(OWNER, org, PACKS, { lobby: ['home'], cafe: ['home'] })
+    const nothingToShow = createAccess(OWNER, org, PACKS, { lobby: ['home', 'menu'], cafe: ['home', 'menu'] })
     expect(nothingToShow.home()).toBe('/admin')
   })
 
-  it('finds Today, and nothing else, at a cafe and at an outlet that is one', () => {
+  it('finds Today and Menu, and nothing else, at a cafe and at an outlet that is one', () => {
     for (const id of ['lobby', 'cafe']) {
       expect(access.unitLanding(id)).toBe(`/unit/${id}`)
-      expect(access.navigation(id).flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today'])
+      expect(access.navigation(id).flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Menu'])
       expect(access.canOpenUnitPath(id, '')).toBe(true)
-      expect(access.canOpenUnitPath(id, 'menu')).toBe(false)
+      expect(access.canOpenUnitPath(id, 'menu')).toBe(true)
+      expect(access.canOpenUnitPath(id, 'inventory')).toBe(false)
     }
+  })
+
+  it('has no Menu at a cafe whose catalog is switched off', () => {
+    const catalogOff = createAccess(OWNER, org, PACKS, { cafe: ['menu'] })
+    expect(catalogOff.canOpenUnitPath('cafe', 'menu')).toBe(false)
+    expect(catalogOff.canOpenUnitPath('cafe', '')).toBe(true)
   })
 
   it('can open a hotel at its own address, with nothing in its navigation', () => {
@@ -77,10 +84,10 @@ describe('the owner in an app where little is connected', () => {
 
   it('has no Today at a cafe whose till is switched off', () => {
     const tillOff = createAccess(OWNER, org, PACKS, { cafe: ['home'] })
-    expect(tillOff.navigation('cafe')).toEqual([])
     expect(tillOff.canOpenUnitPath('cafe', '')).toBe(false)
-    // Its own address still opens, and says that nothing is connected.
-    expect(tillOff.unitLanding('cafe')).toBe('/unit/cafe')
+    // The price list is the catalog's, so Menu is still there, and is where the venue opens.
+    expect(tillOff.navigation('cafe').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Menu'])
+    expect(tillOff.unitLanding('cafe')).toBe('/unit/cafe/menu')
     // Another cafe is not affected.
     expect(tillOff.canOpenUnitPath('lobby', '')).toBe(true)
   })
@@ -111,9 +118,12 @@ describe('module states on Administration > Modules', () => {
     }
   })
 
-  it('keeps a module out of the navigation until its screens are here, even when its switch is on', () => {
-    expect(moduleState(NOTHING_OFF, 'cafe', 'menu')).toBe('enabled')
-    expect(isModuleEnabled(NOTHING_OFF, 'cafe', 'menu', 'cafe')).toBe(false)
+  it('keeps a screen out of the navigation until it is here for that application, even when its switch is on', () => {
+    expect(moduleState(NOTHING_OFF, 'unit', 'menu')).toBe('enabled')
+    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'cafe')).toBe(true)
+    // A restaurant's Menu and a night club's Bar menu are other screens, and they have not moved.
+    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'restaurant')).toBe(false)
+    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'nightclub')).toBe(false)
   })
 
   it('has a home screen for the applications whose home is here, while the module behind it is on', () => {

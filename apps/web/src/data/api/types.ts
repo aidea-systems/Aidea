@@ -62,3 +62,27 @@ export interface TradingDayResponse {
     hours: { hour: number; reached: boolean; today: TradingFiguresResponse; comparable: TradingFiguresResponse }[]
   }[]
 }
+
+/** GET /v1/business-units/:unitId/catalog/article-groups and .../articles: only what the Menu screen reads. */
+export interface ArticleGroupsResponse {
+  articleGroups: { id: string; name: string }[]
+  nextCursor: string | null
+}
+export interface ArticlesResponse {
+  articles: {
+    id: string
+    articleGroupId: string
+    name: string
+    /** For one piece, tax included, in whole minor units. */
+    price: { amount: number; currency: string }
+  }[]
+  nextCursor: string | null
+}
+
+/** GET /v1/business-units/:unitId/till/article-sales?from=&to=. Sales are whole minor units, without tax. */
+export interface ArticleSalesResponse {
+  from: string
+  to: string
+  /** Only articles with a receipt line in the range; a cancellation's pieces are negative. */
+  articles: { articleId: string; currency: string; quantity: number; sales: number }[]
+}
