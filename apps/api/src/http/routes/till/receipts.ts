@@ -279,7 +279,11 @@ function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): Fasti
   }
 }
 
-function replyWithIssueError(reply: FastifyReply, e: IssueReceiptError): FastifyReply {
+/**
+ * Exported for table service, whose payment of a tab is refused by the
+ * till for the same reasons and answers them the same way.
+ */
+export function replyWithIssueError(reply: FastifyReply, e: IssueReceiptError): FastifyReply {
   switch (e.kind) {
     case 'StaffSessionNotValid':
     case 'StaffMemberHasNoOib':
@@ -374,7 +378,8 @@ function serializeReference(reference: ReceiptReference | null): Record<string, 
   };
 }
 
-function serializeReceiptWithDetails(details: ReceiptWithDetails): Record<string, unknown> {
+/** Exported for table service: a paid tab answers with its receipt in this shape. */
+export function serializeReceiptWithDetails(details: ReceiptWithDetails): Record<string, unknown> {
   return {
     ...serializeReceipt(details.receipt),
     cancels: serializeReference(details.cancels),

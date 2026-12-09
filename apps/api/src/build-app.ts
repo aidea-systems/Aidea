@@ -9,7 +9,7 @@ import {
   taxClassLookup,
 } from '@bi/financial';
 import { type Preset, businessUnitLookup, staffSessionLookup } from '@bi/org';
-import type { FiscalizationPort } from '@bi/till';
+import { type FiscalizationPort, type TillDeps, createReceiptIssuing } from '@bi/till';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { createFiscalization } from './fiscalization.js';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
@@ -29,6 +29,7 @@ import { overviewRoutes } from './http/routes/overview.js';
 import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
+import { tableServiceRoutes } from './http/routes/table-service/table-service.js';
 import { taxClassesRoutes } from './http/routes/tax-classes.js';
 import { tillRoutes } from './http/routes/till/till.js';
 import { transactionsRoutes } from './http/routes/transactions.js';
@@ -127,20 +128,38 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     // catalog, org and financial only through their -api interfaces; the
     // ledger it posts to is financial's posting service, on the till's
     // own transaction (ADR 0017).
+    const tillDeps: TillDeps = {
+      clock,
+      businessUnits: businessUnitLookup,
+      staffSessions: staffSessionLookup,
+      legalEntities: legalEntityLookup,
+      accounts: accountLookup,
+      cashRegisters: cashRegisterLookup,
+      taxClasses: taxClassLookup,
+      articles: articleLookup,
+      ledger: ledgerPosting,
+      fiscalization,
+    };
     await protectedScope.register(tillRoutes, {
+      userDb: opts.userDb,
+      guardDeps: { modules: modules.registry },
+      deps: tillDeps,
+    });
+    // table-service module: what a table has ordered until it pays. It
+    // reaches catalog and org through their -api interfaces, and the
+    // till through `ReceiptIssuing`, built here from the very
+    // dependencies the till's own routes use: a tab's receipt and a
+    // sale over the counter share one clock, one ledger and one
+    // fiscalization port (ADR 0023).
+    await protectedScope.register(tableServiceRoutes, {
       userDb: opts.userDb,
       guardDeps: { modules: modules.registry },
       deps: {
         clock,
         businessUnits: businessUnitLookup,
         staffSessions: staffSessionLookup,
-        legalEntities: legalEntityLookup,
-        accounts: accountLookup,
-        cashRegisters: cashRegisterLookup,
-        taxClasses: taxClassLookup,
         articles: articleLookup,
-        ledger: ledgerPosting,
-        fiscalization,
+        receipts: createReceiptIssuing(tillDeps),
       },
     });
     // The owner's overview belongs to no module: it reads business units
