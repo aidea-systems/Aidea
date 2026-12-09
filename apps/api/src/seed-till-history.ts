@@ -20,6 +20,7 @@ import {
 } from '@bi/financial';
 import {
   MAX_LIST_LIMIT as ORG_LIST_LIMIT,
+  type Pin,
   businessUnitLookup,
   endStaffSession,
   listStaffMembers,
@@ -39,14 +40,17 @@ import {
 } from '@bi/till';
 
 /**
- * Development data: three weeks of trading for the demo venue, so that
+ * Development data: eight weeks of trading for each demo venue, so that
  * the screens which compare today with last week, or add up a period,
- * have something to show on a fresh database.
+ * have something to show on a fresh database, and the owner has two
+ * venues to compare.
  *
  * Every day before today gets one till shift, opened and closed by the
- * demo waiter, and its sales: more in the morning and late afternoon,
- * more at the weekend, paid in cash or by card, now and then one
- * cancelled a few minutes later. Today is left alone, with no open
+ * venue's demo waiter, and its sales, paid in cash or by card, now and
+ * then one cancelled a few minutes later. The two venues trade
+ * differently (`PROFILES`): the cafe in town is busy in the morning and
+ * late afternoon; the hotel's bar has fewer guests who spend more, most
+ * of them in the evening. Today is left alone, with no open
  * shift, so that the first sale of the day can be rung up by hand.
  *
  * Nothing is inserted directly. Each sale goes through the till's own
@@ -63,49 +67,96 @@ import {
  * Reset the local database to get the history again.
  */
 
-const VENUE = 'Caffe bar Centar';
-const WAITER = 'Ana (demo)';
-const DAYS = 21;
+/** Eight weeks: the screens look at the last 28 completed days and compare them with the 28 before. */
+const DAYS = 56;
 const FLOAT = 5000n;
 const MINUTE = 60_000;
 const DAY_MS = 24 * 60 * MINUTE;
 
-/** How busy each hour is, 07:00 to 22:59, relative to the others. */
-const HOUR_WEIGHTS: ReadonlyArray<readonly [hour: number, weight: number]> = [
-  [7, 6],
-  [8, 10],
-  [9, 10],
-  [10, 8],
-  [11, 6],
-  [12, 5],
-  [13, 5],
-  [14, 4],
-  [15, 4],
-  [16, 5],
-  [17, 6],
-  [18, 6],
-  [19, 5],
-  [20, 5],
-  [21, 4],
-  [22, 3],
-];
+/** How one venue trades. Names are those of `DEMO_VENUES` in `./seed-till-demo.ts`. */
+type Profile = {
+  venue: string;
+  waiter: string;
+  /** Sales on a weekday, on a Friday or Saturday, and on a Sunday, before a little variation. */
+  salesPerDay: { weekday: number; fridayOrSaturday: number; sunday: number };
+  /** How busy each hour is, relative to the others. All between 07:00 and 22:59. */
+  hourWeights: ReadonlyArray<readonly [hour: number, weight: number]>;
+  /** What people order at an hour, by article name; a name listed twice is ordered twice as often. */
+  ordersAt: (hour: number) => readonly string[];
+  /** Makes this venue's pattern its own. */
+  seed: number;
+};
 
-/** What people order, by article name of the demo price list: mornings are coffee, evenings beer. */
-const MORNING = ['Espresso', 'Espresso', 'Cappuccino', 'Cappuccino', 'Sok od naranče', 'Sendvič'];
-const MIDDAY = [
-  'Espresso',
-  'Cappuccino',
-  'Sok od naranče',
-  'Sendvič',
-  'Sendvič',
-  'Točeno pivo 0,5',
-];
-const EVENING = [
-  'Točeno pivo 0,5',
-  'Točeno pivo 0,5',
-  'Točeno pivo 0,5',
-  'Sok od naranče',
-  'Espresso',
+const PROFILES: readonly Profile[] = [
+  {
+    venue: 'Caffe bar Centar',
+    waiter: 'Ana (demo)',
+    salesPerDay: { weekday: 52, fridayOrSaturday: 80, sunday: 65 },
+    hourWeights: [
+      [7, 6],
+      [8, 10],
+      [9, 10],
+      [10, 8],
+      [11, 6],
+      [12, 5],
+      [13, 5],
+      [14, 4],
+      [15, 4],
+      [16, 5],
+      [17, 6],
+      [18, 6],
+      [19, 5],
+      [20, 5],
+      [21, 4],
+      [22, 3],
+    ],
+    // Mornings are coffee, evenings beer.
+    ordersAt: (hour) =>
+      hour < 11
+        ? ['Espresso', 'Espresso', 'Cappuccino', 'Cappuccino', 'Sok od naranče', 'Sendvič']
+        : hour < 17
+          ? ['Espresso', 'Cappuccino', 'Sok od naranče', 'Sendvič', 'Sendvič', 'Točeno pivo 0,5']
+          : ['Točeno pivo 0,5', 'Točeno pivo 0,5', 'Točeno pivo 0,5', 'Sok od naranče', 'Espresso'],
+    seed: 20261200,
+  },
+  {
+    venue: 'Lobby bar',
+    waiter: 'Ivan (demo)',
+    salesPerDay: { weekday: 24, fridayOrSaturday: 40, sunday: 28 },
+    hourWeights: [
+      [7, 4],
+      [8, 6],
+      [9, 5],
+      [10, 3],
+      [11, 2],
+      [12, 3],
+      [13, 3],
+      [14, 2],
+      [15, 2],
+      [16, 3],
+      [17, 5],
+      [18, 7],
+      [19, 9],
+      [20, 10],
+      [21, 9],
+      [22, 6],
+    ],
+    // Hotel guests: coffee before they leave, wine and cocktails when they are back.
+    ordersAt: (hour) =>
+      hour < 11
+        ? ['Espresso', 'Espresso', 'Cappuccino', 'Cappuccino', 'Club sendvič']
+        : hour < 17
+          ? ['Espresso', 'Cappuccino', 'Club sendvič', 'Club sendvič', 'Graševina 0,1']
+          : [
+              'Gin tonic',
+              'Gin tonic',
+              'Graševina 0,1',
+              'Graševina 0,1',
+              'Club sendvič',
+              'Espresso',
+            ],
+    seed: 20261300,
+  },
 ];
 
 function must<T, E>(what: string, result: Result<T, E>): T {
@@ -158,14 +209,28 @@ export async function seedTillHistory(
   staffPin: string | undefined,
   now: Date,
 ): Promise<void> {
-  const unitId = unitIds.get(VENUE);
-  if (unitId === undefined) return;
   if (staffPin === undefined || staffPin === '') {
     console.info('Seed: BI_DEV_STAFF_PIN is not set, so no sales history was made.');
     return;
   }
-  const pin = parsePin(staffPin);
-  if (!isOk(pin)) return; // seedTillDemo has already said why.
+  const parsedPin = parsePin(staffPin);
+  if (!isOk(parsedPin)) return; // seedTillDemo has already said why.
+  for (const profile of PROFILES) {
+    const unitId = unitIds.get(profile.venue);
+    if (unitId === undefined) continue;
+    await seedVenueHistory(userDb, tenantId, unitId, profile, parsedPin.value, now);
+  }
+}
+
+async function seedVenueHistory(
+  userDb: Database,
+  tenantId: string,
+  unitId: BusinessUnitId,
+  profile: Profile,
+  pin: Pin,
+  now: Date,
+): Promise<void> {
+  const VENUE = profile.venue;
 
   const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
     runWithTenantContext({ tenantId, userId: SYSTEM_ACTOR_ID, roles: [] }, fn);
@@ -196,9 +261,9 @@ export async function seedTillHistory(
   const staffPage = await read((tx) =>
     listStaffMembers(tx, { includeInactive: false }, null, ORG_LIST_LIMIT),
   );
-  const waiter = staffPage.staffMembers.find((s) => s.name === WAITER);
+  const waiter = staffPage.staffMembers.find((s) => s.name === profile.waiter);
   if (unit === null || register === undefined || waiter === undefined) {
-    console.info('Seed: the demo venue is not ready to sell, so no sales history was made.');
+    console.info(`Seed: "${VENUE}" is not ready to sell, so it got no sales history.`);
     return;
   }
 
@@ -217,7 +282,7 @@ export async function seedTillHistory(
   );
   const articleIds = new Map(articlePage.articles.map((a) => [a.name, a.id]));
   const pick = (names: readonly string[], random: () => number): ArticleId => {
-    const name = names[Math.floor(random() * names.length)] ?? 'Espresso';
+    const name = names[Math.floor(random() * names.length)] ?? '';
     const id = articleIds.get(name);
     if (id === undefined)
       throw new Error(`Seed: article "${name}" is missing from the price list.`);
@@ -226,12 +291,12 @@ export async function seedTillHistory(
 
   const logIn = async (): Promise<string> => {
     const started = must(
-      'log-in of the demo waiter (is BI_DEV_STAFF_PIN their PIN?)',
+      `log-in of ${profile.waiter} (is BI_DEV_STAFF_PIN their PIN?)`,
       await asSystem(() =>
         startStaffSession(
           userDb,
           { clock },
-          { businessUnitId: unitId, staffMemberId: waiter.id, pin: pin.value },
+          { businessUnitId: unitId, staffMemberId: waiter.id, pin },
         ),
       ),
     );
@@ -239,28 +304,33 @@ export async function seedTillHistory(
   };
 
   const today = businessDateOf(now, unit.timeZone, unit.businessDayStartHour);
-  const totalWeight = HOUR_WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
+  const totalWeight = profile.hourWeights.reduce((sum, [, weight]) => sum + weight, 0);
   let receiptCount = 0;
 
   for (let back = DAYS; back >= 1; back -= 1) {
     const date = new Date(today.getTime() - back * DAY_MS);
     const at = (hour: number, minute: number) => localMoment(date, hour, minute, unit.timeZone);
-    const random = sequence(20261200 + back);
+    const random = sequence(profile.seed + back);
     const weekday = date.getUTCDay(); // 0 Sunday ... 6 Saturday
-    const base = weekday === 5 || weekday === 6 ? 80 : weekday === 0 ? 65 : 52;
+    const base =
+      weekday === 5 || weekday === 6
+        ? profile.salesPerDay.fridayOrSaturday
+        : weekday === 0
+          ? profile.salesPerDay.sunday
+          : profile.salesPerDay.weekday;
     const sales = base + Math.floor(random() * 14) - 6;
 
     const events: Event[] = [];
     for (let key = 0; key < sales; key += 1) {
       let point = random() * totalWeight;
       let hour = 7;
-      for (const [candidate, weight] of HOUR_WEIGHTS) {
+      for (const [candidate, weight] of profile.hourWeights) {
         hour = candidate;
         point -= weight;
         if (point < 0) break;
       }
       const minute = Math.floor(random() * 60);
-      const menu = hour < 11 ? MORNING : hour < 17 ? MIDDAY : EVENING;
+      const menu = profile.ordersAt(hour);
       const lines = new Map<ArticleId, number>();
       const lineCount = 1 + Math.floor(random() * 3);
       for (let n = 0; n < lineCount; n += 1) {

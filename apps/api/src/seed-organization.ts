@@ -29,7 +29,7 @@ import { seedTillHistory } from './seed-till-history.js';
 
 /**
  * Development data for the web app: someone to sign in as, an
- * organization to see, and one venue whose till is ready to sell
+ * organization to see, and two venues whose tills are ready to sell
  * (`./seed-till-demo.ts`). Run after `pnpm db:seed`, which creates the
  * dev tenant's legal entity and its chart of accounts.
  *
@@ -220,7 +220,7 @@ async function main(): Promise<void> {
 
   await seedBusinessUnits(userDb, tenantId, company.id);
 
-  // One venue made ready to sell. The PIN of its demo waiter comes from
+  // Two venues made ready to sell. The PIN of their demo waiters comes from
   // the environment and is never printed.
   await seedTillDemo(
     userDb,
@@ -230,8 +230,9 @@ async function main(): Promise<void> {
     process.env.BI_DEV_STAFF_PIN,
   );
 
-  // Three weeks of sales at that venue, up to yesterday, for the screens
-  // that compare with last week. Only on a register that has issued nothing.
+  // Eight weeks of sales at each of those venues, up to yesterday, for the
+  // screens that compare with last week or with the four weeks before.
+  // Only on a register that has issued nothing.
   await seedTillHistory(
     userDb,
     tenantId,

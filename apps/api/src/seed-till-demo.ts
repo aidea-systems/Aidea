@@ -56,20 +56,23 @@ import {
 } from '@bi/till';
 
 /**
- * Development data for the till: one of the seeded venues made ready to
+ * Development data for the till: two of the seeded venues made ready to
  * sell, so that a sale can be rung up against a local stack without
- * setting everything up by hand.
+ * setting everything up by hand, and so that the owner has more than
+ * one venue with figures to look at. They are a cafe in town and the bar
+ * inside the hotel (`DEMO_VENUES`).
  *
  * What it makes, each only if it is not there yet (checked record by
  * record, by its natural key):
  *
  *   - two tax classes on the company;
- *   - a small price list at the venue;
- *   - a business premises and a cash register whose cash goes to the
- *     chart's `Blagajna` account;
- *   - the venue's till settings (the accounts for cash movements
+ *   - a small price list at each venue;
+ *   - for each, a business premises and a cash register whose cash goes
+ *     to the chart's `Blagajna` account;
+ *   - each venue's till settings (the accounts for cash movements
  *     included) and its register;
- *   - a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set.
+ *   - for each, a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set. Both
+ *     have that one PIN.
  *
  * Everything goes through the modules' own services on the user-mode
  * connection, like requests would.
@@ -78,8 +81,6 @@ import {
  * a real venue charges on which article is for its accountant to say
  * (see CLAUDE.md, TaxClass). Do not copy them into a customer's data.
  */
-
-const VENUE = 'Caffe bar Centar';
 
 // Codes of the seeded chart (packages/financial/src/seed-data/kontni-plan.json).
 const ACCOUNT_CODES = {
@@ -99,41 +100,88 @@ const TAX_CLASSES = [
 ] as const;
 type TaxClassName = (typeof TAX_CLASSES)[number]['name'];
 
-// Prices in cents, tax included.
-const PRICE_LIST: ReadonlyArray<{
-  group: string;
-  articles: ReadonlyArray<{ name: string; cents: bigint; taxClass: TaxClassName }>;
-}> = [
+/** A venue the seed makes ready to sell. Prices are in cents, tax included. */
+export type DemoVenue = {
+  /** The name of a business unit the organization seed creates. */
+  name: string;
+  priceList: ReadonlyArray<{
+    group: string;
+    articles: ReadonlyArray<{ name: string; cents: bigint; taxClass: TaxClassName }>;
+  }>;
+  premises: {
+    code: string;
+    name: string;
+    address: { street: string; postalCode: string; city: string; country: string };
+  };
+  cashRegister: { code: string; name: string };
+  /** An invented person. The OIB passes the checksum and is plainly made up. */
+  waiter: { name: string; oib: string };
+};
+
+export const DEMO_VENUES: readonly DemoVenue[] = [
   {
-    group: 'Kava',
-    articles: [
-      { name: 'Espresso', cents: 180n, taxClass: 'Piće' },
-      { name: 'Cappuccino', cents: 220n, taxClass: 'Piće' },
+    name: 'Caffe bar Centar',
+    priceList: [
+      {
+        group: 'Kava',
+        articles: [
+          { name: 'Espresso', cents: 180n, taxClass: 'Piće' },
+          { name: 'Cappuccino', cents: 220n, taxClass: 'Piće' },
+        ],
+      },
+      {
+        group: 'Sokovi',
+        articles: [{ name: 'Sok od naranče', cents: 350n, taxClass: 'Piće' }],
+      },
+      {
+        group: 'Pivo',
+        articles: [{ name: 'Točeno pivo 0,5', cents: 380n, taxClass: 'Piće' }],
+      },
+      {
+        group: 'Hrana',
+        articles: [{ name: 'Sendvič', cents: 450n, taxClass: 'Hrana' }],
+      },
     ],
+    premises: {
+      code: 'POSL1',
+      name: 'Caffe bar Centar',
+      address: { street: 'Trg slobode 2', postalCode: '31000', city: 'Osijek', country: 'HR' },
+    },
+    cashRegister: { code: '1', name: 'Šank' },
+    waiter: { name: 'Ana (demo)', oib: '11111111119' },
   },
   {
-    group: 'Sokovi',
-    articles: [{ name: 'Sok od naranče', cents: 350n, taxClass: 'Piće' }],
-  },
-  {
-    group: 'Pivo',
-    articles: [{ name: 'Točeno pivo 0,5', cents: 380n, taxClass: 'Piće' }],
-  },
-  {
-    group: 'Hrana',
-    articles: [{ name: 'Sendvič', cents: 450n, taxClass: 'Hrana' }],
+    // The bar inside the hotel: fewer guests, dearer drinks, busiest in the evening.
+    name: 'Lobby bar',
+    priceList: [
+      {
+        group: 'Kava',
+        articles: [
+          { name: 'Espresso', cents: 250n, taxClass: 'Piće' },
+          { name: 'Cappuccino', cents: 320n, taxClass: 'Piće' },
+        ],
+      },
+      {
+        group: 'Vino i kokteli',
+        articles: [
+          { name: 'Graševina 0,1', cents: 450n, taxClass: 'Piće' },
+          { name: 'Gin tonic', cents: 850n, taxClass: 'Piće' },
+        ],
+      },
+      {
+        group: 'Hrana',
+        articles: [{ name: 'Club sendvič', cents: 1150n, taxClass: 'Hrana' }],
+      },
+    ],
+    premises: {
+      code: 'POSL2',
+      name: 'Hotel Dunav',
+      address: { street: 'Šetalište 4', postalCode: '31000', city: 'Osijek', country: 'HR' },
+    },
+    cashRegister: { code: '1', name: 'Lobby bar' },
+    waiter: { name: 'Ivan (demo)', oib: '22222222226' },
   },
 ];
-
-const PREMISES = {
-  code: 'POSL1',
-  name: VENUE,
-  address: { street: 'Trg slobode 2', postalCode: '31000', city: 'Osijek', country: 'HR' },
-};
-const CASH_REGISTER = { code: '1', name: 'Šank' };
-
-// An invented person. The OIB passes the checksum and is plainly made up.
-const WAITER = { name: 'Ana (demo)', oib: '11111111119' };
 
 function must<T, E>(what: string, result: Result<T, E>): T {
   if (!isOk(result)) {
@@ -149,10 +197,28 @@ export async function seedTillDemo(
   unitIds: ReadonlyMap<string, BusinessUnitId>,
   staffPin: string | undefined,
 ): Promise<void> {
-  const unitId = unitIds.get(VENUE);
-  if (unitId === undefined) {
-    throw new Error(`Seed: the venue "${VENUE}" does not exist.`);
+  for (const venue of DEMO_VENUES) {
+    const unitId = unitIds.get(venue.name);
+    if (unitId === undefined) {
+      throw new Error(`Seed: the venue "${venue.name}" does not exist.`);
+    }
+    await seedVenue(userDb, tenantId, legalEntityId, unitId, venue, staffPin);
   }
+}
+
+async function seedVenue(
+  userDb: Database,
+  tenantId: string,
+  legalEntityId: LegalEntityId,
+  unitId: BusinessUnitId,
+  venue: DemoVenue,
+  staffPin: string | undefined,
+): Promise<void> {
+  const VENUE = venue.name;
+  const PRICE_LIST = venue.priceList;
+  const PREMISES = venue.premises;
+  const CASH_REGISTER = venue.cashRegister;
+  const WAITER = venue.waiter;
 
   const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
     runWithTenantContext({ tenantId, userId: SYSTEM_ACTOR_ID, roles: [] }, fn);
