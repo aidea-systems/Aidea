@@ -1,0 +1,371 @@
+import { randomUUID } from 'node:crypto';
+import { MAX_LIST_LIMIT as CATALOG_LIST_LIMIT, articleLookup, listArticles } from '@bi/catalog';
+import {
+  type ArticleId,
+  type BusinessUnitId,
+  type Result,
+  SYSTEM_ACTOR_ID,
+  type TimeZone,
+  businessDateOf,
+  isOk,
+  runWithTenantContext,
+} from '@bi/core';
+import { type Database, type TenantTx, withExplicitTenant } from '@bi/db';
+import {
+  accountLookup,
+  cashRegisterLookup,
+  ledgerPosting,
+  legalEntityLookup,
+  taxClassLookup,
+} from '@bi/financial';
+import {
+  MAX_LIST_LIMIT as ORG_LIST_LIMIT,
+  businessUnitLookup,
+  endStaffSession,
+  listStaffMembers,
+  parsePin,
+  staffSessionLookup,
+  startStaffSession,
+} from '@bi/org';
+import {
+  type TillDeps,
+  cancelReceipt,
+  closeTillShift,
+  createSimulatedFiscalization,
+  describeTillRegisters,
+  issueReceipt,
+  listReceipts,
+  openTillShift,
+} from '@bi/till';
+
+/**
+ * Development data: three weeks of trading for the demo venue, so that
+ * the screens which compare today with last week, or add up a period,
+ * have something to show on a fresh database.
+ *
+ * Every day before today gets one till shift, opened and closed by the
+ * demo waiter, and its sales: more in the morning and late afternoon,
+ * more at the weekend, paid in cash or by card, now and then one
+ * cancelled a few minutes later. Today is left alone, with no open
+ * shift, so that the first sale of the day can be rung up by hand.
+ *
+ * Nothing is inserted directly. Each sale goes through the till's own
+ * services with the clock set to its moment, so it has a real number,
+ * tax lines, a ledger entry and a place in its shift's totals, and the
+ * owner's overview shows the revenue.
+ *
+ * The same every time: the sales come from a fixed pattern, not from
+ * chance, so figures seen once are the figures seen again after a reset.
+ *
+ * It runs only for a register that has issued nothing. A receipt's
+ * number rises with its time, so a past cannot be put behind receipts
+ * that already exist; and a run that was interrupted is not continued.
+ * Reset the local database to get the history again.
+ */
+
+const VENUE = 'Caffe bar Centar';
+const WAITER = 'Ana (demo)';
+const DAYS = 21;
+const FLOAT = 5000n;
+const MINUTE = 60_000;
+const DAY_MS = 24 * 60 * MINUTE;
+
+/** How busy each hour is, 07:00 to 22:59, relative to the others. */
+const HOUR_WEIGHTS: ReadonlyArray<readonly [hour: number, weight: number]> = [
+  [7, 6],
+  [8, 10],
+  [9, 10],
+  [10, 8],
+  [11, 6],
+  [12, 5],
+  [13, 5],
+  [14, 4],
+  [15, 4],
+  [16, 5],
+  [17, 6],
+  [18, 6],
+  [19, 5],
+  [20, 5],
+  [21, 4],
+  [22, 3],
+];
+
+/** What people order, by article name of the demo price list: mornings are coffee, evenings beer. */
+const MORNING = ['Espresso', 'Espresso', 'Cappuccino', 'Cappuccino', 'Sok od naranče', 'Sendvič'];
+const MIDDAY = [
+  'Espresso',
+  'Cappuccino',
+  'Sok od naranče',
+  'Sendvič',
+  'Sendvič',
+  'Točeno pivo 0,5',
+];
+const EVENING = [
+  'Točeno pivo 0,5',
+  'Točeno pivo 0,5',
+  'Točeno pivo 0,5',
+  'Sok od naranče',
+  'Espresso',
+];
+
+function must<T, E>(what: string, result: Result<T, E>): T {
+  if (!isOk(result)) {
+    throw new Error(`Seed: ${what} failed: ${JSON.stringify(result.error)}`);
+  }
+  return result.value;
+}
+
+/** A small fixed sequence of numbers in [0, 1): the same for the same seed (mulberry32). */
+function sequence(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The local clock hour of a moment in a time zone. */
+function localHour(moment: Date, timeZone: TimeZone): number {
+  return Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(
+      moment,
+    ),
+  );
+}
+
+/** The moment at which a venue's clock shows `hour:minute` on a calendar date (given at UTC midnight). */
+function localMoment(date: Date, hour: number, minute: number, timeZone: TimeZone): Date {
+  const guess = new Date(date.getTime() + (hour * 60 + minute) * MINUTE);
+  // The guess reads the wall time as UTC; move it by how far the zone is from UTC at that moment.
+  let offsetHours = localHour(guess, timeZone) - hour;
+  if (offsetHours > 12) offsetHours -= 24;
+  if (offsetHours < -12) offsetHours += 24;
+  return new Date(guess.getTime() - offsetHours * 60 * MINUTE);
+}
+
+type Line = { articleId: ArticleId; quantity: number };
+type Event =
+  | { at: Date; kind: 'sale'; key: number; paymentMethod: 'cash' | 'card'; lines: Line[] }
+  | { at: Date; kind: 'cancel'; key: number };
+
+export async function seedTillHistory(
+  userDb: Database,
+  tenantId: string,
+  unitIds: ReadonlyMap<string, BusinessUnitId>,
+  staffPin: string | undefined,
+  now: Date,
+): Promise<void> {
+  const unitId = unitIds.get(VENUE);
+  if (unitId === undefined) return;
+  if (staffPin === undefined || staffPin === '') {
+    console.info('Seed: BI_DEV_STAFF_PIN is not set, so no sales history was made.');
+    return;
+  }
+  const pin = parsePin(staffPin);
+  if (!isOk(pin)) return; // seedTillDemo has already said why.
+
+  const asSystem = <T>(fn: () => Promise<T>): Promise<T> =>
+    runWithTenantContext({ tenantId, userId: SYSTEM_ACTOR_ID, roles: [] }, fn);
+  const read = <T>(fn: (tx: TenantTx) => Promise<T>): Promise<T> =>
+    withExplicitTenant(userDb, tenantId, SYSTEM_ACTOR_ID, fn);
+
+  // The clock every service reads. It is moved to the moment of each event.
+  let moment = now;
+  const clock = () => moment;
+  const deps: TillDeps = {
+    clock,
+    businessUnits: businessUnitLookup,
+    staffSessions: staffSessionLookup,
+    legalEntities: legalEntityLookup,
+    accounts: accountLookup,
+    cashRegisters: cashRegisterLookup,
+    taxClasses: taxClassLookup,
+    articles: articleLookup,
+    ledger: ledgerPosting,
+    fiscalization: createSimulatedFiscalization({ clock }),
+  };
+
+  const unit = await read((tx) => businessUnitLookup.findBusinessUnit(tx, unitId));
+  const registers = await read((tx) =>
+    describeTillRegisters(tx, deps, unitId, { includeInactive: false }),
+  );
+  const register = registers[0]?.register;
+  const staffPage = await read((tx) =>
+    listStaffMembers(tx, { includeInactive: false }, null, ORG_LIST_LIMIT),
+  );
+  const waiter = staffPage.staffMembers.find((s) => s.name === WAITER);
+  if (unit === null || register === undefined || waiter === undefined) {
+    console.info('Seed: the demo venue is not ready to sell, so no sales history was made.');
+    return;
+  }
+
+  const issued = await read((tx) =>
+    listReceipts(tx, unitId, { tillRegisterId: register.id }, null, 1),
+  );
+  if (issued.receipts.length > 0) {
+    console.info(
+      `Seed: the register of "${VENUE}" has receipts already; its sales history was left as it is.`,
+    );
+    return;
+  }
+
+  const articlePage = await read((tx) =>
+    listArticles(tx, unitId, { includeInactive: false }, null, CATALOG_LIST_LIMIT),
+  );
+  const articleIds = new Map(articlePage.articles.map((a) => [a.name, a.id]));
+  const pick = (names: readonly string[], random: () => number): ArticleId => {
+    const name = names[Math.floor(random() * names.length)] ?? 'Espresso';
+    const id = articleIds.get(name);
+    if (id === undefined)
+      throw new Error(`Seed: article "${name}" is missing from the price list.`);
+    return id;
+  };
+
+  const logIn = async (): Promise<string> => {
+    const started = must(
+      'log-in of the demo waiter (is BI_DEV_STAFF_PIN their PIN?)',
+      await asSystem(() =>
+        startStaffSession(
+          userDb,
+          { clock },
+          { businessUnitId: unitId, staffMemberId: waiter.id, pin: pin.value },
+        ),
+      ),
+    );
+    return started.token;
+  };
+
+  const today = businessDateOf(now, unit.timeZone, unit.businessDayStartHour);
+  const totalWeight = HOUR_WEIGHTS.reduce((sum, [, weight]) => sum + weight, 0);
+  let receiptCount = 0;
+
+  for (let back = DAYS; back >= 1; back -= 1) {
+    const date = new Date(today.getTime() - back * DAY_MS);
+    const at = (hour: number, minute: number) => localMoment(date, hour, minute, unit.timeZone);
+    const random = sequence(20261200 + back);
+    const weekday = date.getUTCDay(); // 0 Sunday ... 6 Saturday
+    const base = weekday === 5 || weekday === 6 ? 80 : weekday === 0 ? 65 : 52;
+    const sales = base + Math.floor(random() * 14) - 6;
+
+    const events: Event[] = [];
+    for (let key = 0; key < sales; key += 1) {
+      let point = random() * totalWeight;
+      let hour = 7;
+      for (const [candidate, weight] of HOUR_WEIGHTS) {
+        hour = candidate;
+        point -= weight;
+        if (point < 0) break;
+      }
+      const minute = Math.floor(random() * 60);
+      const menu = hour < 11 ? MORNING : hour < 17 ? MIDDAY : EVENING;
+      const lines = new Map<ArticleId, number>();
+      const lineCount = 1 + Math.floor(random() * 3);
+      for (let n = 0; n < lineCount; n += 1) {
+        const articleId = pick(menu, random);
+        lines.set(articleId, (lines.get(articleId) ?? 0) + 1 + Math.floor(random() * 2));
+      }
+      const saleAt = at(hour, minute);
+      events.push({
+        at: saleAt,
+        kind: 'sale',
+        key,
+        paymentMethod: random() < 0.55 ? 'cash' : 'card',
+        lines: [...lines].map(([articleId, quantity]) => ({ articleId, quantity })),
+      });
+      // About one sale in forty is rung up wrongly and taken back a few minutes later.
+      if (random() < 0.025) {
+        events.push({ at: new Date(saleAt.getTime() + 3 * MINUTE), kind: 'cancel', key });
+      }
+    }
+    events.sort((a, b) => a.at.getTime() - b.at.getTime() || a.key - b.key);
+
+    // A staff session lasts sixteen hours at most, so the waiter logs in again in the afternoon.
+    moment = at(6, 45);
+    const morningToken = await logIn();
+    moment = at(6, 50);
+    const shift = must(
+      'opening a shift',
+      await asSystem(() =>
+        openTillShift(userDb, deps, {
+          businessUnitId: unitId,
+          staffSessionToken: morningToken,
+          tillRegisterId: register.id,
+          openingFloat: FLOAT,
+        }),
+      ),
+    );
+    moment = at(15, 0);
+    const afternoonToken = await logIn();
+    const tokenAt = (time: Date) =>
+      time.getTime() < at(15, 0).getTime() ? morningToken : afternoonToken;
+
+    let cashInDrawer = FLOAT;
+    const sold = new Map<
+      number,
+      { id: Parameters<typeof cancelReceipt>[2]['receiptId']; cash: bigint }
+    >();
+    for (const event of events) {
+      moment = event.at;
+      if (event.kind === 'sale') {
+        const receipt = must(
+          'a sale',
+          await asSystem(() =>
+            issueReceipt(userDb, deps, {
+              businessUnitId: unitId,
+              staffSessionToken: tokenAt(event.at),
+              tillRegisterId: register.id,
+              paymentMethod: event.paymentMethod,
+              clientRequestId: randomUUID(),
+              lines: event.lines,
+            }),
+          ),
+        );
+        const cash = event.paymentMethod === 'cash' ? receipt.receipt.total.amount : 0n;
+        cashInDrawer += cash;
+        sold.set(event.key, { id: receipt.receipt.id, cash });
+        receiptCount += 1;
+      } else {
+        const original = sold.get(event.key);
+        if (original === undefined) continue;
+        must(
+          'a cancellation',
+          await asSystem(() =>
+            cancelReceipt(userDb, deps, {
+              businessUnitId: unitId,
+              staffSessionToken: tokenAt(event.at),
+              receiptId: original.id,
+              reason: 'Wrong article',
+              clientRequestId: randomUUID(),
+            }),
+          ),
+        );
+        cashInDrawer -= original.cash;
+        receiptCount += 1;
+      }
+    }
+
+    moment = at(23, 10);
+    must(
+      'closing a shift',
+      await asSystem(() =>
+        closeTillShift(userDb, deps, {
+          businessUnitId: unitId,
+          staffSessionToken: afternoonToken,
+          shiftId: shift.id,
+          countedCash: cashInDrawer,
+        }),
+      ),
+    );
+    await asSystem(() => endStaffSession(userDb, { businessUnitId: unitId, token: morningToken }));
+    await asSystem(() =>
+      endStaffSession(userDb, { businessUnitId: unitId, token: afternoonToken }),
+    );
+  }
+
+  console.info(
+    `Seed: made ${DAYS} days of trading for "${VENUE}": ${receiptCount} receipts, one closed shift a day. Today is left for you.`,
+  );
+}

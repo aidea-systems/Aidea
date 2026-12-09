@@ -178,7 +178,7 @@ Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-sh
 - `pnpm db:migrate` - run Drizzle migrations.
 - `pnpm db:generate` - generate new migration from schema changes.
 - `pnpm db:seed` - seed development data.
-- `pnpm db:seed:organization` - venues and a sign-in account for the web app and the till, and one cafe whose till is ready to sell (placeholder tax rates). Local stack only; run after `pnpm db:seed`.
+- `pnpm db:seed:organization` - venues and a sign-in account for the web app and the till, and one cafe whose till is ready to sell (placeholder tax rates). With `BI_DEV_STAFF_PIN` set it also gives that cafe three weeks of sales up to yesterday, on a register that has issued nothing (about a minute and a half). Local stack only; run after `pnpm db:seed`.
 
 ## Commits
 

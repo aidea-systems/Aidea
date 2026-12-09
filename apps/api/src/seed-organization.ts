@@ -25,6 +25,7 @@ import {
 import { createClient } from '@supabase/supabase-js';
 import { moduleRegistry, presets } from './modules.js';
 import { seedTillDemo } from './seed-till-demo.js';
+import { seedTillHistory } from './seed-till-history.js';
 
 /**
  * Development data for the web app: someone to sign in as, an
@@ -227,6 +228,16 @@ async function main(): Promise<void> {
     company.id,
     await unitIdsByName(userDb, tenantId),
     process.env.BI_DEV_STAFF_PIN,
+  );
+
+  // Three weeks of sales at that venue, up to yesterday, for the screens
+  // that compare with last week. Only on a register that has issued nothing.
+  await seedTillHistory(
+    userDb,
+    tenantId,
+    await unitIdsByName(userDb, tenantId),
+    process.env.BI_DEV_STAFF_PIN,
+    new Date(),
   );
 
   // Control plane: who may sign in to the tenant. Both ids are given
