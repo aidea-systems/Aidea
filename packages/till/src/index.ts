@@ -119,6 +119,12 @@ export {
   findTillShiftById,
   listTillShifts,
 } from './infrastructure/repositories/till-shift-repository.js';
+export type { ArticleSales } from './domain/article-sales.js';
+export {
+  ARTICLE_SALES_MAX_DAYS,
+  type ArticleSalesRange,
+  readArticleSales,
+} from './infrastructure/repositories/article-sales-repository.js';
 export type {
   TradingDay,
   TradingDayOfCurrency,

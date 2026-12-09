@@ -287,6 +287,19 @@ Gross takings, tax, and the split by payment method are not part of it; a shift'
 
 **No targets.** The screen can show a sales target for the day. Nothing in the system holds targets yet, so the answer has none.
 
+## Sales by article
+
+**Purpose.** What was sold of each article over a range of business days. It is what the Menu screen shows beside the price list. Like the trading day, it is a reading of receipts.
+
+**What is counted.** For every article with a line on a receipt whose business date is in the range, both ends included:
+
+- **Pieces**: the quantities on its lines. A cancellation's lines are negative, on the business day of the cancellation.
+- **Sales**: what its lines add up to, without tax. A line holds a price with tax in it, and the tax of a receipt is worked out per pair of rates, not per line. So here too: an article's line totals are added up per pair of rates and each sum is split once, by the rule of ADR 0020. An article's figure can therefore differ by a cent from what its share of each receipt's own net total would add up to; over all articles the difference stays within a cent per article and pair of rates.
+
+An article is named by its id. Its name and group are whatever the catalog says now; what a receipt printed stays on the receipt. An article that was sold and later deactivated still has its sales.
+
+**Range.** Given by the caller as two business dates, at most 366 days. The day that is still trading is the caller's to leave out or keep.
+
 ## What switching the module off does
 
 Every till route for that business unit answers `403 module_not_enabled`, reads included. Receipts and their ledger entries stay. A receipt that is still `pending` is still fiscalized: that duty does not end with a switch.
@@ -311,6 +324,7 @@ Under the business unit and behind the module guard, `/v1/business-units/:unitId
 - `GET shifts`, `GET shifts/:id` - newest first; filters `tillRegisterId`, `status`. One shift comes with its totals.
 - `POST registers/:id/cash-movements` - record one, with `kind`, `amount`, `description` and `clientRequestId`. `POST cash-movements/:id/reverse` - take one back, with `reason` and `clientRequestId`. Both answer 201, or 200 with `"repeated": true`.
 - `GET cash-movements` - newest first; filters `shiftId`, `tillRegisterId`, `kind`.
+- `GET article-sales?from=&to=` - pieces and sales without tax per article over a range of business dates (`YYYY-MM-DD`, both required, at most 366 days).
 - `GET trading-day` - the unit's business day so far and the same weekday a week earlier, per currency: totals so far, the earlier day's whole-day sales, and the hours. No parameters; the moment is the server's.
 
 Amounts are integer minor units. A PIN never appears on a till route. The operator's OIB is stored for the tax authority and is not returned. A receipt handled by the simulator carries the sentence it must be shown with in `fiscal.notice`.
