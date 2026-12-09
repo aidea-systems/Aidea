@@ -2,6 +2,10 @@ import { ApiError, NotSignedInError } from '@web/data/api/http'
 
 import { text } from '../text'
 
+/** One field of the server's answer to a refused request, if it is there. */
+const field = (payload: unknown, name: string): unknown =>
+  typeof payload === 'object' && payload !== null && name in payload ? (payload as Record<string, unknown>)[name] : undefined
+
 /**
  * What to tell the person at the till when a request fails: one sentence they
  * can act on. The server's own code is never shown.
@@ -20,7 +24,8 @@ export function describeProblem(error: unknown): string {
     case 'no_open_shift':
       return p.noOpenShift
     case 'module_not_enabled':
-      return p.tillOff
+      // The answer says which module is off: the till itself, or only the tables.
+      return field(error.payload, 'moduleKey') === 'table-service' ? p.tablesOff : p.tillOff
     case 'TillNotSetUp':
     case 'till_settings_not_found':
       return p.tillNotSetUp
@@ -29,6 +34,7 @@ export function describeProblem(error: unknown): string {
     case 'StaffMemberHasNoOib':
       return p.staffHasNoOib
     case 'ArticleInactive':
+    case 'ArticleNotOnSale':
     case 'article_not_found':
     case 'TaxClassInactive':
     case 'ArticleCurrencyMismatch':
@@ -60,6 +66,18 @@ export function describeProblem(error: unknown): string {
       return p.movementAlreadyTakenBack
     case 'CashMovementShiftClosed':
       return p.movementShiftClosed
+    case 'TabChanged':
+      return p.tabChanged
+    case 'TabNotOpen':
+    case 'tab_not_found':
+      return p.tabNotOpen
+    case 'NoOpenTab':
+      return p.noOpenTab
+    case 'NotOnTab':
+      return p.notOnTab
+    case 'DiningTableInactive':
+    case 'dining_table_not_found':
+      return p.tableNotUsable
     default:
       return error.status >= 500 ? p.offline : p.unknown
   }
@@ -71,9 +89,6 @@ export const isStaffSessionEnded = (error: unknown): boolean => error instanceof
 /** Did the server say that the register has no open shift? */
 export const isNoOpenShift = (error: unknown): boolean =>
   error instanceof ApiError && (error.code === 'NoOpenShift' || error.code === 'no_open_shift')
-
-const field = (payload: unknown, name: string): unknown =>
-  typeof payload === 'object' && payload !== null && name in payload ? (payload as Record<string, unknown>)[name] : undefined
 
 /**
  * A PIN that was not accepted, in words. The server says how many tries are
@@ -109,3 +124,15 @@ export function differenceOf(error: unknown): { expectedCash: number; countedCas
 
 /** Did the server say that the venue's till has no settings yet? An answer to "which cash movements can be recorded": none. */
 export const isTillNotSetUp = (error: unknown): boolean => error instanceof ApiError && error.code === 'till_settings_not_found'
+
+/** Did the server say that this venue does not serve tables? An answer to "what is the floor": there is none. */
+export const isTablesOff = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'module_not_enabled' && field(error.payload, 'moduleKey') === 'table-service'
+
+/**
+ * Did the server say that the tab is no longer as this tablet showed it?
+ * Something was put on or taken off from another tablet, or the table was
+ * paid there. The tab is read again before anything else is done with it.
+ */
+export const isTabStale = (error: unknown): boolean =>
+  error instanceof ApiError && ['TabChanged', 'TabNotOpen', 'tab_not_found', 'NoOpenTab', 'NotOnTab'].includes(error.code)

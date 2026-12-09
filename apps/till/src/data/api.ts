@@ -3,7 +3,7 @@ import type { ModuleStatesResponse, OrganizationResponse } from '@web/data/api/t
 
 import type { CashMovementKind } from '../domain/cash-movements'
 
-import { isTillNotSetUp } from './errors'
+import { isTablesOff, isTillNotSetUp } from './errors'
 import { fetchAllPages, pageQuery } from './pages'
 import type {
   Article,
@@ -13,6 +13,7 @@ import type {
   CashMovement,
   CashMovementsResponse,
   CurrentStaffSession,
+  Floor,
   PaymentMethod,
   Receipt,
   ReceiptsPage,
@@ -22,6 +23,9 @@ import type {
   StaffMember,
   StaffPageResponse,
   StartedStaffSession,
+  Tab,
+  TabChangeResponse,
+  TableTabResponse,
   TillSettings,
 } from './types'
 
@@ -214,3 +218,73 @@ export const recordCashMovement = (unitId: string, registerId: string, movement:
 /** Take a movement back. The answer is the record that does it. Only while the movement's shift is open. */
 export const reverseCashMovement = (unitId: string, movementId: string, reason: string, clientRequestId: string, staffSession: string): Promise<CashMovement> =>
   apiPost<CashMovement>(`${tillPath(unitId)}/cash-movements/${encodeURIComponent(movementId)}/reverse`, { reason, clientRequestId }, asStaff(staffSession))
+
+// --- Tables -----------------------------------------------------------------
+
+const tablesPath = (unitId: string) => `${unitPath(unitId)}/table-service`
+const tabOfTablePath = (unitId: string, tableId: string) => `${tablesPath(unitId)}/tables/${encodeURIComponent(tableId)}/tab`
+
+/**
+ * The venue's tables, area by area, each with its open tab if it is being
+ * served. `null` when the venue does not serve tables: the module is off, and
+ * the till then shows no way to them.
+ */
+export async function getFloor(unitId: string): Promise<Floor | null> {
+  try {
+    return await apiGet<Floor>(`${tablesPath(unitId)}/floor`)
+  } catch (error) {
+    if (isTablesOff(error)) return null
+    throw error
+  }
+}
+
+/** What is on one table: its open tab, or `null` when the table is free. */
+export const getTableTab = async (unitId: string, tableId: string): Promise<Tab | null> =>
+  (await apiGet<TableTabResponse>(tabOfTablePath(unitId, tableId))).tab
+
+export interface Round {
+  /** The same id for every attempt to send this round. */
+  clientRequestId: string
+  lines: { articleId: string; quantity: number }[]
+}
+
+/**
+ * Put a round on a table. Articles and quantities only. The first round opens
+ * the table's tab. Sending the same `clientRequestId` again writes nothing and
+ * answers with the tab, so a retry after a dropped connection is safe.
+ */
+export const addToTab = async (unitId: string, tableId: string, round: Round, staffSession: string): Promise<Tab> =>
+  (await apiPost<TabChangeResponse>(`${tabOfTablePath(unitId, tableId)}/lines`, round, asStaff(staffSession))).tab
+
+export interface Removal {
+  clientRequestId: string
+  articleId: string
+  quantity: number
+  reason: string
+}
+
+/**
+ * Take something off a table. Nothing is deleted: the server records the
+ * removal with who did it and why. A tab with nothing left on it comes back
+ * `emptied`, and the table is free.
+ */
+export const removeFromTab = async (unitId: string, tableId: string, removal: Removal, staffSession: string): Promise<Tab> =>
+  (await apiPost<TabChangeResponse>(`${tabOfTablePath(unitId, tableId)}/removals`, removal, asStaff(staffSession))).tab
+
+export interface TabPayment {
+  /** The tab's version as it was last read: the total the guest was told. */
+  version: number
+  tillRegisterId: string
+  paymentMethod: PaymentMethod
+  /** The same id for every attempt to take this payment. */
+  clientRequestId: string
+}
+
+/**
+ * A table pays. No amount is sent: the server reads the prices, issues the
+ * receipt on this tablet's register and closes the tab with it. The answer is
+ * the receipt, as after a sale. A tab that changed since it was read is
+ * refused, so the guest is never charged a total they were not told.
+ */
+export const payTab = (unitId: string, tabId: string, payment: TabPayment, staffSession: string): Promise<Receipt> =>
+  apiPost<Receipt>(`${tablesPath(unitId)}/tabs/${encodeURIComponent(tabId)}/pay`, payment, asStaff(staffSession))

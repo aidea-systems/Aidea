@@ -19,12 +19,15 @@ export function ReceiptScreen({ receipt, heading, children }: { receipt: Receipt
   )
 }
 
-/** The receipt just issued for a sale, and the way on to the next one. */
-export function Receipt({ receipt, onNext }: { receipt: ReceiptData; onNext: () => void }) {
+/**
+ * The receipt just issued, and the way on: to the next sale, or back to the
+ * tables when it was a table that paid (`nextLabel`).
+ */
+export function Receipt({ receipt, onNext, nextLabel = text.receipt.next }: { receipt: ReceiptData; onNext: () => void; nextLabel?: string }) {
   return (
     <ReceiptScreen receipt={receipt}>
       <Button className="h-16 w-full text-xl" onClick={onNext} autoFocus>
-        {text.receipt.next}
+        {nextLabel}
       </Button>
     </ReceiptScreen>
   )

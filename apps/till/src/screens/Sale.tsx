@@ -1,20 +1,16 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Banknote, CreditCard, Minus, Plus, X } from 'lucide-react'
-import { useState } from 'react'
 
+import { ArticleGrid } from '@/components/ArticleGrid'
 import { Problem } from '@/components/Problem'
-import { getPriceList, issueReceipt } from '@/data/api'
+import { issueReceipt } from '@/data/api'
 import { describeProblem } from '@/data/errors'
 import type { Article, PaymentMethod, Receipt } from '@/data/types'
-import { EmptyState } from '@/design/patterns/EmptyState'
 import { Button } from '@/design/ui/button'
-import { Skeleton } from '@/design/ui/skeleton'
 import { formatMoney } from '@/domain/amount'
 import { addArticle, canPay, lineTotal, pieceCount, removeLine, setQuantity, type Ticket, ticketTotal, toSaleLines } from '@/domain/ticket'
 import type { DeviceRegister, DeviceStaff, DeviceVenue } from '@/state/device'
 import { text } from '@/text'
-
-const ALL = 'all'
 
 /**
  * Ringing up a sale: the venue's articles by group on the left, the ticket on
@@ -56,9 +52,6 @@ export function Sale({
   onFailure: (error: unknown) => void
 }) {
   const t = text.sale
-  const [group, setGroup] = useState<string>(ALL)
-  const priceList = useQuery({ queryKey: ['price-list', venue.id], queryFn: () => getPriceList(venue.id), staleTime: 60_000 })
-
   const pay = useMutation({
     mutationFn: (paymentMethod: PaymentMethod) =>
       issueReceipt(
@@ -78,62 +71,12 @@ export function Sale({
   }
   const add = (article: Article) => change(addArticle(ticket, { id: article.id, name: article.name, unitPrice: article.price.amount }))
 
-  const articles = priceList.data?.articles.filter((article) => group === ALL || article.articleGroupId === group) ?? []
   const currency = register.currency
   const busy = pay.isPending
 
   return (
     <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_24rem] md:grid-rows-1">
-      <section className="flex min-h-0 flex-col" aria-label={t.articles}>
-        <div className="flex gap-2 overflow-x-auto border-b border-border bg-surface px-3 py-2">
-          {[{ id: ALL, name: t.allGroups }, ...(priceList.data?.groups ?? [])].map((entry) => (
-            <Button
-              key={entry.id}
-              variant={group === entry.id ? 'default' : 'outline'}
-              className="h-12 shrink-0 px-5 text-base"
-              aria-pressed={group === entry.id}
-              onClick={() => setGroup(entry.id)}
-            >
-              {entry.name}
-            </Button>
-          ))}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {priceList.isPending ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-              {Array.from({ length: 8 }, (_, index) => (
-                <Skeleton key={index} className="h-24" />
-              ))}
-            </div>
-          ) : priceList.isError ? (
-            <div className="space-y-3">
-              <Problem message={describeProblem(priceList.error)} />
-              <Button variant="outline" size="touch" onClick={() => void priceList.refetch()}>
-                {text.retry}
-              </Button>
-            </div>
-          ) : articles.length === 0 ? (
-            <EmptyState size="sm" title={priceList.data.articles.length === 0 ? t.noArticles : t.noArticlesInGroup} />
-          ) : (
-            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-              {articles.map((article) => (
-                <li key={article.id}>
-                  <Button
-                    variant="outline"
-                    className="h-24 w-full flex-col items-start justify-between gap-1 px-3 py-2.5 text-left whitespace-normal"
-                    disabled={busy}
-                    onClick={() => add(article)}
-                    data-slot="article"
-                  >
-                    <span className="text-lg leading-tight font-medium">{article.name}</span>
-                    <span className="text-base text-muted-foreground tabular-nums">{formatMoney(article.price.amount, article.price.currency)}</span>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
+      <ArticleGrid venue={venue} disabled={busy} onAdd={add} />
 
       <aside className="flex min-h-0 flex-col border-t border-border bg-surface md:border-t-0 md:border-l" aria-label={t.ticket}>
         <div className="min-h-0 flex-1 overflow-y-auto">

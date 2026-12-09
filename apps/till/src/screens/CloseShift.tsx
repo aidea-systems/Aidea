@@ -82,6 +82,7 @@ export function CloseShift({
   venue,
   staff,
   shift,
+  openTables,
   onClosed,
   onCancel,
   onFailure,
@@ -89,6 +90,8 @@ export function CloseShift({
   venue: DeviceVenue
   staff: DeviceStaff
   shift: Shift
+  /** How many tables are being served. They do not stop the shift from closing; the person is told. */
+  openTables: number
   onClosed: (closed: Shift) => void
   onCancel: () => void
   /** Told about every failure, so the caller can react to a log-in that has ended. */
@@ -153,6 +156,11 @@ export function CloseShift({
           ) : (
             <>
               <p className="text-base text-muted-foreground">{t.closeHint}</p>
+              {openTables > 0 ? (
+                <p className="rounded-lg bg-warn-soft px-3 py-2 text-base font-medium text-warn" data-slot="open-tables-note">
+                  {t.openTables(openTables)}
+                </p>
+              ) : null}
               <CashEntry label={t.counted} amount={counted} currency={shift.currency} onChange={setCounted} disabled={close.isPending} />
               <Problem message={close.isError ? describeProblem(close.error) : null} />
               <Button className="h-14 w-full text-lg" disabled={close.isPending} onClick={() => close.mutate(null)}>

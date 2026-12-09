@@ -20,6 +20,7 @@ export function ReasonEntry({
   value,
   onChange,
   disabled = false,
+  maxLength = REASON_MAX,
 }: {
   id: string
   label: string
@@ -27,6 +28,8 @@ export function ReasonEntry({
   value: string
   onChange: (value: string) => void
   disabled?: boolean
+  /** The longest reason the server takes here, when it is shorter than a receipt's. */
+  maxLength?: number
 }) {
   return (
     <div className="space-y-2">
@@ -47,7 +50,7 @@ export function ReasonEntry({
           </Button>
         ))}
       </div>
-      <Textarea id={id} className="min-h-24 text-lg" maxLength={REASON_MAX} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} />
+      <Textarea id={id} className="min-h-24 text-lg" maxLength={maxLength} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} />
     </div>
   )
 }

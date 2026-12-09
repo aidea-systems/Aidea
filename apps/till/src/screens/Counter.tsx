@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, LogOut, ReceiptText } from 'lucide-react'
+import { ArrowLeftRight, Armchair, LogOut, ReceiptText } from 'lucide-react'
 import { useCallback, useState } from 'react'
 
 import { Problem } from '@/components/Problem'
-import { endStaffSession, getCurrentShift, getCurrentStaffSession } from '@/data/api'
+import { endStaffSession, getCurrentShift, getCurrentStaffSession, getFloor } from '@/data/api'
 import { describeProblem, isNoOpenShift, isStaffSessionEnded } from '@/data/errors'
 import type { Receipt as ReceiptData, Shift } from '@/data/types'
 import { Button } from '@/design/ui/button'
 import { Skeleton } from '@/design/ui/skeleton'
+import { openTableCount } from '@/domain/tabs'
 import { emptyTicket, pieceCount, type Ticket } from '@/domain/ticket'
 import { type DeviceRegister, type DeviceStaff, type DeviceVenue, useDevice } from '@/state/device'
 import { text } from '@/text'
@@ -19,11 +20,16 @@ import { OpenShift } from './OpenShift'
 import { Receipt } from './Receipt'
 import { ReceiptDetail, Receipts } from './Receipts'
 import { Sale } from './Sale'
+import { Tables } from './Tables'
+import { TableTab } from './TableTab'
 
 type View =
   | { name: 'sale' }
-  /** The receipt just issued for a sale. */
-  | { name: 'receipt'; receipt: ReceiptData }
+  /** The receipt just issued: for a sale over the counter, or for a table that paid. */
+  | { name: 'receipt'; receipt: ReceiptData; from: 'sale' | 'tables' }
+  /** The venue's tables, and one of them opened. */
+  | { name: 'tables' }
+  | { name: 'table'; table: { id: string; label: string; areaName: string } }
   /** The register's receipts, and one of them opened. */
   | { name: 'receipts' }
   | { name: 'receipt-detail'; receiptId: string }
@@ -42,7 +48,8 @@ const newTicket = (): Ticket => emptyTicket(crypto.randomUUID())
  * on the register's shift. No open shift: count the drawer in. An open one:
  * sell, look at the receipt just issued, look through the register's receipts
  * and cancel one, record cash put into or taken out of the drawer, or count
- * the drawer out.
+ * the drawer out. A venue that serves tables also has its tables here: what
+ * each has ordered, another round, and the payment.
  *
  * The ticket lives here and not on the sale screen, so a look at the receipts
  * or a cash movement in the middle of a sale does not lose it.
@@ -72,6 +79,14 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
       }
     },
   })
+
+  // Does this venue serve tables, and how many are being served? `null` is a
+  // venue without them, which then has no button for them. The floor itself
+  // is read by its own screen each time that opens; this is for the button
+  // and for the note on the closing screen.
+  const floorKey = ['floor', venue.id] as const
+  const floor = useQuery({ queryKey: floorKey, queryFn: () => getFloor(venue.id) })
+  const refreshFloor = () => queryClient.invalidateQueries({ queryKey: floorKey })
 
   const react = useCallback(
     (error: unknown) => {
@@ -110,8 +125,12 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
     setTicket(newTicket())
     setTicketNotice(null)
   }
-  const toTill = () => setView({ name: 'sale' })
+  const toTill = () => {
+    setView({ name: 'sale' })
+    void refreshFloor()
+  }
   const toReceipts = () => setView({ name: 'receipts' })
+  const toTables = () => setView({ name: 'tables' })
 
   let body
   if (shift.isPending) {
@@ -146,7 +165,36 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
       />
     )
   } else if (view.name === 'receipt') {
-    body = <Receipt receipt={view.receipt} onNext={toTill} />
+    body =
+      view.from === 'tables' ? (
+        <Receipt receipt={view.receipt} onNext={toTables} nextLabel={text.receipt.backToTables} />
+      ) : (
+        <Receipt receipt={view.receipt} onNext={toTill} />
+      )
+  } else if (view.name === 'tables') {
+    body = (
+      <Tables
+        venue={venue}
+        onOpen={(table) => setView({ name: 'table', table })}
+        onBack={toTill}
+      />
+    )
+  } else if (view.name === 'table') {
+    body = (
+      <TableTab
+        venue={venue}
+        register={register}
+        staff={staff}
+        table={view.table}
+        onBack={toTables}
+        onFailure={react}
+        onReceipt={(receipt) => {
+          // A table's receipt is a sale of this shift like any other.
+          void refreshShift()
+          setView({ name: 'receipt', receipt, from: 'tables' })
+        }}
+      />
+    )
   } else if (view.name === 'receipts') {
     body = (
       <Receipts venue={venue} register={register} shiftId={shift.data.id} onOpen={(receiptId) => setView({ name: 'receipt-detail', receiptId })} onBack={toTill} />
@@ -193,6 +241,7 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
         venue={venue}
         staff={staff}
         shift={shift.data}
+        openTables={openTableCount(floor.data)}
         onCancel={toTill}
         onFailure={react}
         onClosed={(closed) => {
@@ -215,7 +264,7 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
         onReceipt={(receipt) => {
           // The ticket is finished: the next sale gets a new id.
           startNewTicket()
-          setView({ name: 'receipt', receipt })
+          setView({ name: 'receipt', receipt, from: 'sale' })
         }}
         onFailure={react}
       />
@@ -234,6 +283,17 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
         </div>
         {selling ? (
           <>
+            {floor.data ? (
+              <Button variant="outline" size="touch" onClick={toTables} data-slot="tables-button">
+                <Armchair aria-hidden />
+                {text.menu.tables}
+                {openTableCount(floor.data) > 0 ? (
+                  <span className="rounded-full bg-primary px-2 text-sm font-semibold text-primary-foreground tabular-nums" data-slot="open-tables">
+                    {openTableCount(floor.data)}
+                  </span>
+                ) : null}
+              </Button>
+            ) : null}
             <Button variant="outline" size="touch" onClick={toReceipts}>
               <ReceiptText aria-hidden />
               {text.menu.receipts}
@@ -247,7 +307,7 @@ export function Counter({ venue, register, staff }: { venue: DeviceVenue; regist
               size="touch"
               onClick={() => {
                 // The figures on the closing screen are the ones of this moment.
-                void refreshShift().then(() => setView({ name: 'close' }))
+                void Promise.all([refreshShift(), refreshFloor()]).then(() => setView({ name: 'close' }))
               }}
             >
               {text.menu.closeShift}

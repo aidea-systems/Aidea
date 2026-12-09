@@ -99,6 +99,8 @@ export const text = {
     card: 'Kartica',
     perPerson: 'Po djelatniku',
     startNext: 'Otvori sljedeću smjenu',
+    // A tab is no cash: tables stay open across a change of shift.
+    openTables: (count: number) => `Otvoreni stolovi: ${count}. Ostaju otvoreni i za sljedeću smjenu.`,
     // Cash that moved without a sale, as it changed what the drawer holds.
     movements: { to_safe: 'Odneseno u sef', from_safe: 'Doneseno iz sefa', paid_out: 'Isplaćeno' },
   },
@@ -136,6 +138,7 @@ export const text = {
     jir: 'JIR',
     pending: 'Još nije dostavljeno na fiskalizaciju. Račun vrijedi; slanje će se ponoviti.',
     next: 'Nova prodaja',
+    backToTables: 'Natrag na stolove',
     cancellation: 'Storno',
     cancels: (number: string) => `Stornira račun ${number}`,
     reason: 'Razlog',
@@ -208,7 +211,46 @@ export const text = {
     backToTill: 'Natrag na prodaju',
   },
 
+  tables: {
+    title: 'Stolovi',
+    hint: 'Dodirnite stol da biste dodali narudžbu ili naplatili.',
+    none: 'Ovaj objekt još nema stolova.',
+    table: (label: string) => `Stol ${label}`,
+    seats: (count: number) => `Mjesta: ${count}`,
+    free: 'Slobodan',
+    since: (time: string) => `od ${time}`,
+    backToTill: 'Natrag na prodaju',
+  },
+
+  tab: {
+    title: (label: string, area: string) => `Stol ${label} · ${area}`,
+    onTable: 'Na stolu',
+    freeTable: 'Stol je slobodan. Dodirnite artikl za prvu rundu.',
+    openedBy: (name: string, time: string) => `Otvoren u ${time} – ${name}`,
+    offSale: 'Više nije u prodaji. Naplaćuje se.',
+    round: 'Nova runda',
+    addRound: 'Dodaj na stol',
+    clearRound: 'Isprazni rundu',
+    sending: 'Dodavanje na stol…',
+    // Why the table cannot be left or charged just now.
+    roundNotSent: 'Runda još nije na stolu. Dodajte je ili ispraznite.',
+    pay: 'Naplati stol',
+    paying: 'Izdavanje računa…',
+    backToTables: 'Natrag na stolove',
+    takeOff: (name: string) => `Skini sa stola: ${name}`,
+    takeOffTitle: (name: string) => `Skinuti sa stola: ${name}`,
+    takeOffHint: 'Ništa se ne briše. Bilježi se što je skinuto, tko je to učinio i zašto.',
+    takeOffQuantity: 'Koliko komada?',
+    takeOffReasonLabel: 'Zašto se skida?',
+    // As for a cancelled receipt: a tap writes the reason, which can be changed.
+    takeOffReasons: ['Pogrešan artikl', 'Pogrešna količina', 'Gost se predomislio', 'Pogrešan stol'],
+    confirmTakeOff: 'Skini sa stola',
+    keep: 'Ostavi na stolu',
+    removing: 'Skidanje sa stola…',
+  },
+
   menu: {
+    tables: 'Stolovi',
     receipts: 'Računi',
     // Not "Gotovina": that is what the pay button on the same screen is called.
     cash: 'Ulaz / izlaz gotovine',
@@ -223,6 +265,12 @@ export const text = {
     tabletSignedOut: 'Ovaj tablet je odjavljen. Prijavite ga ponovno.',
     noOpenShift: 'Smjena na ovoj blagajni je zatvorena. Otvorite smjenu da biste mogli prodavati.',
     tillOff: 'Blagajna je isključena za ovaj objekt.',
+    tablesOff: 'Stolovi su isključeni za ovaj objekt.',
+    tabChanged: 'Na stol je u međuvremenu nešto dodano ili je nešto skinuto. Pogledajte stol ponovno pa naplatite.',
+    tabNotOpen: 'Ovaj stol je već naplaćen ili je s njega sve skinuto.',
+    noOpenTab: 'Na ovom stolu nema ničega.',
+    notOnTab: 'Toliko komada tog artikla nema na stolu.',
+    tableNotUsable: 'Ovaj stol nije u upotrebi.',
     tillNotSetUp: 'Blagajna ovog objekta još nije postavljena: nema konta.',
     registerNotUsable: 'S ove blagajne trenutačno se ne može prodavati. Možda je isključena ili nema konto za gotovinu.',
     staffHasNoOib: 'Vaš OIB nije upisan, a račun ga mora imati. Zamolite vlasnika da ga upiše.',

@@ -2,7 +2,7 @@ import { ApiError, NotSignedInError } from '@web/data/api/http'
 import { describe, expect, it } from 'vitest'
 
 import { text } from '../text'
-import { describePinProblem, describeProblem, differenceOf, isNoOpenShift, isStaffSessionEnded, isTillNotSetUp } from './errors'
+import { describePinProblem, describeProblem, differenceOf, isNoOpenShift, isStaffSessionEnded, isTabStale, isTablesOff, isTillNotSetUp } from './errors'
 
 const time = (iso: string) => `[${iso}]`
 
@@ -33,6 +33,18 @@ describe('telling the person at the till what went wrong', () => {
       [new ApiError(409, 'CashMovementAlreadyReversed'), text.problems.movementAlreadyTakenBack],
       [new ApiError(409, 'CannotReverseAReversal'), text.problems.movementAlreadyTakenBack],
       [new ApiError(409, 'CashMovementShiftClosed'), text.problems.movementShiftClosed],
+      // Tables.
+      [new ApiError(409, 'TabChanged', { error: 'TabChanged', version: 3 }), text.problems.tabChanged],
+      [new ApiError(409, 'TabNotOpen'), text.problems.tabNotOpen],
+      [new ApiError(404, 'tab_not_found'), text.problems.tabNotOpen],
+      [new ApiError(409, 'NoOpenTab'), text.problems.noOpenTab],
+      [new ApiError(409, 'NotOnTab', { error: 'NotOnTab', onTab: 1 }), text.problems.notOnTab],
+      [new ApiError(409, 'DiningTableInactive'), text.problems.tableNotUsable],
+      [new ApiError(404, 'dining_table_not_found'), text.problems.tableNotUsable],
+      [new ApiError(409, 'ArticleNotOnSale'), text.problems.articleUnavailable],
+      // The answer names the module that is off: the tables, or the till itself.
+      [new ApiError(403, 'module_not_enabled', { error: 'module_not_enabled', moduleKey: 'table-service' }), text.problems.tablesOff],
+      [new ApiError(403, 'module_not_enabled', { error: 'module_not_enabled', moduleKey: 'till' }), text.problems.tillOff],
       [new ApiError(400, 'invalid_body'), text.problems.unknown],
       [new ApiError(503, 'unknown_error'), text.problems.offline],
       [new NotSignedInError(), text.problems.tabletSignedOut],
@@ -59,6 +71,24 @@ describe('telling the person at the till what went wrong', () => {
     expect(isNoOpenShift(new ApiError(409, 'NoOpenShift'))).toBe(true)
     expect(isNoOpenShift(new ApiError(404, 'no_open_shift'))).toBe(true)
     expect(isNoOpenShift(new Error('NoOpenShift'))).toBe(false)
+  })
+})
+
+describe('answers about tables', () => {
+  it('knows a venue that does not serve tables from a till that is off', () => {
+    expect(isTablesOff(new ApiError(403, 'module_not_enabled', { moduleKey: 'table-service' }))).toBe(true)
+    expect(isTablesOff(new ApiError(403, 'module_not_enabled', { moduleKey: 'till' }))).toBe(false)
+    expect(isTablesOff(new ApiError(403, 'module_not_enabled'))).toBe(false)
+    expect(isTablesOff(new Error('module_not_enabled'))).toBe(false)
+  })
+
+  it('knows when a table is no longer as the tablet showed it', () => {
+    for (const code of ['TabChanged', 'TabNotOpen', 'tab_not_found', 'NoOpenTab', 'NotOnTab']) {
+      expect(isTabStale(new ApiError(409, code)), code).toBe(true)
+    }
+    // The till's own refusals leave the table as it was.
+    expect(isTabStale(new ApiError(409, 'NoOpenShift'))).toBe(false)
+    expect(isTabStale(new TypeError('Failed to fetch'))).toBe(false)
   })
 })
 

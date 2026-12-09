@@ -225,3 +225,62 @@ export interface TillSettings {
   /** Null until the owner names the account for payouts: nothing can be paid out of a drawer. */
   paidOutAccountId: string | null
 }
+
+/**
+ * A table's tab without its items, as the floor shows it.
+ * Amounts are today's prices, worked out when the tab is read; a tab stores
+ * what was ordered and no amounts.
+ */
+export interface TabSummary {
+  id: string
+  diningTableId: string
+  status: 'open' | 'paid' | 'emptied'
+  /** What a payment must name: the tab as this answer shows it. */
+  version: number
+  openedAt: string
+  openedBy: { name: string }
+  /** How many pieces are on the table. */
+  pieces: number
+  /** One total per currency; a venue with one currency has one. */
+  totals: { currency: string; amount: number }[]
+}
+
+/** One article on a table, at today's price. */
+export interface TabItem {
+  articleId: string
+  articleName: string
+  quantity: number
+  currency: string
+  unitPrice: number
+  lineTotal: number
+  /** False when the article was taken off sale after it was ordered. It is charged all the same. */
+  onSale: boolean
+}
+
+/** A tab with what is on it. GET .../table-service/tables/:id/tab, and the answer to every change of a tab. */
+export interface Tab extends TabSummary {
+  items: TabItem[]
+}
+export interface TableTabResponse {
+  tab: Tab | null
+}
+export interface TabChangeResponse {
+  tab: Tab
+  repeated: boolean
+}
+
+/** GET .../table-service/floor: the venue's tables, area by area, each with its open tab or none. */
+export interface FloorTable {
+  id: string
+  label: string
+  seats: number
+  openTab: TabSummary | null
+}
+export interface FloorArea {
+  id: string
+  name: string
+  tables: FloorTable[]
+}
+export interface Floor {
+  areas: FloorArea[]
+}
