@@ -55,7 +55,7 @@ async function main() {
   const db = getServiceModeDb({ databaseUrl: serviceDbUrl });
 
   // Ensure the dev tenant exists.
-  await db.insert(tenants).values({ id: tenantId, name: 'Dev Tenant' }).onConflictDoNothing();
+  await db.insert(tenants).values({ id: tenantId, name: 'Adria Group' }).onConflictDoNothing();
 
   // Idempotency: re-use the existing LegalEntity if there is one. The sample
   // counterparty Parties below idempotency-check by their OIB so re-running
@@ -77,7 +77,7 @@ async function main() {
   } else {
     const result = await runWithTenantContext(
       { tenantId, userId: SYSTEM_ACTOR_ID, roles: [] },
-      () => createLegalEntity(db, { name: 'Dev Coffee Shop', oib: seedOib.value }),
+      () => createLegalEntity(db, { name: 'Adria ugostiteljstvo d.o.o.', oib: seedOib.value }),
     );
     if (!isOk(result)) {
       throw new Error(

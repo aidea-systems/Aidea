@@ -207,7 +207,7 @@ async function main(): Promise<void> {
   // Control plane: the tenant (the same row `pnpm db:seed` ensures).
   await serviceDb
     .insert(tenants)
-    .values({ id: tenantId, name: 'Dev Tenant' })
+    .values({ id: tenantId, name: 'Adria Group' })
     .onConflictDoNothing();
 
   const companies = await withExplicitTenant(userDb, tenantId, SYSTEM_ACTOR_ID, (tx) =>
