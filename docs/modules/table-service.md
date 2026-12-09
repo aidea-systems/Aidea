@@ -30,7 +30,7 @@ The names follow the frontend, which calls them `DiningArea` and `DiningTable`.
 - **Nothing is ever deleted from a tab.** Taking something off is a second line that names the first, with who did it and why.
 - **One open tab per table.**
 - **Paying closes the tab and issues the receipt in one database transaction.** A tab is paid exactly when its receipt exists.
-- **Whole tabs only.** A table pays everything on its tab at once, by one payment method.
+- **One table, one receipt.** A table pays everything on its tab at once, by one payment method. Guests who split a bill settle among themselves; the venue issues one receipt. This is how Croatian venues do it (the user, 2026-12-09), not a step left for later.
 - **Anyone logged in at the venue may add to a tab and take off it.** Taking payment issues a receipt, so it has the till's rules: an OIB, a register that can sell, an open shift.
 - **The till knows nothing about tables.** The tab names its receipt; the receipt does not name a tab.
 
@@ -213,7 +213,6 @@ The three writes read the staff session from `x-staff-session` and answer `403 s
 
 ## Deferred
 
-- Guests paying separately: part of a tab.
 - Moving a tab to another table; joining two.
 - A pre-bill handed to the guest. It needs printing, and what the Fiscalization Act asks of a document given before the receipt has not been checked.
 - A tab without a table (a name at the bar).

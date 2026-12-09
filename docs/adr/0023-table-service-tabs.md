@@ -73,9 +73,11 @@ Anyone logged in at the venue may put things on a tab and take them off; a tab d
 
 Closing a till shift is not blocked by open tabs. A tab is no cash, and the afternoon's waiter takes over the morning's tables.
 
-### 10. Whole tabs, one payment method
+### 10. One table, one receipt
 
-A table pays everything on its tab at once, in cash or by card (ADR 0022, decision 5). Guests paying separately is the next slice.
+A table pays everything on its tab at once, in cash or by card (ADR 0022, decision 5).
+
+*Amended 2026-12-09.* This first read "guests paying separately is the next slice". It is not: decided with the user the same day, a table gets one receipt, as Croatian venues do it, and the guests settle among themselves. Part of a tab cannot be paid, and that is a decision, not something left undone.
 
 ## Alternatives considered
 

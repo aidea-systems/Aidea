@@ -71,7 +71,7 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 - **Is this the screen design we saw before?** Yes. The owner's app is the frontend that was built on sample data, moving onto the real system piece by piece. Only connected screens are shown.
 - **Why does Portfolio show only revenue?** Because revenue is what the system records today. Costs, targets and the result come when purchases and wages reach the ledger; the screens for them exist.
-- **Where is the rest: stock, staff, reservations?** Not connected yet. Tables are served from the till (step 7a); guests paying separately and the hotel's booking system are next.
+- **Where is the rest: stock, staff, reservations?** Not connected yet. Tables are served from the till (step 7a); the hotel's booking system is next.
 - **Where is the margin on Menu?** It needs recipes and supplier prices, which are not built. The screen shows what sells; what earns comes with recipes.
 - **Are the tax rates right?** They are placeholders (25 % and 13 % VAT, 3 % consumption tax on drinks). The real ones are for the accountant to confirm.
 - **Can it print?** Not yet.

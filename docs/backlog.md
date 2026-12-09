@@ -975,18 +975,6 @@ adapter.
 
 ---
 
-### Table service: guests cannot pay separately
-
-**Why it's here.** Surfaced on 2026-12-09 with the first slice of `table-service` (ADR 0023, decision 10). A table pays everything on its tab at once, by one payment method. "Together or separately?" is asked at most Croatian tables; today the answer "separately" means cancelling nothing and ringing nothing up, because there is no way to do it.
-
-**What it'd take.** A payment that names articles and quantities of the tab: a receipt for those, the rest stays on the tab. The tab then has several receipts (`tabs.receipt_id` and `tabs_paid_consistency_check` change in a new migration), and what is left of a line must count payments as well as removals. Agreed with the user as the next slice.
-
-**Cost of not fixing.** A waiter splits a table by hand: takes things off one tab with a reason and rings them up at the counter, which leaves removals on record that were no mistakes.
-
-**Trigger.** The next slice of the till; before any venue serves tables with it.
-
----
-
 ### Table service: nothing can be handed to a guest before the receipt
 
 **Why it's here.** Surfaced on 2026-12-09 (ADR 0023, decision 2). A guest who asks what they owe is told from the screen. A printed pre-bill is a document in its own right; `docs/modules/till.md` notes that it must carry »OVO NIJE FISKALIZIRANI RAČUN«, and what else the Fiscalization Act (NN 89/2025) requires of a document given before the receipt **was not checked**.
@@ -1036,6 +1024,16 @@ adapter.
 ---
 
 ## Decisions explicitly not tracked
+
+### Separate receipts for the guests of one table (not built, by decision)
+
+**The decision.** A table gets one receipt. `payTab` charges everything on a tab at once, and there is no way to pay part of it. Decided with the user on 2026-12-09, when a slice for guests paying separately had been proposed: it is not done in Croatian venues. The guests settle the money among themselves; the venue issues one bill.
+
+**Why not build it.** Nobody would use it, and it is not small: a tab with several receipts, a payment kind of tab line, a second migration and a screen for choosing what one guest pays.
+
+**When to revisit.** A customer who asks for it, by name. Until then it is not a gap.
+
+---
 
 ### Service-layer lifecycle helpers extraction (not extracted by design)
 
