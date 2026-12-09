@@ -141,8 +141,10 @@ export function CloseShift({
                 className="h-12 w-full text-base"
                 disabled={close.isPending}
                 onClick={() => {
+                  // Counting again starts from nothing: a new amount typed after the old one would be read as one long number.
                   close.reset()
                   setNote('')
+                  setCounted(0)
                 }}
               >
                 {t.recount}

@@ -55,7 +55,7 @@ On the owner's screen the day still shows one sale of €7: the cancellation too
 
 **7. Cash out of the drawer.** "Ulaz / izlaz gotovine", "Odnesi gotovinu u sef", 20,00, "Zabilježi", then "Natrag na prodaju". "Every euro that leaves the drawer without a sale is recorded with a name."
 
-**8. Close the shift.** "Zatvori smjenu". The figures show two receipts ("Računi"), one cancellation ("Storna"), the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe) and tap "Zatvori smjenu": "Izbrojeno odgovara očekivanom." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note. "Prebroji ponovno" goes back to the count with 28,00 still on the keypad; take it off with the delete key before typing 30,00.
+**8. Close the shift.** "Zatvori smjenu". The figures show two receipts ("Računi"), one cancellation ("Storna"), the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe) and tap "Zatvori smjenu": "Izbrojeno odgovara očekivanom." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note. "Prebroji ponovno" goes back to an empty count; type 30,00.
 
 **9. Menu.** On the owner's app, Menu in the sidebar: the price list with what each product sold in the last four weeks, best seller first. Click a row for one product. "This is the same receipts again, counted by product. Espresso sells most; the sandwich brings in almost twice as much."
 
