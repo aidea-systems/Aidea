@@ -265,6 +265,28 @@ The till calls a fiscalization port (ADR 0017). It has one implementation so far
 - **Which implementation runs is explicit configuration** (`BI_FISCALIZATION_MODE`). There is no fallback from a real client to the simulator: an unknown value stops the server from starting, and in production so does a missing one.
 - **A receipt left `pending`** is sent again with the mark for late delivery. The law allows two working days.
 
+## The trading day
+
+**Purpose.** What a venue has sold so far today, hour by hour, beside the same weekday a week earlier. It is what the cafe's Today screen shows. It is a reading of receipts; nothing is stored for it.
+
+**Which day.** "Today" is the business unit's current business day: the business date of the server's clock in the unit's time zone, with the unit's start hour. The day it is compared with is the business date seven days earlier. Receipts belong to the business date written on them when they were issued.
+
+**What is counted.** Per day and per hour:
+
+- **Sales**: the receipts' totals without tax (`total_net`: without VAT and without consumption tax). A cancellation counts with its negative amount on the day and in the hour it was made, not on the day of the sale it takes back. This is the rule the ledger and the owner's overview follow, so the day's sales here are the day's revenue there.
+- **Transactions**: sales issued, less cancellations issued. A sale rung up and cancelled within the day therefore counts as none.
+- **Items**: the pieces on the lines of those receipts; a cancellation's pieces are negative.
+
+Gross takings, tax, and the split by payment method are not part of it; a shift's totals have those.
+
+**Hours.** An hour is the local clock hour in the unit's time zone in which the receipt was issued. The hours of a business day run from its start hour around the clock. The answer lists them from the first hour in which either day has a figure to the later of the current hour and the last hour with a figure; a day without receipts on either side has no hours. An hour of today that has not begun is marked as not reached.
+
+**"So far" on the earlier day.** The comparison is fair only up to the same time of day. The earlier day's figures "so far" are its receipts issued up to the same local clock time, seven calendar days before now. Its figure for the whole day is given beside it. Local clock time, so a week with a daylight-saving change in it still compares 14:05 with 14:05.
+
+**Currency.** Receipts carry their register's currency. The figures are given per currency; a venue normally has one, and one without receipts on either day has none.
+
+**No targets.** The screen can show a sales target for the day. Nothing in the system holds targets yet, so the answer has none.
+
 ## What switching the module off does
 
 Every till route for that business unit answers `403 module_not_enabled`, reads included. Receipts and their ledger entries stay. A receipt that is still `pending` is still fiscalized: that duty does not end with a switch.
@@ -289,6 +311,7 @@ Under the business unit and behind the module guard, `/v1/business-units/:unitId
 - `GET shifts`, `GET shifts/:id` - newest first; filters `tillRegisterId`, `status`. One shift comes with its totals.
 - `POST registers/:id/cash-movements` - record one, with `kind`, `amount`, `description` and `clientRequestId`. `POST cash-movements/:id/reverse` - take one back, with `reason` and `clientRequestId`. Both answer 201, or 200 with `"repeated": true`.
 - `GET cash-movements` - newest first; filters `shiftId`, `tillRegisterId`, `kind`.
+- `GET trading-day` - the unit's business day so far and the same weekday a week earlier, per currency: totals so far, the earlier day's whole-day sales, and the hours. No parameters; the moment is the server's.
 
 Amounts are integer minor units. A PIN never appears on a till route. The operator's OIB is stored for the tax authority and is not returned. A receipt handled by the simulator carries the sentence it must be shown with in `fiscal.notice`.
 

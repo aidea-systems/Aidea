@@ -119,6 +119,13 @@ export {
   findTillShiftById,
   listTillShifts,
 } from './infrastructure/repositories/till-shift-repository.js';
+export type {
+  TradingDay,
+  TradingDayOfCurrency,
+  TradingFigures,
+  TradingHour,
+} from './domain/trading-day.js';
+export { readTradingDay } from './services/read-trading-day.js';
 
 // Services.
 export type { TillDeps } from './services/till-deps.js';
