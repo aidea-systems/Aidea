@@ -55,12 +55,15 @@ On the owner's screen the day still shows one sale of €7: the cancellation too
 
 **8. Close the shift.** Close shift. The figures show two sales, one cancellation, the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe): "The count matches." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note.
 
-**9. The owner's side, once more.** Administration > Organization: the group, its companies, its five venues. "A hotel, a restaurant, a night club: the same owner, the same screen. Today the cafe is connected; the others say so honestly rather than showing sample figures." Administration > Modules: what is switched on for which venue.
+**9. Menu.** On the owner's app, Menu in the sidebar: the price list with what each product sold in the last four weeks, best seller first. Click a row for one product. "This is the same receipts again, counted by product. Espresso sells most; the sandwich brings in almost twice as much."
+
+**10. The owner's side, once more.** Administration > Organization: the group, its companies, its five venues. "A hotel, a restaurant, a night club: the same owner, the same screen. Today the cafe is connected; the others say so honestly rather than showing sample figures." Administration > Modules: what is switched on for which venue.
 
 ## If he asks
 
 - **Is this the screen design we saw before?** Yes. The owner's app is the frontend that was built on sample data, moving onto the real system piece by piece. Only connected screens are shown.
-- **Where is the rest: menu, stock, staff, the group overview?** Menu and the group overview are next; their figures already exist on the server (every sale is in the ledger per venue).
+- **Where is the rest: stock, staff, the group overview?** The group overview is next; its figures already exist on the server (every sale is in the ledger per venue).
+- **Where is the margin on Menu?** It needs recipes and supplier prices, which are not built. The screen shows what sells; what earns comes with recipes.
 - **Are the tax rates right?** They are placeholders (25 % and 13 % VAT, 3 % consumption tax on drinks). The real ones are for the accountant to confirm.
 - **Can it print?** Not yet.
 - **Does it work without internet?** No. That is a decision of its own.

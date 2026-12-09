@@ -855,15 +855,15 @@ adapter.
 
 ---
 
-### Web app: the cafe's Menu screen needs figures we do not have
+### Web app: the cafe's Menu has no margin, recipes or allergens
 
-**Why it's here.** Surfaced on 2026-12-09. The original's Menu is the product catalogue with units sold, sales and an estimated gross margin per product, and a volume-against-margin chart. Units sold and sales per article can be read from receipt lines. The margin rests on recipes and supplier prices, which do not exist here.
+**Why it's here.** Decided with the user on 2026-12-09 when Menu moved in. The original shows per product its allergens, the recipe behind it, an estimated cost and margin, and a second tab that places products by volume against margin. Nothing here holds recipes, supplier prices or allergens, so those columns, two of the four figures above the table, and the tab were left out. What is shown: price, units sold and sales over 28 days.
 
-**What it'd take.** A read in the till module of units sold and sales per article over a period; the catalogue from `catalog`; and a decision with the user on the margin: leave the column and the chart out until recipes exist, or let an article carry a cost entered by hand.
+**What it'd take.** Allergens are a field on an article in `catalog` and a screen to enter them. Cost and margin need recipes and supplier prices, or as a first step a cost entered by hand on the article. Each part returns as built: copy it from the original's `Catalogue.tsx` and `Portfolio.tsx`.
 
-**Cost of not fixing.** The owner sees how much was sold, not what.
+**Cost of not fixing.** The owner sees what sells, not what earns.
 
-**Trigger.** The next slice of the cafe screens.
+**Trigger.** Recipes or inventory being built, or the user asking for a cost on an article.
 
 ---
 
