@@ -7,6 +7,8 @@
  * Every amount is whole minor units (cents) of the `currency` beside it.
  */
 
+import type { CashMovementKind } from '../domain/cash-movements'
+
 export type PaymentMethod = 'cash' | 'card'
 
 /** GET /v1/business-units/:unitId/till/registers */
@@ -85,7 +87,8 @@ export interface ShiftTotals {
   totalConsumptionTax: number
   byPaymentMethod: { paymentMethod: PaymentMethod; total: number }[]
   byStaffMember: { staffMemberId: string; name: string; saleCount: number; cancellationCount: number; total: number }[]
-  cashMovements: { kind: 'to_safe' | 'from_safe' | 'paid_out'; count: number; total: number }[]
+  /** Per kind: how many movements stand (one taken back is not counted) and what they add up to. */
+  cashMovements: { kind: CashMovementKind; count: number; total: number }[]
   /** What the drawer should hold now. */
   expectedCash: number
 }
@@ -113,7 +116,9 @@ export interface Shift {
 
 export interface ReceiptLine {
   lineNumber: number
+  articleId: string
   articleName: string
+  /** Negative on a cancellation. */
   quantity: number
   unitPrice: number
   lineTotal: number
@@ -128,8 +133,21 @@ export interface ReceiptTax {
   consumptionTax: number
 }
 
-/** POST .../till/receipts */
-export interface Receipt {
+/** Another receipt, named the way it is printed. */
+export interface ReceiptReference {
+  id: string
+  receiptNumber: string
+  issuedAt: string
+}
+
+/**
+ * A receipt as the list returns it: without lines. GET .../till/receipts
+ *
+ * A receipt is never changed. A sale that was taken back is still there, and
+ * names the receipt that cancelled it; that second receipt is of kind
+ * `cancellation`, with every amount negative.
+ */
+export interface ReceiptSummary {
   id: string
   /** As printed: number/premises/register. */
   receiptNumber: string
@@ -137,12 +155,32 @@ export interface Receipt {
   operatorName: string
   paymentMethod: PaymentMethod
   currency: string
+  /** Negative on a cancellation. */
   total: number
+  kind: 'sale' | 'cancellation'
+  /** On a cancellation: why. */
+  cancellationReason: string | null
+  /** On a sale that was cancelled: the cancellation. */
+  cancelledByReceiptId: string | null
+  /** The till shift it was issued in. */
+  shiftId: string
+}
+export interface ReceiptsPage {
+  receipts: ReceiptSummary[]
+  nextCursor: string | null
+}
+
+/** A receipt with its lines: POST .../till/receipts, POST .../receipts/:id/cancel, GET .../receipts/:id */
+export interface Receipt extends ReceiptSummary {
   totalNet: number
   totalVat: number
   totalConsumptionTax: number
   lines: ReceiptLine[]
   taxes: ReceiptTax[]
+  /** On a cancellation: the receipt it takes back. */
+  cancels: ReceiptReference | null
+  /** On a sale that was cancelled: the receipt that took it back. */
+  cancelledBy: ReceiptReference | null
   fiscal: {
     status: 'pending' | 'fiscalized'
     zki: string | null
@@ -150,4 +188,40 @@ export interface Receipt {
     /** The sentence that must be shown with a receipt no tax authority has seen. Null otherwise. */
     notice: string | null
   }
+}
+
+/**
+ * Cash put into or taken out of a drawer without a sale.
+ * GET .../till/cash-movements, POST .../registers/:id/cash-movements
+ *
+ * Never changed either. One that was wrong is taken back by a second record
+ * of the same kind with a negative amount, which names it and says why.
+ */
+export interface CashMovement {
+  id: string
+  shiftId: string
+  kind: CashMovementKind
+  currency: string
+  /** Positive on a movement, negative on the record that takes one back. */
+  amount: number
+  description: string | null
+  occurredAt: string
+  by: { staffMemberId: string; name: string }
+  /** On a record that takes a movement back: that movement, and why. */
+  reversesMovementId: string | null
+  reversalReason: string | null
+  /** On a movement that was taken back: the record that did it. */
+  reversedByMovementId: string | null
+}
+export interface CashMovementsResponse {
+  cashMovements: CashMovement[]
+  nextCursor: string | null
+}
+
+/** GET .../till/settings. Only what says which cash movements the venue can record. */
+export interface TillSettings {
+  /** Null until the owner names the account for the safe: no cash to or from the safe. */
+  safeAccountId: string | null
+  /** Null until the owner names the account for payouts: nothing can be paid out of a drawer. */
+  paidOutAccountId: string | null
 }

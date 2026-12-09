@@ -1,21 +1,28 @@
 import { apiGet, apiPost } from '@web/data/api/http'
 import type { ModuleStatesResponse, OrganizationResponse } from '@web/data/api/types'
 
+import type { CashMovementKind } from '../domain/cash-movements'
+
+import { isTillNotSetUp } from './errors'
 import { fetchAllPages, pageQuery } from './pages'
 import type {
   Article,
   ArticleGroup,
   ArticleGroupsResponse,
   ArticlesResponse,
+  CashMovement,
+  CashMovementsResponse,
   CurrentStaffSession,
   PaymentMethod,
   Receipt,
+  ReceiptsPage,
   Register,
   RegistersResponse,
   Shift,
   StaffMember,
   StaffPageResponse,
   StartedStaffSession,
+  TillSettings,
 } from './types'
 
 /**
@@ -134,3 +141,76 @@ export interface Sale {
  */
 export const issueReceipt = (unitId: string, sale: Sale, staffSession: string): Promise<Receipt> =>
   apiPost<Receipt>(`${tillPath(unitId)}/receipts`, sale, asStaff(staffSession))
+
+// --- Receipts already issued ------------------------------------------------
+
+/** How many receipts the list shows before "Show earlier". */
+export const RECEIPTS_PER_PAGE = 50
+
+/**
+ * One page of a register's receipts, newest first: sales and cancellations
+ * alike, of every shift. `cursor` is the `nextCursor` of the page before.
+ */
+export const listRegisterReceipts = (unitId: string, registerId: string, cursor: string | null): Promise<ReceiptsPage> =>
+  apiGet<ReceiptsPage>(`${tillPath(unitId)}/receipts${pageQuery(cursor, { tillRegisterId: registerId }, RECEIPTS_PER_PAGE)}`)
+
+/** One receipt with its lines, and what cancelled it or what it cancels. */
+export const getReceipt = (unitId: string, receiptId: string): Promise<Receipt> =>
+  apiGet<Receipt>(`${tillPath(unitId)}/receipts/${encodeURIComponent(receiptId)}`)
+
+/**
+ * Cancel a receipt. The receipt is not touched: the server issues a second
+ * one that takes it back, and that is the answer. Sending the same
+ * `clientRequestId` again returns the same cancellation.
+ */
+export const cancelReceipt = (unitId: string, receiptId: string, reason: string, clientRequestId: string, staffSession: string): Promise<Receipt> =>
+  apiPost<Receipt>(`${tillPath(unitId)}/receipts/${encodeURIComponent(receiptId)}/cancel`, { reason, clientRequestId }, asStaff(staffSession))
+
+// --- Cash in and out of the drawer ------------------------------------------
+
+/**
+ * Which accounts the venue's till has for cash movements. Null when the till
+ * has no settings at all. The tablet reads only whether each is set: a kind
+ * of movement whose account is missing would be refused by the server.
+ */
+export async function getTillSettings(unitId: string): Promise<TillSettings | null> {
+  try {
+    const settings = await apiGet<TillSettings>(`${tillPath(unitId)}/settings`)
+    return { safeAccountId: settings.safeAccountId, paidOutAccountId: settings.paidOutAccountId }
+  } catch (error) {
+    if (isTillNotSetUp(error)) return null
+    throw error
+  }
+}
+
+/** Every record of a shift: movements, and the records that take one back. */
+export function listShiftCashMovements(unitId: string, shiftId: string): Promise<CashMovement[]> {
+  return fetchAllPages(async (cursor) => {
+    const page = await apiGet<CashMovementsResponse>(`${tillPath(unitId)}/cash-movements${pageQuery(cursor, { shiftId })}`)
+    return { rows: page.cashMovements, nextCursor: page.nextCursor }
+  })
+}
+
+export interface NewCashMovement {
+  kind: CashMovementKind
+  /** Whole minor units, above zero. Which way the cash goes is the kind's business. */
+  amount: number
+  /** What for. Required for a payout. */
+  description: string | null
+  /** The same id for every attempt to record this movement. */
+  clientRequestId: string
+}
+
+/** Record cash put into or taken out of the register's drawer. A repeat with the same `clientRequestId` records nothing new. */
+export const recordCashMovement = (unitId: string, registerId: string, movement: NewCashMovement, staffSession: string): Promise<CashMovement> =>
+  apiPost<CashMovement>(
+    `${tillPath(unitId)}/registers/${encodeURIComponent(registerId)}/cash-movements`,
+    movement.description === null
+      ? { kind: movement.kind, amount: movement.amount, clientRequestId: movement.clientRequestId }
+      : { kind: movement.kind, amount: movement.amount, description: movement.description, clientRequestId: movement.clientRequestId },
+    asStaff(staffSession),
+  )
+
+/** Take a movement back. The answer is the record that does it. Only while the movement's shift is open. */
+export const reverseCashMovement = (unitId: string, movementId: string, reason: string, clientRequestId: string, staffSession: string): Promise<CashMovement> =>
+  apiPost<CashMovement>(`${tillPath(unitId)}/cash-movements/${encodeURIComponent(movementId)}/reverse`, { reason, clientRequestId }, asStaff(staffSession))

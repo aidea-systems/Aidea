@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 
-import { addArticle, canPay, emptyTicket, lineTotal, MAX_QUANTITY, pieceCount, removeLine, setQuantity, ticketTotal, toSaleLines } from './ticket'
+import {
+  addArticle,
+  canPay,
+  emptyTicket,
+  lineTotal,
+  MAX_QUANTITY,
+  pieceCount,
+  removeLine,
+  setQuantity,
+  ticketFromReceiptLines,
+  ticketTotal,
+  toSaleLines,
+} from './ticket'
 
 const espresso = { id: 'a1', name: 'Espresso', unitPrice: 180 }
 const beer = { id: 'a2', name: 'Pivo', unitPrice: 380 }
@@ -80,5 +92,60 @@ describe('the ticket', () => {
       { articleId: 'a1', quantity: 1 },
       { articleId: 'a2', quantity: 3 },
     ])
+  })
+})
+
+describe('ringing a receipt up again', () => {
+  const sold = (articleId: string, articleName: string, quantity: number) => ({ articleId, articleName, quantity })
+
+  it('puts the receipt\'s articles and quantities on a new ticket', () => {
+    const { ticket, leftOut } = ticketFromReceiptLines('req-2', [sold('a1', 'Espresso', 2), sold('a2', 'Pivo', 1)], [espresso, beer, water])
+
+    expect(ticket.clientRequestId).toBe('req-2')
+    expect(toSaleLines(ticket)).toEqual([
+      { articleId: 'a1', quantity: 2 },
+      { articleId: 'a2', quantity: 1 },
+    ])
+    expect(leftOut).toEqual([])
+  })
+
+  it('takes today\'s name and price, not the receipt\'s', () => {
+    const dearer = { id: 'a1', name: 'Espresso (veliki)', unitPrice: 200 }
+    const { ticket } = ticketFromReceiptLines('req-2', [sold('a1', 'Espresso', 2)], [dearer])
+
+    expect(ticket.lines).toEqual([{ id: 'a1', name: 'Espresso (veliki)', unitPrice: 200, quantity: 2 }])
+    expect(ticketTotal(ticket)).toBe(400)
+  })
+
+  it('leaves out an article that is no longer on sale, and names it once', () => {
+    const { ticket, leftOut } = ticketFromReceiptLines(
+      'req-2',
+      [sold('a1', 'Espresso', 1), sold('gone', 'Sendvič', 1), sold('gone', 'Sendvič', 2)],
+      [espresso],
+    )
+
+    expect(toSaleLines(ticket)).toEqual([{ articleId: 'a1', quantity: 1 }])
+    expect(leftOut).toEqual(['Sendvič'])
+  })
+
+  it('gives an empty ticket when nothing on the receipt is on sale', () => {
+    const { ticket, leftOut } = ticketFromReceiptLines('req-2', [sold('gone', 'Sendvič', 1)], [espresso])
+    expect(ticket.lines).toEqual([])
+    expect(canPay(ticket)).toBe(false)
+    expect(leftOut).toEqual(['Sendvič'])
+  })
+
+  it('adds up an article that stands on two lines, up to the limit', () => {
+    const twice = ticketFromReceiptLines('req-2', [sold('a1', 'Espresso', 2), sold('a1', 'Espresso', 3)], [espresso])
+    expect(toSaleLines(twice.ticket)).toEqual([{ articleId: 'a1', quantity: 5 }])
+
+    const many = ticketFromReceiptLines('req-2', [sold('a1', 'Espresso', MAX_QUANTITY), sold('a1', 'Espresso', 5)], [espresso])
+    expect(toSaleLines(many.ticket)).toEqual([{ articleId: 'a1', quantity: MAX_QUANTITY }])
+  })
+
+  it('skips the lines of a cancellation, which sold less than nothing', () => {
+    const { ticket, leftOut } = ticketFromReceiptLines('req-2', [sold('a1', 'Espresso', -2), sold('a2', 'Pivo', 0)], [espresso, beer])
+    expect(ticket.lines).toEqual([])
+    expect(leftOut).toEqual([])
   })
 })

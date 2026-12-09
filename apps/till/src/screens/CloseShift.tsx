@@ -9,18 +9,27 @@ import type { Shift } from '@/data/types'
 import { Button } from '@/design/ui/button'
 import { Label } from '@/design/ui/label'
 import { Textarea } from '@/design/ui/textarea'
-import { formatMoney } from '@/domain/amount'
+import { formatMoney, formatSignedMoney } from '@/domain/amount'
+import { drawerEffect, MOVEMENT_KINDS } from '@/domain/cash-movements'
 import { formatTime } from '@/domain/time'
 import type { DeviceStaff, DeviceVenue } from '@/state/device'
 import { text } from '@/text'
 
 const NOTE_MAX = 500
 
-/** What a shift added up to: receipts, the two ways of paying, and who sold. */
+/**
+ * What a shift added up to: receipts, the two ways of paying, who sold, and
+ * the cash that moved without a sale, shown as it changed what the drawer
+ * holds (a movement that was taken back is not in these figures).
+ */
 export function ShiftFigures({ shift }: { shift: Shift }) {
   const t = text.shift
   const money = (amount: number) => formatMoney(amount, shift.currency)
   const paid = (method: 'cash' | 'card') => shift.totals.byPaymentMethod.find((entry) => entry.paymentMethod === method)?.total ?? 0
+  const moved = MOVEMENT_KINDS.flatMap((kind) => {
+    const entry = shift.totals.cashMovements.find((candidate) => candidate.kind === kind)
+    return entry && entry.count > 0 ? [{ kind, effect: drawerEffect(kind, entry.total) }] : []
+  })
   return (
     <div className="space-y-3" data-slot="shift-figures">
       <p className="text-sm text-muted-foreground">{t.openedBy(shift.openedBy.name, formatTime(shift.openedAt))}</p>
@@ -36,6 +45,16 @@ export function ShiftFigures({ shift }: { shift: Shift }) {
         <dt className="font-semibold">{t.total}</dt>
         <dd className="text-right font-semibold tabular-nums">{money(shift.totals.total)}</dd>
       </dl>
+      {moved.length > 0 ? (
+        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-t border-border pt-3 text-base" data-slot="shift-movements">
+          {moved.map((entry) => (
+            <div key={entry.kind} className="contents">
+              <dt className="text-muted-foreground">{t.movements[entry.kind]}</dt>
+              <dd className="text-right tabular-nums">{formatSignedMoney(entry.effect, shift.currency)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {shift.totals.byStaffMember.length > 1 ? (
         <div>
           <p className="text-sm text-muted-foreground">{t.perPerson}</p>

@@ -66,3 +66,36 @@ export const canPay = (ticket: Ticket): boolean => ticket.lines.length > 0 && ti
 /** What the server is sent: articles and quantities. Never a price or a total. */
 export const toSaleLines = (ticket: Ticket): { articleId: string; quantity: number }[] =>
   ticket.lines.map((line) => ({ articleId: line.id, quantity: line.quantity }))
+
+/**
+ * A new ticket holding what a receipt sold, for ringing it up again after it
+ * was cancelled (the usual case: rung up as cash, paid by card).
+ *
+ * Only articles and quantities are taken from the receipt. Names and prices
+ * are today's, from the price list, because the server will charge today's.
+ * An article that is no longer on sale cannot be sold again: it is left out
+ * and named in `leftOut`, so the person is told.
+ *
+ * `lines` are a sale's lines. A line with nothing or less than nothing on it
+ * (a cancellation's) is skipped.
+ */
+export function ticketFromReceiptLines(
+  clientRequestId: string,
+  lines: readonly { articleId: string; articleName: string; quantity: number }[],
+  onSale: readonly TicketArticle[],
+): { ticket: Ticket; leftOut: string[] } {
+  const byId = new Map(onSale.map((article) => [article.id, article]))
+  let ticket = emptyTicket(clientRequestId)
+  const leftOut: string[] = []
+  for (const line of lines) {
+    if (!Number.isInteger(line.quantity) || line.quantity <= 0) continue
+    const article = byId.get(line.articleId)
+    if (!article) {
+      if (!leftOut.includes(line.articleName)) leftOut.push(line.articleName)
+      continue
+    }
+    const already = ticket.lines.find((entry) => entry.id === article.id)?.quantity ?? 0
+    ticket = setQuantity(addArticle(ticket, article), article.id, already + line.quantity)
+  }
+  return { ticket, leftOut }
+}

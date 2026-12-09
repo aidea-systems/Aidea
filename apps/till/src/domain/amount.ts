@@ -28,6 +28,14 @@ export function formatMoney(amount: number, currency: string): string {
   return new Intl.NumberFormat('hr-HR', { style: 'currency', currency }).format(amount / 100)
 }
 
+/** "+20,00 €" or "−20,00 €": an amount that says which way it went. Zero has no sign. */
+export function formatSignedMoney(amount: number, currency: string): string {
+  return new Intl.NumberFormat('hr-HR', { style: 'currency', currency, signDisplay: 'exceptZero' }).format(amount / 100)
+}
+
+/** "2", or "−2" on a cancellation: a number of pieces, with the same minus sign the amounts beside it have. */
+export const formatQuantity = (quantity: number): string => new Intl.NumberFormat('hr-HR').format(quantity)
+
 /** "25 %", "13 %", "0,5 %": a rate in basis points. */
 export function formatRate(basisPoints: number): string {
   return `${new Intl.NumberFormat('hr-HR', { maximumFractionDigits: 2 }).format(basisPoints / 100)} %`

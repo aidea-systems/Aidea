@@ -19,9 +19,12 @@ export async function fetchAllPages<Row>(fetchPage: (cursor: string | null) => P
   throw new Error('The list did not end. Try again.')
 }
 
-/** "?limit=200" or "?limit=200&cursor=…", for a list route. */
-export const pageQuery = (cursor: string | null, extra: Record<string, string> = {}): string => {
-  const params = new URLSearchParams({ ...extra, limit: '200' })
+/** The most rows the API gives in one page. */
+export const FULL_PAGE = 200
+
+/** "?limit=200" or "?limit=200&cursor=…", for a list route. A smaller `limit` is for a list read a screen at a time. */
+export const pageQuery = (cursor: string | null, extra: Record<string, string> = {}, limit: number = FULL_PAGE): string => {
+  const params = new URLSearchParams({ ...extra, limit: String(limit) })
   if (cursor !== null) params.set('cursor', cursor)
   return `?${params.toString()}`
 }

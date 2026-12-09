@@ -2,7 +2,7 @@ import { ApiError, NotSignedInError } from '@web/data/api/http'
 import { describe, expect, it } from 'vitest'
 
 import { text } from '../text'
-import { describePinProblem, describeProblem, differenceOf, isNoOpenShift, isStaffSessionEnded } from './errors'
+import { describePinProblem, describeProblem, differenceOf, isNoOpenShift, isStaffSessionEnded, isTillNotSetUp } from './errors'
 
 const time = (iso: string) => `[${iso}]`
 
@@ -21,6 +21,18 @@ describe('telling the person at the till what went wrong', () => {
       [new ApiError(409, 'ZeroTotal'), text.problems.zeroTotal],
       [new ApiError(409, 'AccountingPeriodClosed'), text.problems.periodClosed],
       [new ApiError(409, 'LedgerRefused'), text.problems.ledgerRefused],
+      [new ApiError(404, 'till_settings_not_found'), text.problems.tillNotSetUp],
+      // Cancelling a receipt.
+      [new ApiError(404, 'receipt_not_found'), text.problems.receiptNotFound],
+      [new ApiError(409, 'ReceiptAlreadyCancelled'), text.problems.receiptAlreadyCancelled],
+      [new ApiError(409, 'CannotCancelACancellation'), text.problems.cannotCancelCancellation],
+      // Cash in and out of the drawer.
+      [new ApiError(409, 'CashMovementAccountNotSet'), text.problems.movementAccountNotSet],
+      [new ApiError(400, 'description_required'), text.problems.movementDescriptionRequired],
+      [new ApiError(404, 'cash_movement_not_found'), text.problems.movementNotFound],
+      [new ApiError(409, 'CashMovementAlreadyReversed'), text.problems.movementAlreadyTakenBack],
+      [new ApiError(409, 'CannotReverseAReversal'), text.problems.movementAlreadyTakenBack],
+      [new ApiError(409, 'CashMovementShiftClosed'), text.problems.movementShiftClosed],
       [new ApiError(400, 'invalid_body'), text.problems.unknown],
       [new ApiError(503, 'unknown_error'), text.problems.offline],
       [new NotSignedInError(), text.problems.tabletSignedOut],
@@ -33,6 +45,12 @@ describe('telling the person at the till what went wrong', () => {
       expect(describeProblem(error)).toBe(sentence)
       expect(sentence).not.toMatch(/_|[a-z][A-Z]/)
     }
+  })
+
+  it('recognises a till that has no settings yet', () => {
+    expect(isTillNotSetUp(new ApiError(404, 'till_settings_not_found'))).toBe(true)
+    expect(isTillNotSetUp(new ApiError(404, 'receipt_not_found'))).toBe(false)
+    expect(isTillNotSetUp(new TypeError('Failed to fetch'))).toBe(false)
   })
 
   it('recognises the two answers the screens react to', () => {

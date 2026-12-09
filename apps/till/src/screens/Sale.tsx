@@ -10,14 +10,11 @@ import { EmptyState } from '@/design/patterns/EmptyState'
 import { Button } from '@/design/ui/button'
 import { Skeleton } from '@/design/ui/skeleton'
 import { formatMoney } from '@/domain/amount'
-import { addArticle, canPay, emptyTicket, lineTotal, pieceCount, removeLine, setQuantity, type Ticket, ticketTotal, toSaleLines } from '@/domain/ticket'
+import { addArticle, canPay, lineTotal, pieceCount, removeLine, setQuantity, type Ticket, ticketTotal, toSaleLines } from '@/domain/ticket'
 import type { DeviceRegister, DeviceStaff, DeviceVenue } from '@/state/device'
 import { text } from '@/text'
 
 const ALL = 'all'
-
-/** A fresh ticket with an id of its own. The id travels with every attempt to send it. */
-const newTicket = (): Ticket => emptyTicket(crypto.randomUUID())
 
 /**
  * Ringing up a sale: the venue's articles by group on the left, the ticket on
@@ -28,23 +25,37 @@ const newTicket = (): Ticket => emptyTicket(crypto.randomUUID())
  * is the truth. If the connection drops while a sale is being sent, the same
  * ticket is sent again with the same id and the server answers with the one
  * receipt it issued.
+ *
+ * The ticket is the caller's, not this screen's: it has to survive a look at
+ * the receipts or a cash movement in the middle of a sale, and "ring up
+ * again" fills it from a cancelled receipt.
  */
 export function Sale({
   venue,
   register,
   staff,
+  ticket,
+  notice,
+  onTicketChange,
+  onClear,
   onReceipt,
   onFailure,
 }: {
   venue: DeviceVenue
   register: DeviceRegister
   staff: DeviceStaff
+  ticket: Ticket
+  /** Something the person should know about this ticket: what was left out when it was rung up again. */
+  notice: string | null
+  onTicketChange: (ticket: Ticket) => void
+  /** Throw the ticket away and start a new one, with a new id. */
+  onClear: () => void
+  /** The sale went through. The caller starts the next ticket. */
   onReceipt: (receipt: Receipt) => void
   /** Told about every failure, so the caller can react to a closed shift or a log-in that has ended. */
   onFailure: (error: unknown) => void
 }) {
   const t = text.sale
-  const [ticket, setTicket] = useState<Ticket>(newTicket)
   const [group, setGroup] = useState<string>(ALL)
   const priceList = useQuery({ queryKey: ['price-list', venue.id], queryFn: () => getPriceList(venue.id), staleTime: 60_000 })
 
@@ -55,18 +66,15 @@ export function Sale({
         { tillRegisterId: register.id, paymentMethod, clientRequestId: ticket.clientRequestId, lines: toSaleLines(ticket) },
         staff.token,
       ),
-    onSuccess: (receipt) => {
-      // Only now is the ticket finished: the next sale gets a new id.
-      setTicket(newTicket())
-      onReceipt(receipt)
-    },
+    // Only now is the ticket finished; the caller gives the next sale a new id.
+    onSuccess: onReceipt,
     // The ticket and its id stay as they are, so trying again is the same sale.
     onError: onFailure,
   })
 
   const change = (next: Ticket) => {
     pay.reset()
-    setTicket(next)
+    onTicketChange(next)
   }
   const add = (article: Article) => change(addArticle(ticket, { id: article.id, name: article.name, unitPrice: article.price.amount }))
 
@@ -171,6 +179,11 @@ export function Sale({
         </div>
 
         <div className="space-y-3 border-t border-border p-3">
+          {notice ? (
+            <p className="rounded-lg bg-warn-soft px-3 py-2 text-sm font-medium text-warn" data-slot="ticket-notice">
+              {notice}
+            </p>
+          ) : null}
           <Problem message={pay.isError ? describeProblem(pay.error) : null} />
           <div className="flex items-baseline justify-between">
             <span className="text-base text-muted-foreground">
@@ -193,7 +206,15 @@ export function Sale({
           {busy ? (
             <p className="text-center text-sm text-muted-foreground">{t.sending}</p>
           ) : (
-            <Button variant="ghost" className="h-11 w-full text-base" disabled={ticket.lines.length === 0} onClick={() => change(newTicket())}>
+            <Button
+              variant="ghost"
+              className="h-11 w-full text-base"
+              disabled={ticket.lines.length === 0}
+              onClick={() => {
+                pay.reset()
+                onClear()
+              }}
+            >
               {t.clear}
             </Button>
           )}

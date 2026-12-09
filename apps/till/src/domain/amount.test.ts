@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { appendDigit, appendDoubleZero, formatMoney, formatRate, MAX_CASH, removeDigit } from './amount'
+import { appendDigit, appendDoubleZero, formatMoney, formatQuantity, formatRate, formatSignedMoney, MAX_CASH, removeDigit } from './amount'
 
 /** Intl puts a no-break space before the currency sign; tests read easier without it. */
 const plain = (text: string) => text.replace(/ /g, ' ')
@@ -44,5 +44,21 @@ describe('writing money and rates', () => {
     expect(formatRate(300)).toBe('3 %')
     expect(formatRate(50)).toBe('0,5 %')
     expect(formatRate(0)).toBe('0 %')
+  })
+})
+
+describe('an amount that says which way it went', () => {
+  it('marks cash that came in and cash that went out', () => {
+    expect(plain(formatSignedMoney(2000, 'EUR'))).toBe('+20,00 €')
+    // A real minus sign, as Intl writes it, not a hyphen.
+    expect(plain(formatSignedMoney(-550, 'EUR'))).toBe('\u22125,50 €')
+    expect(plain(formatSignedMoney(0, 'EUR'))).toBe('0,00 €')
+  })
+})
+
+describe('a number of pieces', () => {
+  it('is written plainly, and with a real minus sign on a cancellation', () => {
+    expect(formatQuantity(2)).toBe('2')
+    expect(formatQuantity(-2)).toBe('\u22122')
   })
 })

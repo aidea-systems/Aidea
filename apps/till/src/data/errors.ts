@@ -22,6 +22,7 @@ export function describeProblem(error: unknown): string {
     case 'module_not_enabled':
       return p.tillOff
     case 'TillNotSetUp':
+    case 'till_settings_not_found':
       return p.tillNotSetUp
     case 'TillRegisterNotUsable':
       return p.registerNotUsable
@@ -42,6 +43,23 @@ export function describeProblem(error: unknown): string {
       return p.periodClosed
     case 'LedgerRefused':
       return p.ledgerRefused
+    case 'receipt_not_found':
+      return p.receiptNotFound
+    case 'ReceiptAlreadyCancelled':
+      return p.receiptAlreadyCancelled
+    case 'CannotCancelACancellation':
+      return p.cannotCancelCancellation
+    case 'CashMovementAccountNotSet':
+      return p.movementAccountNotSet
+    case 'description_required':
+      return p.movementDescriptionRequired
+    case 'cash_movement_not_found':
+      return p.movementNotFound
+    case 'CashMovementAlreadyReversed':
+    case 'CannotReverseAReversal':
+      return p.movementAlreadyTakenBack
+    case 'CashMovementShiftClosed':
+      return p.movementShiftClosed
     default:
       return error.status >= 500 ? p.offline : p.unknown
   }
@@ -88,3 +106,6 @@ export function differenceOf(error: unknown): { expectedCash: number; countedCas
   const countedCash = field(error.payload, 'countedCash')
   return typeof expectedCash === 'number' && typeof countedCash === 'number' ? { expectedCash, countedCash } : null
 }
+
+/** Did the server say that the venue's till has no settings yet? An answer to "which cash movements can be recorded": none. */
+export const isTillNotSetUp = (error: unknown): boolean => error instanceof ApiError && error.code === 'till_settings_not_found'
