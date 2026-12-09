@@ -16,20 +16,40 @@ const SERVER_MODULE: Readonly<Record<string, string>> = {
   menu: 'catalog',
 }
 
+/**
+ * The home screen of a unit is not a module and has no switch of its own.
+ * But a home screen shows the figures of one backend module, and without it
+ * has nothing to show: a cafe's Today is its till's sales. So a unit's home
+ * counts as switched off while that module is off for the unit. An
+ * application that is not listed has a home screen that needs nothing.
+ */
+const HOME_MODULE = 'home'
+const HOME_NEEDS: Readonly<Record<string, string>> = {
+  cafe: 'till',
+}
+
 /** Does this module have a switch on the server? */
 export const hasServerSwitch = (module: string): boolean => Object.hasOwn(SERVER_MODULE, module)
 
 /**
  * From each unit's module states to the shape the screens read: per unit, the
- * modules that have a switch and are switched off.
+ * modules that have a switch and are switched off, and "home" when the
+ * unit's home screen has nothing to show (`industryOf` says which
+ * application a unit runs).
  */
-export function disabledModulesOf(states: ReadonlyMap<string, ModuleStatesResponse>): Record<string, string[]> {
+export function disabledModulesOf(
+  states: ReadonlyMap<string, ModuleStatesResponse>,
+  industryOf: ReadonlyMap<string, string> = new Map(),
+): Record<string, string[]> {
   const disabled: Record<string, string[]> = {}
   for (const [unitId, state] of states) {
     const on = new Set(state.modules.filter((entry) => entry.enabled).map((entry) => entry.key))
-    disabled[unitId] = Object.entries(SERVER_MODULE)
+    const off = Object.entries(SERVER_MODULE)
       .filter(([, serverModule]) => !on.has(serverModule))
       .map(([module]) => module)
+    const homeNeeds = HOME_NEEDS[industryOf.get(unitId) ?? '']
+    if (homeNeeds !== undefined && !on.has(homeNeeds)) off.push(HOME_MODULE)
+    disabled[unitId] = off
   }
   return disabled
 }
@@ -42,7 +62,7 @@ export async function getDisabledModules(): Promise<Record<string, string[]>> {
       async (unit) => [unit.id, await apiGet<ModuleStatesResponse>(`/v1/business-units/${encodeURIComponent(unit.id)}/modules`)] as const,
     ),
   )
-  return disabledModulesOf(new Map(states))
+  return disabledModulesOf(new Map(states), new Map(organization.businessUnits.map((unit) => [unit.id, unit.industry])))
 }
 
 /**

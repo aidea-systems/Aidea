@@ -1,11 +1,14 @@
 import type { RouteObject } from 'react-router'
 
+import { Today } from './screens/Today'
+
 /**
- * The screens only this application has, under /unit/:unitId.
+ * The screens only AIDEA Cafe has (spec 8.5), under /unit/:unitId.
  *
- * None has moved into this app yet. A screen is added here when the backend
- * for it exists, in the change that also lists its module in core/connected.
+ * Today is here, on the till's sales. Menu arrives when its figures have a
+ * backend. A screen is added in the change that also lists it in
+ * core/connected.
  */
 export function cafeRoutes(): RouteObject[] {
-  return []
+  return [{ index: true, element: <Today /> }]
 }

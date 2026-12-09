@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ModuleStatesResponse, OrganizationResponse } from '../api/types'
+import type { ModuleStatesResponse, OrganizationResponse, TradingDayResponse } from '../api/types'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
+import { tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
 
 /**
@@ -122,5 +123,80 @@ describe('ownerPersonaOf', () => {
       grants: [{ roleId: 'owner', at: 'tenant-1' }],
       landing: { kind: 'group' },
     })
+  })
+})
+
+describe('a home screen that needs a backend module', () => {
+  const states = (on: string[]): ModuleStatesResponse => ({
+    modules: ['catalog', 'till'].map((key) => ({ key, alwaysOn: false, enabled: on.includes(key), dependsOn: [] })),
+  })
+
+  it('is off for a cafe whose till is off, and nobody else\'s business', () => {
+    const disabled = disabledModulesOf(
+      new Map([
+        ['selling', states(['catalog', 'till'])],
+        ['closed-till', states(['catalog'])],
+        ['hotel', states([])],
+      ]),
+      new Map([
+        ['selling', 'cafe'],
+        ['closed-till', 'cafe'],
+        ['hotel', 'hotel'],
+      ]),
+    )
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu'] })
+  })
+})
+
+describe('tradingDayViewOf', () => {
+  const figures = (sales: number, transactions: number, items: number) => ({ sales, transactions, items })
+  const ANSWER: TradingDayResponse = {
+    businessDate: '2026-12-08',
+    comparableDate: '2026-12-01',
+    asOf: '2026-12-08T13:05:00.000Z',
+    currencies: [
+      {
+        currency: 'EUR',
+        today: figures(14100, 12, 31),
+        comparableSoFar: figures(12050, 10, 25),
+        comparableWholeDay: figures(30000, 26, 70),
+        hours: [
+          { hour: 9, reached: true, today: figures(4100, 4, 9), comparable: figures(3000, 3, 7) },
+          { hour: 15, reached: false, today: figures(0, 0, 0), comparable: figures(2550, 2, 5) },
+        ],
+      },
+    ],
+  }
+
+  it('keeps the shape the screen was built for, with amounts in whole units for display', () => {
+    const view = tradingDayViewOf(ANSWER)
+
+    expect(view.today).toEqual({ revenue: 141, transactions: 12, items: 31 })
+    expect(view.comparableSoFar).toEqual({ revenue: 120.5, transactions: 10, items: 25 })
+    expect(view.comparableFullDay).toBe(300)
+    expect(view.hours).toEqual([
+      { hour: 9, revenue: 41, transactions: 4, comparable: 30, imported: true },
+      { hour: 15, revenue: 0, transactions: 0, comparable: 25.5, imported: false },
+    ])
+    // The business date is a calendar day, whatever the browser's time zone.
+    expect([view.businessDate.getFullYear(), view.businessDate.getMonth(), view.businessDate.getDate()]).toEqual([2026, 11, 8])
+    expect([view.comparableDate.getMonth(), view.comparableDate.getDate()]).toEqual([11, 1])
+  })
+
+  it('names the till as the source, as of the moment of the answer, and has no target', () => {
+    const view = tradingDayViewOf(ANSWER)
+    const asOf = new Date('2026-12-08T13:05:00.000Z')
+    expect(view.import).toEqual({ source: 'AIDEA Till', updatedAt: asOf, failed: false, mapped: 1 })
+    expect(view.importedThrough).toEqual(asOf)
+    expect(view.calculatedAt).toEqual(asOf)
+    expect(view.target).toBe(0)
+  })
+
+  it('is a day of zeros with no hours when nothing was sold on either day', () => {
+    const view = tradingDayViewOf({ ...ANSWER, currencies: [] })
+    expect(view.today).toEqual({ revenue: 0, transactions: 0, items: 0 })
+    expect(view.comparableSoFar).toEqual({ revenue: 0, transactions: 0, items: 0 })
+    expect(view.comparableFullDay).toBe(0)
+    expect(view.hours).toEqual([])
   })
 })

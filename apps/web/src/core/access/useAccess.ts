@@ -53,7 +53,7 @@ export function createAccess(
     const node = org.byId.get(unitId)
     const scope = scopeOf(org, unitId)
     if (!isUnitNode(node) || !scope) return null
-    return { pack: packs[node.industry], persona, scope, isEnabled: (module) => isModuleEnabled(disabled, unitId, module) }
+    return { pack: packs[node.industry], persona, scope, isEnabled: (module) => isModuleEnabled(disabled, unitId, module, node.industry) }
   }
 
   const access: Access = {

@@ -39,3 +39,26 @@ export interface StaffPageResponse {
   staff: { id: string }[]
   nextCursor: string | null
 }
+
+/** GET /v1/business-units/:unitId/till/trading-day. Sales are whole minor units, without tax. */
+export interface TradingFiguresResponse {
+  sales: number
+  transactions: number
+  items: number
+}
+export interface TradingDayResponse {
+  /** YYYY-MM-DD: the unit's current business day, and the same weekday a week earlier. */
+  businessDate: string
+  comparableDate: string
+  /** The moment the figures are of. */
+  asOf: string
+  /** One entry per currency with a receipt on either day: normally one, none without receipts. */
+  currencies: {
+    currency: string
+    today: TradingFiguresResponse
+    /** The earlier day up to the same local clock time. */
+    comparableSoFar: TradingFiguresResponse
+    comparableWholeDay: TradingFiguresResponse
+    hours: { hour: number; reached: boolean; today: TradingFiguresResponse; comparable: TradingFiguresResponse }[]
+  }[]
+}

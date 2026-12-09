@@ -1,4 +1,5 @@
 import type { AdminScreen, GroupScreen } from '@/core/access/types'
+import type { IndustryId } from '@/core/packs'
 
 /**
  * What of the frontend has arrived in this app.
@@ -24,6 +25,14 @@ const ADMIN_SCREENS: readonly AdminScreen[] = ['organization', 'modules']
  */
 const MODULE_SCREENS: readonly string[] = []
 
+/**
+ * Applications whose home screen is here. Every application has one at the
+ * same place ("home", the unit's own address) and each is a different screen,
+ * so the module list above cannot say it.
+ */
+const HOME_SCREENS: readonly IndustryId[] = ['cafe']
+
+export const isHomeScreenHere = (industry: IndustryId): boolean => HOME_SCREENS.includes(industry)
 export const isGroupScreenHere = (screen: GroupScreen): boolean => GROUP_SCREENS.includes(screen)
 export const isAdminScreenHere = (screen: AdminScreen): boolean => ADMIN_SCREENS.includes(screen)
 export const isModuleScreenHere = (module: string): boolean => MODULE_SCREENS.includes(module)

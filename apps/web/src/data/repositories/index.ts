@@ -10,5 +10,6 @@
 export * from './entitlements'
 export * from './links'
 export * from './organization'
+export * from './sales'
 export * from './session'
 export * from './users'
