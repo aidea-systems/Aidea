@@ -9,6 +9,7 @@ import { registerReceiptRoutes } from './receipts.js';
 import { registerTillRegisterRoutes } from './registers.js';
 import { registerTillSettingsRoutes } from './settings.js';
 import { registerTillShiftRoutes } from './shifts.js';
+import { registerTradingDayRoutes } from './trading-day.js';
 
 /**
  * The till module's routes. See docs/modules/till.md and ADR 0022.
@@ -46,4 +47,5 @@ export const tillRoutes: FastifyPluginAsync<TillRoutesOptions> = async (app, opt
   registerTillShiftRoutes(app, context);
   registerCashMovementRoutes(app, context);
   registerReceiptRoutes(app, context);
+  registerTradingDayRoutes(app, context);
 };

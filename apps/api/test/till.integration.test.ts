@@ -942,6 +942,62 @@ describe('ringing up a sale over HTTP', () => {
   });
 });
 
+describe('the trading day over HTTP', () => {
+  it('is empty before the first sale, then counts sales and cancellations of the business day', async () => {
+    const { registerId, session } = await openTill();
+
+    const before = await call('GET', tokenA, till(cafe, 'trading-day'));
+    expect([before.status, before.body]).toEqual([
+      200,
+      {
+        businessDate: '2026-12-08',
+        comparableDate: '2026-12-01',
+        asOf: NOW.toISOString(),
+        currencies: [],
+      },
+    ]);
+
+    // Two espressos (2.82 without tax), twice; the second is taken back.
+    const first = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    const second = await call('POST', tokenA, till(cafe, 'receipts'), saleBody(registerId), {
+      staffSession: session,
+    });
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const cancelled = await call(
+      'POST',
+      tokenA,
+      till(cafe, `receipts/${String(second.body.id)}/cancel`),
+      { reason: 'rung up twice', clientRequestId: randomUUID() },
+      { staffSession: session },
+    );
+    expect(cancelled.status).toBe(201);
+
+    const after = await call('GET', tokenA, till(cafe, 'trading-day'));
+    expect(after.status).toBe(200);
+    const nothing = { sales: 0, transactions: 0, items: 0 };
+    const sold = { sales: 282, transactions: 1, items: 2 };
+    expect(after.body.currencies).toEqual([
+      {
+        currency: 'EUR',
+        today: sold,
+        comparableSoFar: nothing,
+        comparableWholeDay: nothing,
+        // 11:00 in Zagreb: one hour, the current one.
+        hours: [{ hour: 11, reached: true, today: sold, comparable: nothing }],
+      },
+    ]);
+  });
+
+  it('is switched off with the till, and unknown to another tenant', async () => {
+    const atHotel = await call('GET', tokenA, till(hotel, 'trading-day'));
+    expect([atHotel.status, atHotel.body.error]).toEqual([403, 'module_not_enabled']);
+    const foreign = await call('GET', tokenB, till(cafe, 'trading-day'));
+    expect([foreign.status, foreign.body.error]).toEqual([404, 'business_unit_not_found']);
+  });
+});
+
 describe('cancelling a receipt over HTTP', () => {
   const cancelUrl = (receiptId: unknown) => till(cafe, `receipts/${String(receiptId)}/cancel`);
   const cancelBody = (overrides: Json = {}): Json => ({
