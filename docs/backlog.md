@@ -51,18 +51,6 @@ If an item has been here for more than ~5 sessions without being picked up, that
 
 ---
 
-### The RLS policy test can trip over another test file's fixture table
-
-**Why it's here.** Surfaced on 2026-12-08: one failure in a full `pnpm test`, in `apps/api/test/rls-policies.integration.test.ts`, "return no rows outside a tenant transaction on a connection that has run one", with `relation "app._test_tenant_scoped" does not exist`. The suite passed twice when run again. The test lists every policy in the `app` schema in its `beforeAll` and queries each table later. `app._test_tenant_scoped` is created and dropped by another test file (`test/helpers/rls-fixture.ts`), and vitest runs test files side by side: when that file finishes between the listing and the query, the table is gone.
-
-**What it'd take.** Leave the fixture table out of the list (`TEST_FIXTURE_TABLE` is exported), or list the tables at the moment they are queried and skip one that has vanished. Not a product bug: no migration creates that table.
-
-**Cost of not fixing.** A red CI run now and then that a rerun turns green, which teaches people to rerun.
-
-**Trigger.** The second time it is seen, in CI or locally.
-
----
-
 ### Drizzle-kit auto-generation broken
 
 **Why it's here.** Surfaced in Session 0.5 Part 1's report; documented as a workaround in CLAUDE.md. drizzle-kit 0.28's loader fails on NodeNext `.js` relative imports in our schema files, so `pnpm db:generate` doesn't work. Migrations and journal entries are hand-written.

@@ -1,6 +1,7 @@
 import { type Database, getUserModeDb, withExplicitTenant } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { TEST_FIXTURE_TABLE } from './helpers/rls-fixture.js';
 import { buildTestApp } from './helpers/test-app.js';
 
 /**
@@ -34,12 +35,18 @@ beforeAll(async () => {
     sql`select tablename, policyname, qual, with_check
         from pg_policies where schemaname = 'app' order by tablename, policyname`,
   );
-  policies = rows.map((row) => ({
-    tablename: String(row.tablename),
-    policyname: String(row.policyname),
-    qual: row.qual === null ? null : String(row.qual),
-    with_check: row.with_check === null ? null : String(row.with_check),
-  }));
+  // Another test file creates and drops a fixture table in this schema
+  // while this one runs. It is no migration's table, and listing it here
+  // made the query further down fail whenever it was dropped in between.
+  const fixtureTable = TEST_FIXTURE_TABLE.replace(/^app\./, '');
+  policies = rows
+    .map((row) => ({
+      tablename: String(row.tablename),
+      policyname: String(row.policyname),
+      qual: row.qual === null ? null : String(row.qual),
+      with_check: row.with_check === null ? null : String(row.with_check),
+    }))
+    .filter((policy) => policy.tablename !== fixtureTable);
 });
 
 describe('RLS policies in the app schema', () => {
