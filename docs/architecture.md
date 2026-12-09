@@ -13,7 +13,7 @@ A business joins the platform in one of two modes (ADR 0017):
 
 Both modes end in the same ledger, and the ledger is what the owner's overview reads. Native modules are built first; a connector is built when a customer needs one.
 
-**Status, December 2026.** The financial core can post and reverse, and holds tax classes, business premises and cash registers. Business units with per-unit switches and the overview endpoint exist. Two operational modules are built: `catalog`, and `till`, which issues receipts and posts each sale to the ledger, with fiscalization simulated. The first piece of the web app is in, and the till has its tablet app (`apps/till`): one working day at one register. Table service and connectors are decided (ADRs 0017-0022) but not built. `CLAUDE.md` "Current state" is the detailed list.
+**Status, December 2026.** The financial core can post and reverse, and holds tax classes, business premises and cash registers. Business units with per-unit switches and the overview endpoint exist. Three operational modules are built: `catalog`; `till`, which issues receipts and posts each sale to the ledger, with fiscalization simulated; and `table-service`, which keeps what a table has ordered until it pays and then has the till issue the receipt. The first piece of the web app is in, and the till has its tablet app (`apps/till`): one working day at one register. Connectors are decided (ADR 0017) but not built. `CLAUDE.md` "Current state" is the detailed list.
 
 ## Three layers
 

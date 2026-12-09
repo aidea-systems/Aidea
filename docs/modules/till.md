@@ -308,6 +308,7 @@ Every till route for that business unit answers `403 module_not_enabled`, reads 
 
 - **catalog.** Articles and their groups are read at the sale and copied onto the lines. `till` cannot be on while `catalog` is off.
 - **org.** The business unit (active, time zone, start of the business day) through `BusinessUnitLookup`; the staff session through `StaffSessionLookup`. Both from `@bi/org-api`.
+- **table-service.** It depends on the till, never the other way round: the till knows nothing about tables. A table that pays has its receipt issued through `ReceiptIssuing` in `@bi/till-api`, which is the sale step of "Issuing a receipt" run inside table service's own transaction, followed by fiscalization after its commit. One rule differs there: an article taken off sale since it was ordered is charged (ADR 0023, decision 4).
 - **financial.** Tax classes through `TaxClassLookup`; cash registers and premises through a lookup added with this module; the ledger through `LedgerPosting`. All from `@bi/financial-api`. `till` writes no financial table.
 
 ## HTTP
@@ -335,7 +336,7 @@ Amounts are integer minor units. A PIN never appears on a till route. The operat
 - The cash maximum, booking a count's difference, closing a shift by the clock, a day's report across registers, a blind count.
 - An expense category per payout, the supplier's receipt, the 700 EUR limit on cash paid to a business, cash received that is not a sale.
 - Tips. The law requires them to be reported, as a message of their own tied to a fiscalized receipt.
-- Tables and tabs, and the pre-bill, which must carry »OVO NIJE FISKALIZIRANI RAČUN«.
+- The pre-bill, which must carry »OVO NIJE FISKALIZIRANI RAČUN«. (Tables and tabs are the `table-service` module's: `docs/modules/table-service.md`.)
 - Discounts, consumption on the house, receipts for a buyer with an OIB, packaging deposit.
 - Printing. (The tablet app, `apps/till`, covers everything else in this document that a person at the counter does.)
 - Numbers that run per premises instead of per register.

@@ -16,6 +16,7 @@ One working day at one register:
 - **The receipt**: its number, lines, tax rows, total, payment method, ZKI and JIR, and the notice the server sends for a receipt that was not really fiscalized (»OVO NIJE FISKALIZIRANI RAČUN«), shown as it comes.
 - **Receipts**: the register's receipts, newest first, with "Show earlier" for older ones. Tapping one shows it. A sale that still stands can be cancelled: a reason (one tap for the usual ones, or typed), a confirming tap, and the server issues the cancellation, which is shown. **Ring up again** then puts the same articles on a new ticket at today's prices, for the usual case of a sale rung up as cash and paid by card.
 - **Cash in / out**: cash taken to the safe, brought from the safe, or paid for something (which needs to say what for). The shift's movements are listed below; one that was wrong is taken back with a reason, while its shift is open.
+- **Tables**, in a venue that serves them (the `table-service` module on): a "Stolovi" button with the number of open tables, the floor area by area, and a table's own screen: what is on it, a new round put together and put on the table, something taken off with a reason, and the table charged by cash or card. The receipt is an ordinary receipt. A venue without table service sees none of this.
 - **Count the drawer out**: the shift's figures, including cash that moved without a sale, the cash counted, and a note when the count differs from what the drawer should hold. Then the closed shift with its difference.
 - **Log out** (the person) and **sign out** (the tablet).
 
@@ -97,6 +98,9 @@ Rules worth knowing before changing a screen:
 - **Nothing is edited or deleted, here or on the server.** A cancelled receipt stays and a second receipt takes it back; a cash movement taken back stays and a second record reverses it. The screens show each pair as what a person would call it: a cancelled sale and its cancellation, one movement that was taken back.
 - **A cancellation and a taking-back keep one id from the moment their screen opens.** A cash movement keeps its id through retries of the same thing and gets a new one when what is entered changes: changed, it is a different movement.
 - **Receipts and cash movements are never shown from memory.** Each list is read again when it is opened and shows that it is loading until the answer is in; a single receipt is not kept at all. A receipt cancelled a moment ago must not look as it did before.
+- **What is on a table is the server's.** It is read when the table is opened and replaced by the server's answer after every change; nothing of it is kept. The amounts are the server's too: a tab stores what was ordered, and its totals are today's prices worked out on reading. The tablet adds none up.
+- **A round is only on the tablet until it is sent.** So a table cannot be left or charged while a round is waiting: it is put on the table or thrown away first. A round keeps one id until the server has answered.
+- **Paying a table names the version of the tab on screen.** If a colleague has added to the table from another tablet, the server refuses; the refusal is shown and the table read again before anything else. One request id per version, so a retry is the same payment.
 - **The wording of the three cash choices is deliberate** (`text.cash.kinds`, agreed with the user on 2026-12-08). A payout counts as a cost of the venue in the owner's overview and cash to the safe does not, so the hint under "Take cash to the safe" says that it is also for cash the owner takes.
 
 ## Tools

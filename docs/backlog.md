@@ -975,6 +975,66 @@ adapter.
 
 ---
 
+### Table service: guests cannot pay separately
+
+**Why it's here.** Surfaced on 2026-12-09 with the first slice of `table-service` (ADR 0023, decision 10). A table pays everything on its tab at once, by one payment method. "Together or separately?" is asked at most Croatian tables; today the answer "separately" means cancelling nothing and ringing nothing up, because there is no way to do it.
+
+**What it'd take.** A payment that names articles and quantities of the tab: a receipt for those, the rest stays on the tab. The tab then has several receipts (`tabs.receipt_id` and `tabs_paid_consistency_check` change in a new migration), and what is left of a line must count payments as well as removals. Agreed with the user as the next slice.
+
+**Cost of not fixing.** A waiter splits a table by hand: takes things off one tab with a reason and rings them up at the counter, which leaves removals on record that were no mistakes.
+
+**Trigger.** The next slice of the till; before any venue serves tables with it.
+
+---
+
+### Table service: nothing can be handed to a guest before the receipt
+
+**Why it's here.** Surfaced on 2026-12-09 (ADR 0023, decision 2). A guest who asks what they owe is told from the screen. A printed pre-bill is a document in its own right; `docs/modules/till.md` notes that it must carry »OVO NIJE FISKALIZIRANI RAČUN«, and what else the Fiscalization Act (NN 89/2025) requires of a document given before the receipt **was not checked**.
+
+**What it'd take.** Reading the Act and its rulebook on this point, as was done for ADR 0022, then printing (which the till does not have at all), then the pre-bill itself.
+
+**Cost of not fixing.** None in software. A venue that hands out handwritten totals does so at its own risk, as it does today.
+
+**Trigger.** Printing; or the first venue that asks for a pre-bill.
+
+---
+
+### Table service: what was taken off a table is recorded and shown to nobody
+
+**Why it's here.** Surfaced on 2026-12-09 (ADR 0023, decision 5). Every removal from a tab is a line with who did it, when and why, and a tab that was emptied stays on record. That is the control against a sale that disappears before it is paid. No route lists removals and no screen shows them, so today the control exists only for someone who reads the database.
+
+**What it'd take.** A read over `tab_lines` where `removes_line_id` is set, per venue and day, with the tab's table and whether it was paid; then a place for it in the owner's app, which has no such screen in the original frontend.
+
+**Cost of not fixing.** The record is kept and unused. An owner cannot see that one waiter empties three tables a night.
+
+**Trigger.** The first owner who asks; or permissions per staff member, which raise the same question for cancelled receipts.
+
+---
+
+### Table service: a price changed during service changes what a table pays
+
+**Why it's here.** Surfaced on 2026-12-09 (ADR 0023, decision 3). A tab stores what was ordered, not amounts; the price is read when the receipt is issued. If the price list is edited while a table is being served, the table pays the new price for what it ordered at the old one, and the total the waiter said earlier is no longer the total.
+
+**What it'd take.** Either the tab line keeps the price it was ordered at and the till accepts that price from table service (a second place where a price is decided; rejected in ADR 0023), or the catalog refuses a price change while the venue has open tabs. Neither is decided.
+
+**Cost of not fixing.** Nothing changes prices on a schedule, so this needs someone editing the price list in the middle of service. Then a guest is charged differently from what they were told.
+
+**Trigger.** Happy hours or any priced-by-time feature; or the first complaint.
+
+---
+
+### Table service: a tab can stay open for days
+
+**Why it's here.** Surfaced on 2026-12-09. Closing a till shift is not blocked by open tabs (ADR 0023, decision 9: the next shift takes the tables over), and nothing else looks at how long a tab has been open. A table that walked out, or a tab opened by mistake and forgotten, stays open until someone takes everything off it with a reason. The floor shows since when a table has been served, with the time only, not the day.
+
+**What it'd take.** A decision first: is a tab left open at the end of the business day a mistake to be shown, or to be closed by someone with a reason ("guests left without paying")? Then the date on the floor, and that closing.
+
+**Cost of not fixing.** A forgotten tab keeps a table looking occupied, and what was on it is neither sold nor written off.
+
+**Trigger.** A real venue's first week; or the day's closing across registers, which is deferred for the till as well.
+
+---
+
 ## Decisions explicitly not tracked
 
 ### Service-layer lifecycle helpers extraction (not extracted by design)

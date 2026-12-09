@@ -55,7 +55,11 @@ On the owner's screen the day still shows one sale of €7: the cancellation too
 
 **7. Cash out of the drawer.** "Ulaz / izlaz gotovine", "Odnesi gotovinu u sef", 20,00, "Zabilježi", then "Natrag na prodaju". "Every euro that leaves the drawer without a sale is recorded with a name."
 
-**8. Close the shift.** "Zatvori smjenu". The figures show two receipts ("Računi"), one cancellation ("Storna"), the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe) and tap "Zatvori smjenu": "Izbrojeno odgovara očekivanom." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note. "Prebroji ponovno" goes back to an empty count; type 30,00.
+**7a. A table (if you want to show table service).** "Stolovi": the cafe's ten tables, all free. Tap "Stol 5", then Točeno pivo twice and Espresso once, "Dodaj na stol": the table now owes 9,40 €. "Nothing is charged yet. The waiter can come back with the next round, or a colleague can from another tablet." Back with "Stolovi": table 5 is coloured and shows its total; "Natrag na prodaju" shows a 1 on the "Stolovi" button. Open the table again and take the espresso off with the ✕: it asks why ("Pogrešan artikl"). "Nothing is deleted. What was taken off a table, by whom and why, stays on record." Then pay with "Kartica": an ordinary receipt for 7,60 €, and the table is free. Pay by card, so that the cash count in the next step stays as written there.
+
+On the owner's screen the day rises by this sale within ten seconds; from here on it no longer shows the one sale of step 6.
+
+**8. Close the shift.** "Zatvori smjenu". The figures show two receipts ("Računi") and one cancellation ("Storna"), three receipts if you served the table, and the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe) and tap "Zatvori smjenu": "Izbrojeno odgovara očekivanom." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note. "Prebroji ponovno" goes back to an empty count; type 30,00.
 
 **9. Menu.** On the owner's app, Menu in the sidebar: the price list with what each product sold in the last four weeks, best seller first. Click a row for one product. "This is the same receipts again, counted by product. Espresso sells most; the sandwich brings in almost twice as much."
 
@@ -67,7 +71,7 @@ On the owner's screen the day still shows one sale of €7: the cancellation too
 
 - **Is this the screen design we saw before?** Yes. The owner's app is the frontend that was built on sample data, moving onto the real system piece by piece. Only connected screens are shown.
 - **Why does Portfolio show only revenue?** Because revenue is what the system records today. Costs, targets and the result come when purchases and wages reach the ledger; the screens for them exist.
-- **Where is the rest: stock, staff, tables?** Not connected yet. Tables and the hotel's booking system are next.
+- **Where is the rest: stock, staff, reservations?** Not connected yet. Tables are served from the till (step 7a); guests paying separately and the hotel's booking system are next.
 - **Where is the margin on Menu?** It needs recipes and supplier prices, which are not built. The screen shows what sells; what earns comes with recipes.
 - **Are the tax rates right?** They are placeholders (25 % and 13 % VAT, 3 % consumption tax on drinks). The real ones are for the accountant to confirm.
 - **Can it print?** Not yet.
