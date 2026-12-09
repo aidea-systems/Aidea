@@ -879,6 +879,18 @@ adapter.
 
 ---
 
+### Web app: Portfolio shows revenue and nothing else
+
+**Why it's here.** Decided with the user on 2026-12-09 when Portfolio moved in. The original's group layer has four screens and judges a dozen measures: revenue against target, cost of goods, labour, an estimated contribution with a margin signal, utilization, guest ratings, open exceptions, the state of each venue's import. What this system records per venue today is revenue, so Portfolio shows revenue and its change, and Compare, Exceptions and the company page did not move. Expenses were left out on purpose although `GET /v1/overview` returns them: the only expenses in the ledger are cash paid out of a till.
+
+**What it'd take.** Each measure returns as built (the original's `apps/group`) when something records it: targets need a place to enter them; costs need purchase invoices or the accountant's figures in the ledger, after which "result" can be shown honestly; exceptions need a decision on what the first findings are. The company page and Compare can come earlier, on revenue alone, if the user wants them.
+
+**Cost of not fixing.** The owner sees which venue takes in how much, not which one earns.
+
+**Trigger.** Costs reaching the ledger, or the user asking for Compare or the company page.
+
+---
+
 ### Web app: decisions to make before it is hosted
 
 **Why it's here.** Surfaced on 2026-12-07. Hosting is undecided (ADR 0021). Until it is, three things are in their development form: the sign-in session is kept in the browser's local storage (the Supabase client's default), the page is served without a content security policy, and `/v1` reaches the API through the dev server's proxy.

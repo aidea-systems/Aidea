@@ -1,8 +1,8 @@
 # Demo walkthrough: one sale, from the counter to the owner
 
-For whoever presents. About ten minutes. It was rehearsed end to end in a browser on 2026-12-09 on a database built from zero; the steps below are the ones that run passed.
+For whoever presents. About twelve minutes. It was rehearsed end to end in a browser on 2026-12-09 on a database built from zero; the steps below are the ones that run passed.
 
-The story: a waiter rings up a sale on the tablet, and the owner, somewhere else, sees it on his own screen seconds later. Everything shown is real: real receipts with numbers, tax and ledger entries, nothing on sample data.
+The story: an owner with several venues sees them side by side; a waiter in one of them rings up a sale on the tablet, and the owner sees it on his own screen seconds later. Everything shown is real: real receipts with numbers, tax and ledger entries, nothing on sample data.
 
 ## An hour before
 
@@ -10,7 +10,7 @@ Everything runs on your machine. Two browser windows: the till (the tablet) and 
 
 1. In the root `.env`, have `BI_DEV_USER_EMAIL`, `BI_DEV_USER_PASSWORD` and `BI_DEV_STAFF_PIN` set to values you will type in the room. Keep `BI_DEV_AUTH_BYPASS` empty.
 
-2. Start from a clean database, so that the cafe has its three weeks of history and nothing else. **This wipes the local database.**
+2. Start from a clean database, so that the two venues have their eight weeks of history and nothing else. **This wipes the local database.**
 
    ```bash
    pnpm supabase:reset
@@ -20,28 +20,30 @@ Everything runs on your machine. Two browser windows: the till (the tablet) and 
    pnpm build
    pnpm db:migrate
    pnpm db:seed
-   pnpm db:seed:organization     # about a minute and a half: 21 days of sales
+   pnpm db:seed:organization     # about five minutes: 56 days of sales at two venues
    ```
 
-   The last command should end with "made 21 days of trading". If it says the register "has receipts already", the database was not clean.
+   The last command should say "made 56 days of trading" twice, for "Caffe bar Centar" and for "Lobby bar". If it says the register "has receipts already", the database was not clean.
 
 3. `pnpm dev`, then open:
    - the owner's app: http://localhost:5173
    - the till: http://localhost:5174 (narrow the window to a tablet's shape, or use a tablet on the same network)
 
-4. Sign in to both with the email and password from `.env`. On the till choose "Caffe bar Centar", then the register "Šank". Leave the till at the list of names. On the owner's app open "Caffe bar Centar" from the switcher at the top left: this is the Today screen.
+4. Sign in to both with the email and password from `.env`. On the till choose "Caffe bar Centar", then the register "Šank". Leave the till at the list of names. The owner's app opens on Portfolio; leave it there.
 
-Do not ring anything up yet. Today should read €0 beside last week's figures.
+Do not ring anything up yet. The cafe's Today should read €0 beside last week's figures when you get to it.
 
 ## In the room
 
-**1. The owner's screen first.** "This is what the owner of the cafe sees this morning." Today shows nothing sold yet, and beside it what the same weekday last week had made by this time of day; the chart shows last week's hours in grey. Point at "AIDEA Till · just now": the figures come from our own till, not from an import.
+**0. Portfolio.** "This is what the owner sees when he signs in: all his venues." The group's revenue of the last four weeks against the four before, then a card per venue. Two of them sell through our till, the cafe in town and the bar in the hotel; the hotel, its restaurant and the night club say "No sales recorded" rather than showing invented figures. "Every number here comes from receipts." Click the card of Caffe bar Centar.
+
+**1. The cafe's day.** "This is the cafe this morning." Today shows nothing sold yet, and beside it what the same weekday last week had made by this time of day; the chart shows last week's hours in grey. Point at "AIDEA Till · just now": the figures come from our own till, not from an import.
 
 **2. The tablet.** Tap "Ana (demo)", enter the PIN. "Staff do not have passwords. They tap their name and type a PIN; five wrong tries lock them out for five minutes."
 
 **3. Count the drawer in.** Type 5, 0, 00 for 50,00 and open the shift. "No sale without an open shift. The drawer is counted in and counted out."
 
-**4. A sale.** Espresso twice, Sendvič once: 8,10 €. Pay Cash. The receipt appears with its number, 1319/POSL1/1. "Number 1319: the register has three weeks behind it. The tax is split by rate, on the receipt, as the law wants."
+**4. A sale.** Espresso twice, Sendvič once: 8,10 €. Pay Cash. The receipt appears with its number, 3577/POSL1/1. "Number 3577: the register has eight weeks behind it. The tax is split by rate, on the receipt, as the law wants."
 
 Say it before he asks: the orange line »OVO NIJE FISKALIZIRANI RAČUN« is there because fiscalization is simulated. The law requires that sentence on anything that is not a fiscalized receipt; the connection to the tax authority is the part still to be built.
 
@@ -57,12 +59,15 @@ On the owner's screen the day still shows one sale of €7: the cancellation too
 
 **9. Menu.** On the owner's app, Menu in the sidebar: the price list with what each product sold in the last four weeks, best seller first. Click a row for one product. "This is the same receipts again, counted by product. Espresso sells most; the sandwich brings in almost twice as much."
 
-**10. The owner's side, once more.** Administration > Organization: the group, its companies, its five venues. "A hotel, a restaurant, a night club: the same owner, the same screen. Today the cafe is connected; the others say so honestly rather than showing sample figures." Administration > Modules: what is switched on for which venue.
+**10. The second venue.** Switch to "Lobby bar" at the top left (or click its card on Portfolio). The same two screens, another business: fewer guests, dearer drinks, busiest in the evening. "Adding a venue is switching the till on for it. Nothing was built twice."
+
+**11. The owner's side, once more.** Administration > Organization: the group, its company, its five venues. "A hotel, a restaurant, a night club: the same owner, the same screen. Today two bars are connected; the others say so honestly rather than showing sample figures." Administration > Modules: what is switched on for which venue.
 
 ## If he asks
 
 - **Is this the screen design we saw before?** Yes. The owner's app is the frontend that was built on sample data, moving onto the real system piece by piece. Only connected screens are shown.
-- **Where is the rest: stock, staff, the group overview?** The group overview is next; its figures already exist on the server (every sale is in the ledger per venue).
+- **Why does Portfolio show only revenue?** Because revenue is what the system records today. Costs, targets and the result come when purchases and wages reach the ledger; the screens for them exist.
+- **Where is the rest: stock, staff, tables?** Not connected yet. Tables and the hotel's booking system are next.
 - **Where is the margin on Menu?** It needs recipes and supplier prices, which are not built. The screen shows what sells; what earns comes with recipes.
 - **Are the tax rates right?** They are placeholders (25 % and 13 % VAT, 3 % consumption tax on drinks). The real ones are for the accountant to confirm.
 - **Can it print?** Not yet.
@@ -76,3 +81,4 @@ On the owner's screen the day still shows one sale of €7: the cancellation too
 - **The till says the register cannot sell, or lists no venue.** The seed did not finish; run `pnpm db:seed:organization` again and read its last lines.
 - **The owner's screen does not move.** It reads every ten seconds while its window is visible; bring the window to the front.
 - **Today already shows sales.** Someone rang up a sale before the demo. It still works; the numbers in this script will differ.
+- **The waiter at the Lobby bar** is "Ivan (demo)", with the same PIN. The till there is the register "Lobby bar".

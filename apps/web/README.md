@@ -9,11 +9,12 @@ The screens were built complete, on sample data, in a separate repository (`aide
 - Sign-in with email and password (Supabase Auth, the same accounts the API checks).
 - The shell: context switcher with the real group, companies, venues and outlets; sidebar; user menu with theme and sign out.
 - Administration > Organization and Administration > Modules, on real data. The module switch changes the server.
+- **Portfolio**, the group's first screen: revenue of the last 28 completed days against the 28 before, for the group and on one card per venue, grouped by company. A card opens its venue. It is where an owner lands after sign-in.
 - **Today of AIDEA Cafe** (a cafe's home screen), on the sales of this system's own till: sales so far without tax, transactions, average transaction value and items sold, each against the same weekday a week earlier up to the same time, and sales by hour. A cafe whose till is switched off has no Today.
 - **Menu of AIDEA Cafe**: the venue's price list with what each product sold in the last 28 completed days, the best seller first, with search, a filter by group and a drawer per product.
 - Any other venue can be selected and says that nothing is connected for it yet.
 
-Everything else of the original (the group layer, the rest of the four applications, the shared modules, Users, Integrations, search, notifications, the assistant) is not here yet and is absent from the navigation.
+Everything else of the original (the rest of the group layer, the rest of the four applications, the shared modules, Users, Integrations, search, notifications, the assistant) is not here yet and is absent from the navigation.
 
 ## Running it
 
@@ -85,7 +86,7 @@ Two things in `http.ts` exist for the till and are unused here: extra headers on
 
 ## What differs from the original
 
-Taken from `aidea-systems/AIDEA-HoReCa` at commit `a878006`. 124 files are identical to the original, including the whole design system (`src/design`), `src/core/packs`, `src/core/context`, `src/core/terminology`, `src/core/format` but for its clock, the four packs with their configuration, the panel, charts and unit hook of `src/modules/shared`, and the lint and TypeScript configuration.
+Taken from `aidea-systems/AIDEA-HoReCa` at commit `a878006`. 125 files are identical to the original, including the whole design system (`src/design`), `src/core/packs`, `src/core/context`, `src/core/terminology`, `src/core/format` but for its clock, the four packs with their configuration, the panel, charts and unit hook of `src/modules/shared`, and the lint and TypeScript configuration.
 
 Changed here, and why:
 
@@ -108,13 +109,14 @@ Changed here, and why:
 | `src/apps/*/routes.tsx`, `src/modules/routes.tsx` | Empty until screens move. The cafe's has Today. |
 | `src/apps/cafe/screens/Today.tsx` | The three lists below the figures (needs attention, low stock, open tasks) are not here: nothing records them yet, and "nothing needs attention" would be a false comfort. Each returns as built with its module. The sentences that spoke of a POS import speak of the till and of the moment the figures were read; the empty states say that the till is off or that nothing was sold yet. No daily target (the server holds none; the screen already hides it). It reads the figures again every ten seconds, because the till is our own and a sale can be followed as it happens. |
 | `src/apps/cafe/screens/Menu.tsx`, `src/modules/analytics/Catalogue.tsx` | No allergens, recipes, estimated cost or margin, and no Product portfolio tab: this system holds no recipes, supplier prices or allergens, and "none declared" would be a claim about food nobody has made. With one tab left there is no tab strip. Added: a Sales column. The price is the price list's, with tax, and says so; sales are without tax. Two figures above the table in place of four. |
+| `src/apps/group/**` (but `components/MeasureLegend.tsx`, which is identical) | Portfolio only, and on it revenue only: no target, estimated contribution, labour share, margin signal, utilization, guest rating, exceptions or import freshness, and a company's name does not open a page. Nothing here records what those rest on. Expenses are left out although the server returns them: the only ones in the ledger are cash paid out of a till, and a "result" from those would mislead. A venue with no sales in either period says "No sales recorded", not €0. Added: revenue per day. |
 | `src/core/format/clock.ts` | The present. The original's clock can be fixed with `?now=` for the demo. |
 | `src/modules/shared/index.ts`, `query.ts`, `ImportChip.tsx` | Only the pieces a connected screen uses; no mention of sample data in the error text; the chip that reads an import by itself did not move, only the one given its source. |
 | `src/core/entitlements/store.ts`, `src/core/access/useAccess.ts` | A unit's screens are asked per application (`isUnitScreenHere`), and the home screen is absent while the backend module its figures come from is off for the unit. |
 | `vite.config.ts` | The dev proxy for `/v1`. |
 | `package.json` | Workspace name; `@supabase/supabase-js` added; `qrcode.react` and Playwright left out until something here uses them. |
 
-New here: `src/core/connected`, `src/data/api`, `src/data/repositories/session.ts`, `src/data/repositories/sales.ts` (the original's view shapes, filled from the till and the catalog, without the fields nothing here can fill), `src/app/connected.test.ts`, `.env.example`.
+New here: `src/core/connected`, `src/data/api`, `src/data/repositories/session.ts`, `src/data/repositories/sales.ts` and `group.ts` (the original's view shapes, filled from the till, the catalog and the ledger, without the fields nothing here can fill), `src/app/connected.test.ts`, `.env.example`.
 
 Not brought over: the sample-data layer (`src/data/{seed,generators,domain,store,types}`), the tests that depend on it, the pattern gallery (`/dev/patterns`), and the Playwright end-to-end tests.
 
