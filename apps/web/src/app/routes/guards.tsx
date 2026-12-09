@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router'
 
-import { useAccess, type AdminScreen } from '@/core/access'
+import { useAccess, type AdminScreen, type GroupScreen } from '@/core/access'
 
 import { NoAccess } from '../pages/NoAccess'
 
@@ -25,4 +25,9 @@ export function AdminIndex() {
   return first ? <Navigate to={`/admin/${first}`} replace /> : <NoAccess />
 }
 
-// RequireGroup and CompanyRoute of the original return with the group layer.
+export function RequireGroup({ screen, children }: { screen: Exclude<GroupScreen, 'company'>; children: ReactNode }) {
+  const access = useAccess()
+  return access.canOpenGroup(screen) ? children : <NoAccess />
+}
+
+// CompanyRoute of the original returns with the company page.

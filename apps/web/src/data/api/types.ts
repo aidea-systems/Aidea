@@ -86,3 +86,12 @@ export interface ArticleSalesResponse {
   /** Only articles with a receipt line in the range; a cancellation's pieces are negative. */
   articles: { articleId: string; currency: string; quantity: number; sales: number }[]
 }
+
+/** GET /v1/overview?from=&to=&granularity=. Only what the group layer reads. Amounts are whole minor units, without tax. */
+export interface OverviewResponse {
+  businessUnits: {
+    businessUnit: { id: string }
+    /** One entry per currency with figures on the line; none when nothing was posted. */
+    totals: { currency: string; revenue: number; expenses: number; result: number }[]
+  }[]
+}

@@ -8,6 +8,7 @@
  * use it. Nothing in this app runs on sample data.
  */
 export * from './entitlements'
+export * from './group'
 export * from './links'
 export * from './organization'
 export * from './sales'

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ModuleStatesResponse, OrganizationResponse, TradingDayResponse } from '../api/types'
+import type { ModuleStatesResponse, OrganizationResponse, OverviewResponse, TradingDayResponse } from '../api/types'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
+import { groupPerformanceOf, groupPeriods } from './group'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
@@ -248,5 +249,60 @@ describe('the catalogue with its sales', () => {
   it('does not add sales in another currency to a product priced in euros', () => {
     const [espresso] = productsOf([ARTICLES[0]!], GROUPS, [{ articleId: 'espresso', currency: 'USD', quantity: 7, sales: 900 }], [])
     expect(espresso).toMatchObject({ qty: 0, revenue: 0 })
+  })
+})
+
+describe('the group\'s figures', () => {
+  it('covers the last completed days and as many before, never today', () => {
+    expect(groupPeriods('2026-12-09', 28)).toEqual({
+      current: { from: '2026-11-11', to: '2026-12-08' },
+      previous: { from: '2026-10-14', to: '2026-11-10' },
+    })
+    expect(groupPeriods('2027-01-01', 7)).toEqual({
+      current: { from: '2026-12-25', to: '2026-12-31' },
+      previous: { from: '2026-12-18', to: '2026-12-24' },
+    })
+  })
+
+  const line = (id: string, revenue: number, currency = 'EUR') => ({ businessUnit: { id }, totals: [{ currency, revenue, expenses: 0, result: revenue }] })
+  const CURRENT: OverviewResponse = { businessUnits: [line('club', 1250050), line('lobby', 900476), { businessUnit: { id: 'hotel' }, totals: [] }] }
+  const PREVIOUS: OverviewResponse = { businessUnits: [line('club', 1000000)] }
+  const periods = groupPeriods('2026-12-09', 28)
+  const view = groupPerformanceOf(ORGANIZATION, CURRENT, PREVIOUS, periods, 28, new Date('2026-12-09T10:00:00.000Z'))
+
+  it('gives every venue of the organization its revenue, in the organization\'s order, zero where nothing was posted', () => {
+    expect(view.units.map((unit) => [unit.unitId, unit.current.revenue, unit.previous.revenue])).toEqual([
+      ['club', 12500.5, 10000],
+      ['hotel', 0, 0],
+      ['lobby', 9004.76, 0],
+    ])
+    expect(view.units.find((unit) => unit.unitId === 'lobby')).toMatchObject({ companyId: 'le-hotels', industry: 'cafe', parentUnitId: 'hotel', city: null })
+    expect(view.units.find((unit) => unit.unitId === 'club')).not.toHaveProperty('parentUnitId')
+  })
+
+  it('adds the venues up to their companies and the group, to the cent', () => {
+    expect(view.companies).toEqual([
+      { id: 'le-bars', name: 'Barovi d.o.o.', unitIds: ['club'], current: { revenue: 12500.5 }, previous: { revenue: 10000 } },
+      { id: 'le-hotels', name: 'Hoteli d.o.o.', unitIds: ['hotel', 'lobby'], current: { revenue: 9004.76 }, previous: { revenue: 0 } },
+    ])
+    expect(view.group).toEqual({ id: 'tenant-1', name: 'Grupa Dunav', current: { revenue: 21505.26 }, previous: { revenue: 10000 } })
+    expect(view.period.days).toBe(28)
+    expect([view.period.from.getMonth(), view.period.from.getDate(), view.period.to.getDate()]).toEqual([10, 11, 8])
+    expect([view.period.previousFrom.getMonth(), view.period.previousFrom.getDate(), view.period.previousTo.getDate()]).toEqual([9, 14, 10])
+  })
+
+  it('does not add figures in another currency to a group shown in euros', () => {
+    const dollars = groupPerformanceOf(ORGANIZATION, { businessUnits: [line('club', 5000, 'USD')] }, { businessUnits: [] }, periods, 28, new Date())
+    expect(dollars.group.current.revenue).toBe(0)
+  })
+
+  it('leaves out a venue that is closed, and a company without venues', () => {
+    const closed: OrganizationResponse = {
+      ...ORGANIZATION,
+      businessUnits: ORGANIZATION.businessUnits.map((unit) => (unit.id === 'club' ? { ...unit, isActive: false } : unit)),
+    }
+    const without = groupPerformanceOf(closed, CURRENT, PREVIOUS, periods, 28, new Date())
+    expect(without.units.map((unit) => unit.unitId)).toEqual(['hotel', 'lobby'])
+    expect(without.companies.map((company) => company.id)).toEqual(['le-hotels'])
   })
 })

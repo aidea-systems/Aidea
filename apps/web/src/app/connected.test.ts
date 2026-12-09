@@ -47,15 +47,15 @@ describe('the owner in an app where little is connected', () => {
     expect(access.canOpenAdmin('integrations')).toBe(false)
   })
 
-  it('finds no group screen, although the owner role includes them all', () => {
-    for (const screen of ['portfolio', 'compare', 'exceptions'] as const) expect(access.canOpenGroup(screen)).toBe(false)
+  it('finds Portfolio and no other group screen, although the owner role includes them all', () => {
+    expect(access.canOpenGroup('portfolio')).toBe(true)
+    expect(access.canOpenGroup('compare')).toBe(false)
+    expect(access.canOpenGroup('exceptions')).toBe(false)
     expect(access.canOpenGroup('company', 'company')).toBe(false)
   })
 
-  it('lands on the first venue that has a screen to show, and on Administration when none has', () => {
-    expect(access.home()).toBe('/unit/lobby')
-    const nothingToShow = createAccess(OWNER, org, PACKS, { lobby: ['home', 'menu'], cafe: ['home', 'menu'] })
-    expect(nothingToShow.home()).toBe('/admin')
+  it('lands on Portfolio', () => {
+    expect(access.home()).toBe('/group')
   })
 
   it('finds Today and Menu, and nothing else, at a cafe and at an outlet that is one', () => {

@@ -1,12 +1,13 @@
 import { createBrowserRouter, Outlet } from 'react-router'
 
 import { Modules, Organization } from '@/apps/admin'
+import { Portfolio } from '@/apps/group'
 
 import { NoAccess } from './pages/NoAccess'
 import { NotFound } from './pages/NotFound'
 import { RouteError } from './pages/RouteError'
 import { SignIn } from './pages/SignIn'
-import { AdminIndex, RequireAdmin, RootRedirect } from './routes/guards'
+import { AdminIndex, RequireAdmin, RequireGroup, RootRedirect } from './routes/guards'
 import { UnitApp } from './routes/UnitApp'
 import { AppShell } from './shell/AppShell'
 
@@ -14,8 +15,8 @@ import { AppShell } from './shell/AppShell'
  * Routes per spec 5.4. Deep links work on reload because the context is read
  * from the URL.
  *
- * Only what has a backend is routed. The group layer, the other Administration
- * screens and the screens of a unit get their routes back as they move into
+ * Only what has a backend is routed. The rest of the group layer, the other
+ * Administration screens and the screens of a unit get their routes back as they move into
  * this app, in the change that also lists them in core/connected.
  */
 export const router = createBrowserRouter([
@@ -31,6 +32,8 @@ export const router = createBrowserRouter([
         errorElement: <RouteError />,
         children: [
           { path: '/', element: <RootRedirect /> },
+
+          { path: '/group', element: <RequireGroup screen="portfolio"><Portfolio /></RequireGroup> },
 
           { path: '/unit/:unitId/*', element: <UnitApp /> },
 
