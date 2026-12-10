@@ -1,4 +1,5 @@
 import { formatDateTime } from '@/core/format'
+import { ActionError } from '@/data/repositories'
 import type { AsyncStatus, ErrorContent, KpiDefinition } from '@/design/patterns'
 
 /** The state a pattern should show for a query: undefined once the data is there, so the pattern decides between ready and empty. */
@@ -18,6 +19,11 @@ export function loadError(what: string, ...queries: { refetch: () => unknown }[]
     message: 'Nothing was lost. Try again.',
     onRetry: () => queries.forEach((query) => void query.refetch()),
   }
+}
+
+/** The message of a failed action, written for the user. */
+export function actionMessage(error: unknown): string {
+  return error instanceof ActionError ? error.message : 'That did not work. Nothing was changed; try again.'
 }
 
 /** A definition popover's content. All four parts are mandatory (spec 4.4). */

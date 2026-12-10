@@ -5,16 +5,37 @@ import type { ModuleStatesResponse, OrganizationResponse } from '../api/types'
  * Module switches, read from and written to the API.
  *
  * The screens name modules by what a person opens ("menu", "inventory",
- * "team"). The backend switches capabilities ("catalog", later "till"). This
- * table says which backend module a screen module follows. A module that is
- * not in it has no backend yet: it cannot be switched, and Administration
- * shows it as planned.
+ * "team"). The backend switches capabilities ("catalog", "accommodation").
+ * These tables say which backend module a screen module follows. A module
+ * that is in neither has no backend yet: it cannot be switched, and
+ * Administration shows it as planned.
+ *
+ * Two tables, because a name can mean different things in different
+ * applications. A hotel's "reservations" are rooms held for guests; a
+ * restaurant's are tables held for diners, and have no backend yet. What
+ * means the same everywhere is in the first; what belongs to one application
+ * is in the second, under that application, and applies to no other.
  *
  * Add a line here in the same change that connects a module's first screen.
  */
 const SERVER_MODULE: Readonly<Record<string, string>> = {
   menu: 'catalog',
 }
+const SERVER_MODULE_OF: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  // A hotel's reservations and its rooms are one capability on the server.
+  hotel: { reservations: 'accommodation', rooms: 'accommodation' },
+}
+
+/** The backend module a screen module follows in an application, if it has one. */
+function serverModuleOf(module: string, industry: string | undefined): string | undefined {
+  const own = industry === undefined ? undefined : SERVER_MODULE_OF[industry]
+  if (own !== undefined && Object.hasOwn(own, module)) return own[module]
+  return Object.hasOwn(SERVER_MODULE, module) ? SERVER_MODULE[module] : undefined
+}
+
+/** Every screen module of an application that has a switch on the server, with the backend module it follows. */
+const switchable = (industry: string | undefined): [string, string][] =>
+  Object.entries({ ...SERVER_MODULE, ...(industry === undefined ? {} : SERVER_MODULE_OF[industry]) })
 
 /**
  * The home screen of a unit is not a module and has no switch of its own.
@@ -28,8 +49,8 @@ const HOME_NEEDS: Readonly<Record<string, string>> = {
   cafe: 'till',
 }
 
-/** Does this module have a switch on the server? */
-export const hasServerSwitch = (module: string): boolean => Object.hasOwn(SERVER_MODULE, module)
+/** Does this module have a switch on the server, for a unit of this application? */
+export const hasServerSwitch = (module: string, industry?: string): boolean => serverModuleOf(module, industry) !== undefined
 
 /**
  * From each unit's module states to the shape the screens read: per unit, the
@@ -44,10 +65,11 @@ export function disabledModulesOf(
   const disabled: Record<string, string[]> = {}
   for (const [unitId, state] of states) {
     const on = new Set(state.modules.filter((entry) => entry.enabled).map((entry) => entry.key))
-    const off = Object.entries(SERVER_MODULE)
+    const industry = industryOf.get(unitId)
+    const off = switchable(industry)
       .filter(([, serverModule]) => !on.has(serverModule))
       .map(([module]) => module)
-    const homeNeeds = HOME_NEEDS[industryOf.get(unitId) ?? '']
+    const homeNeeds = HOME_NEEDS[industry ?? '']
     if (homeNeeds !== undefined && !on.has(homeNeeds)) off.push(HOME_MODULE)
     disabled[unitId] = off
   }
@@ -70,9 +92,9 @@ export async function getDisabledModules(): Promise<Record<string, string[]>> {
  * server refuses when the unit is closed or another module depends on this
  * one; the screen then says that nothing was changed.
  */
-export async function setModuleEnabled(unitId: string, module: string, enabled: boolean): Promise<Record<string, string[]>> {
-  const serverModule = SERVER_MODULE[module]
-  if (!hasServerSwitch(module) || serverModule === undefined) {
+export async function setModuleEnabled(unitId: string, module: string, enabled: boolean, industry?: string): Promise<Record<string, string[]>> {
+  const serverModule = serverModuleOf(module, industry)
+  if (serverModule === undefined) {
     throw new Error(`The module "${module}" has no switch on the server.`)
   }
   await apiPost<ModuleStatesResponse>(

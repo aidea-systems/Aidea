@@ -12,6 +12,8 @@ The screens were built complete, on sample data, in a separate repository (`aide
 - **Portfolio**, the group's first screen: revenue of the last 28 completed days against the 28 before, for the group and on one card per venue, grouped by company. A card opens its venue. It is where an owner lands after sign-in.
 - **Today of AIDEA Cafe** (a cafe's home screen), on the sales of this system's own till: sales so far without tax, transactions, average transaction value and items sold, each against the same weekday a week earlier up to the same time, and sales by hour. A cafe whose till is switched off has no Today.
 - **Menu of AIDEA Cafe**: the venue's price list with what each product sold in the last 28 completed days, the best seller first, with search, a filter by group and a drawer per product.
+- **Reservations of AIDEA Hotel**: the booking chart (rooms by days), the list with search and a filter by status, a new reservation, and a reservation's drawer with its status flow (confirm, cancel, no-show), a change of room and its history. A hotel lands here.
+- **Rooms of AIDEA Hotel**: every room by floor, with who holds it tonight or who arrives next, and a filter by room type. Both hotel screens follow the `accommodation` switch.
 - Any other venue can be selected and says that nothing is connected for it yet.
 
 Everything else of the original (the rest of the group layer, the rest of the four applications, the shared modules, Users, Integrations, search, notifications, the assistant) is not here yet and is absent from the navigation.
@@ -62,12 +64,16 @@ Three places are what make this app different from the original:
 
 - **`src/data/repositories`** asks the API. In the original these functions answer from generated sample data; here each one is written when its backend exists. `src/data/api` holds the sign-in client, the request helper and the API's answer types (written by hand from the routes in `apps/api`).
 - **`src/core/connected`** lists which screens have arrived. A screen that is not listed cannot be opened and is not in the navigation, whatever a role allows.
-- **`src/data/repositories/entitlements.ts`** says which backend module a screen module follows (`menu` → `catalog`). A module without a line there has no switch on the server and is shown as planned.
+- **`src/data/repositories/entitlements.ts`** says which backend module a screen module follows (`menu` → `catalog`). A module without a line there has no switch on the server and is shown as planned. It has two tables: one for names that mean the same in every application, and one per application, because a hotel's "reservations" (rooms, `accommodation`) and a restaurant's (tables, nothing behind them yet) share a name and nothing else.
 
 ## Two things a screen's data function has to know
 
 - **Amounts.** The API speaks whole minor units. The screens were built for amounts in whole currency units (`12.5` is 12,50) and format them themselves, so a repository function converts once, for display, when it builds the view (`src/data/repositories/sales.ts`). Nothing computed from a view is ever sent back to the server.
 - **A home screen follows a backend module.** A unit's home has no switch, but a cafe's Today shows its till's sales. `HOME_NEEDS` in `src/data/repositories/entitlements.ts` says which backend module an application's home screen needs; while it is off for a unit, the unit has no home screen. `UNIT_SCREENS` in `src/core/connected` says which screens are here for which application: per application, because a cafe's Menu and a restaurant's are different screens under one name.
+
+## When the server refuses
+
+A screen that changes something shows the person a sentence, never the server's code. `withSentences(request, sentences)` in `src/data/repositories/errors.ts` turns a refusal whose code is in the table into an `ActionError` carrying that sentence; `actionMessage` in `src/modules/shared/query.ts` is what a dialog shows (the sentence, or "nothing was changed" for anything unexpected). The table lives beside the functions that make the requests (`REFUSALS` in `hotel.ts`). After a change a screen drops what it read about the unit (`invalidateQueries({ queryKey: ['unit', unitId] })`) and reads again; nothing is patched in memory.
 
 ## Read by the till app
 
@@ -86,7 +92,7 @@ Two things in `http.ts` exist for the till and are unused here: extra headers on
 
 ## What differs from the original
 
-Taken from `aidea-systems/AIDEA-HoReCa` at commit `a878006`. 125 files are identical to the original, including the whole design system (`src/design`), `src/core/packs`, `src/core/context`, `src/core/terminology`, `src/core/format` but for its clock, the four packs with their configuration, the panel, charts and unit hook of `src/modules/shared`, and the lint and TypeScript configuration.
+Taken from `aidea-systems/AIDEA-HoReCa` at commit `a878006`. 128 files are identical to the original, including the whole design system (`src/design`), `src/core/packs`, `src/core/context`, `src/core/terminology`, `src/core/format` but for its clock, the four packs with their configuration, the panel, charts and unit hook of `src/modules/shared`, and the lint and TypeScript configuration.
 
 Changed here, and why:
 
@@ -106,17 +112,20 @@ Changed here, and why:
 | `src/app/pages/NotFound.tsx` | One sentence no longer mentions demo data. |
 | `src/apps/admin/screens/Modules.tsx` | A module without a server switch shows as Planned with its switch disabled; the counts follow; two sentences no longer mention sample data or the demo. |
 | `src/apps/admin/screens/Organization.tsx` | Leaves out what the server does not hold (a company's city, trading hours, an empty address, an empty branch under a unit); the error text no longer mentions sample data. |
-| `src/apps/*/routes.tsx`, `src/modules/routes.tsx` | Empty until screens move. The cafe's has Today. |
+| `src/apps/*/routes.tsx`, `src/modules/routes.tsx` | Empty until screens move. The cafe's has Today and Menu, the hotel's Reservations and Rooms. |
 | `src/apps/cafe/screens/Today.tsx` | The three lists below the figures (needs attention, low stock, open tasks) are not here: nothing records them yet, and "nothing needs attention" would be a false comfort. Each returns as built with its module. The sentences that spoke of a POS import speak of the till and of the moment the figures were read; the empty states say that the till is off or that nothing was sold yet. No daily target (the server holds none; the screen already hides it). It reads the figures again every ten seconds, because the till is our own and a sale can be followed as it happens. |
 | `src/apps/cafe/screens/Menu.tsx`, `src/modules/analytics/Catalogue.tsx` | No allergens, recipes, estimated cost or margin, and no Product portfolio tab: this system holds no recipes, supplier prices or allergens, and "none declared" would be a claim about food nobody has made. With one tab left there is no tab strip. Added: a Sales column. The price is the price list's, with tax, and says so; sales are without tax. Two figures above the table in place of four. |
 | `src/apps/group/**` (but `components/MeasureLegend.tsx`, which is identical) | Portfolio only, and on it revenue only: no target, estimated contribution, labour share, margin signal, utilization, guest rating, exceptions or import freshness, and a company's name does not open a page. Nothing here records what those rest on. Expenses are left out although the server returns them: the only ones in the ledger are cash paid out of a till, and a "result" from those would mislead. A venue with no sales in either period says "No sales recorded", not €0. Added: revenue per day. |
+| `src/apps/hotel/screens/Reservations.tsx`, `src/apps/hotel/components/StayDialogs.tsx`, `src/apps/hotel/lib/labels.ts` | Reservations without what the server does not do yet: no check-in or check-out (so no `checked-in` and `checked-out` among the statuses, the path ends at Confirmed), no guest bill or balance, no guest profile, no out-of-order rooms on the chart, and of the dialogs only the new reservation. Each returns as built with its slice. A refusal by the server is shown as a sentence. The history names the reader, "Sample data" for the seed, or "Another user": the server has no directory of users to name anyone else from. The form's price is worked out the way the server does it and the server's answer is what is stored and shown. |
+| `src/apps/hotel/screens/Rooms.tsx` | Tiles by floor with the type filter, and on each room who holds it tonight or who arrives next, opening the reservation. No room status (clean, dirty, out of order), no figures above the tiles, no drawer and no status change: nothing records a room's state until check-in and housekeeping are built. |
+| `src/data/repositories/entitlements.ts`, `src/core/entitlements/store.ts`, `src/apps/admin/screens/Modules.tsx` | The switch a screen module follows is asked per application (see "Layers"); Modules passes the unit's application. |
 | `src/core/format/clock.ts` | The present. The original's clock can be fixed with `?now=` for the demo. |
 | `src/modules/shared/index.ts`, `query.ts`, `ImportChip.tsx` | Only the pieces a connected screen uses; no mention of sample data in the error text; the chip that reads an import by itself did not move, only the one given its source. |
 | `src/core/entitlements/store.ts`, `src/core/access/useAccess.ts` | A unit's screens are asked per application (`isUnitScreenHere`), and the home screen is absent while the backend module its figures come from is off for the unit. |
 | `vite.config.ts` | The dev proxy for `/v1`. |
 | `package.json` | Workspace name; `@supabase/supabase-js` added; `qrcode.react` and Playwright left out until something here uses them. |
 
-New here: `src/core/connected`, `src/data/api`, `src/data/repositories/session.ts`, `src/data/repositories/sales.ts` and `group.ts` (the original's view shapes, filled from the till, the catalog and the ledger, without the fields nothing here can fill), `src/app/connected.test.ts`, `.env.example`.
+New here: `src/core/connected`, `src/data/api`, `src/data/repositories/session.ts`, `src/data/repositories/sales.ts`, `group.ts` and `hotel.ts` (the original's view shapes, filled from the till, the catalog, the ledger and accommodation, without the fields nothing here can fill), `src/data/repositories/errors.ts`, `src/app/connected.test.ts`, `.env.example`.
 
 Not brought over: the sample-data layer (`src/data/{seed,generators,domain,store,types}`), the tests that depend on it, the pattern gallery (`/dev/patterns`), and the Playwright end-to-end tests.
 

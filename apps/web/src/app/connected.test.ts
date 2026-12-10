@@ -74,12 +74,32 @@ describe('the owner in an app where little is connected', () => {
     expect(catalogOff.canOpenUnitPath('cafe', '')).toBe(true)
   })
 
-  it('can open a hotel at its own address, with nothing in its navigation', () => {
-    expect(access.unitLanding('hotel')).toBe('/unit/hotel')
-    expect(access.navigation('hotel')).toEqual([])
+  it('finds Reservations and Rooms at a hotel, which opens on its reservations and has no home screen yet', () => {
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Reservations', 'Rooms'])
+    expect(access.unitLanding('hotel')).toBe('/unit/hotel/reservations')
+    expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
+    expect(access.canOpenUnitPath('hotel', 'rooms')).toBe(true)
+    // Its home screen, the front desk and housekeeping have not moved.
     expect(access.canOpenUnitPath('hotel', '')).toBe(false)
+    expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
+    expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
     expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
     expect(access.unitLanding('nowhere')).toBeNull()
+  })
+
+  it('can open a hotel whose accommodation is switched off at its own address, with nothing in its navigation', () => {
+    const off = createAccess(OWNER, org, PACKS, { hotel: ['reservations', 'rooms'] })
+    expect(off.unitLanding('hotel')).toBe('/unit/hotel')
+    expect(off.navigation('hotel')).toEqual([])
+    expect(off.canOpenUnitPath('hotel', 'reservations')).toBe(false)
+  })
+
+  it('does not give a restaurant the hotel\'s reservations', () => {
+    // The same name is another screen there, with no backend yet.
+    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'reservations', 'restaurant')).toBe(false)
+    expect(moduleState(NOTHING_OFF, 'unit', 'reservations', 'restaurant')).toBe('planned')
+    expect(moduleState(NOTHING_OFF, 'unit', 'reservations', 'hotel')).toBe('enabled')
+    expect(moduleState({ unit: ['reservations', 'rooms'] }, 'unit', 'rooms', 'hotel')).toBe('available')
   })
 
   it('has no Today at a cafe whose till is switched off', () => {
@@ -108,18 +128,18 @@ describe('module states on Administration > Modules', () => {
     const modules = modulesOfPack(PACKS.cafe).map((entry) => entry.module)
     expect(modules).toContain('menu')
 
-    expect(moduleState(NOTHING_OFF, 'cafe', 'menu')).toBe('enabled')
-    expect(moduleState({ cafe: ['menu'] }, 'cafe', 'menu')).toBe('available')
+    expect(moduleState(NOTHING_OFF, 'cafe', 'menu', 'cafe')).toBe('enabled')
+    expect(moduleState({ cafe: ['menu'] }, 'cafe', 'menu', 'cafe')).toBe('available')
     // Switched off for one unit says nothing about another.
-    expect(moduleState({ cafe: ['menu'] }, 'lobby', 'menu')).toBe('enabled')
+    expect(moduleState({ cafe: ['menu'] }, 'lobby', 'menu', 'cafe')).toBe('enabled')
 
     for (const module of modules.filter((entry) => entry !== 'menu')) {
-      expect(moduleState(NOTHING_OFF, 'cafe', module)).toBe('planned')
+      expect(moduleState(NOTHING_OFF, 'cafe', module, 'cafe')).toBe('planned')
     }
   })
 
   it('keeps a screen out of the navigation until it is here for that application, even when its switch is on', () => {
-    expect(moduleState(NOTHING_OFF, 'unit', 'menu')).toBe('enabled')
+    expect(moduleState(NOTHING_OFF, 'unit', 'menu', 'cafe')).toBe('enabled')
     expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'cafe')).toBe(true)
     // A restaurant's Menu and a night club's Bar menu are other screens, and they have not moved.
     expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'restaurant')).toBe(false)

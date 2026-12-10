@@ -95,3 +95,71 @@ export interface OverviewResponse {
     totals: { currency: string; revenue: number; expenses: number; result: number }[]
   }[]
 }
+
+/** A price of the accommodation module: whole minor units, per room per night, VAT included. */
+export interface PriceResponse {
+  amount: number
+  currency: string
+}
+
+/** A reservation: GET/POST .../accommodation/reservations, and the answer to every change of one. */
+export interface ReservationResponse {
+  id: string
+  businessUnitId: string
+  /** As people say it: R-00042. */
+  code: string
+  guestName: string
+  guestEmail: string | null
+  guestPhone: string | null
+  adults: number
+  children: number
+  roomTypeId: string
+  roomTypeName: string
+  /** The room it holds; for a cancelled reservation or a no-show, the room it held. */
+  roomId: string
+  roomNumber: string
+  /** YYYY-MM-DD. The nights are from `arrival` up to, not including, `departure`. */
+  arrival: string
+  departure: string
+  nights: number
+  ratePlanId: string
+  ratePlanName: string
+  rate: PriceResponse
+  channel: string
+  requests: string | null
+  status: 'booked' | 'confirmed' | 'cancelled' | 'no-show'
+  /** Every status it had. `by` is a user's id. */
+  history: { status: 'booked' | 'confirmed' | 'cancelled' | 'no-show'; at: string; by: string; note: string | null }[]
+}
+export interface ReservationsResponse {
+  reservations: ReservationResponse[]
+  nextCursor: string | null
+}
+
+/** GET .../accommodation/booking-options */
+export interface BookingOptionsResponse {
+  roomTypes: { id: string; name: string; capacity: number; rate: PriceResponse }[]
+  /** `adjustmentBp`: signed basis points of the room type's price. */
+  ratePlans: { id: string; name: string; includes: string | null; adjustmentBp: number }[]
+  channels: string[]
+}
+
+/** The little of a reservation that the room board shows beside a room. */
+export interface RoomHoldResponse {
+  reservationId: string
+  code: string
+  guestName: string
+  arrival: string
+  departure: string
+}
+/** GET .../accommodation/room-board: each room with who holds it tonight and who holds it next. */
+export interface RoomBoardResponse {
+  /** The venue's own calendar date the board was read for. */
+  today: string
+  rooms: { id: string; number: string; floor: number; roomTypeId: string; roomTypeName: string; tonight: RoomHoldResponse | null; next: RoomHoldResponse | null }[]
+}
+
+/** GET .../accommodation/reservations/:id/room-choices */
+export interface RoomChoicesResponse {
+  rooms: { id: string; number: string; floor: number; held: boolean }[]
+}

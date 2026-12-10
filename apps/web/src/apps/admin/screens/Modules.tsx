@@ -37,7 +37,7 @@ export function Modules() {
   const pack = unit ? packs[unit.industry] : undefined
   const disabled = entitlements.data ?? {}
   const modules = pack ? modulesOfPack(pack) : []
-  const stateOf = (module: string): ModuleState => (unit ? moduleState(disabled, unit.id, module) : 'planned')
+  const stateOf = (module: string): ModuleState => (unit ? moduleState(disabled, unit.id, module, unit.industry) : 'planned')
   const countOf = (state: ModuleState) => modules.filter((entry) => stateOf(entry.module) === state).length
   const enabledCount = countOf('enabled')
   const availableCount = countOf('available')
@@ -54,7 +54,7 @@ export function Modules() {
   const toggle = (module: string, label: string, enabled: boolean) => {
     if (!unit) return
     setEnabled.mutate(
-      { unitId: unit.id, module, enabled },
+      { unitId: unit.id, module, enabled, industry: unit.industry },
       {
         onSuccess: () => toast.success(`${label} switched ${enabled ? 'on' : 'off'} for ${unit.name}`),
         onError: () => toast.error(`${label} could not be switched. Nothing was changed.`),

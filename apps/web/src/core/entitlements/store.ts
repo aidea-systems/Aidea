@@ -34,15 +34,16 @@ export function useEntitlementsQuery() {
 export function useSetModuleEnabled() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ unitId, module, enabled }: { unitId: string; module: string; enabled: boolean }) =>
-      module === HOME_MODULE ? getDisabledModules() : setModuleEnabled(unitId, module, enabled),
+    mutationFn: ({ unitId, module, enabled, industry }: { unitId: string; module: string; enabled: boolean; industry: IndustryId }) =>
+      module === HOME_MODULE ? getDisabledModules() : setModuleEnabled(unitId, module, enabled, industry),
     onSuccess: (disabled) => queryClient.setQueryData(ENTITLEMENTS_KEY, disabled),
   })
 }
 
 /** What Administration > Modules says about a module of a unit's application. */
-export function moduleState(disabled: Record<string, string[]>, unitId: string, module: string): ModuleState {
-  if (!hasServerSwitch(module)) return 'planned'
+export function moduleState(disabled: Record<string, string[]>, unitId: string, module: string, industry: IndustryId): ModuleState {
+  // A name can be a different module in another application: a hotel's reservations are not a restaurant's.
+  if (!hasServerSwitch(module, industry)) return 'planned'
   return (disabled[unitId] ?? []).includes(module) ? 'available' : 'enabled'
 }
 
@@ -57,5 +58,5 @@ export function moduleState(disabled: Record<string, string[]>, unitId: string, 
 export function isModuleEnabled(disabled: Record<string, string[]>, unitId: string, module: string, industry: IndustryId): boolean {
   if (!isUnitScreenHere(industry, module)) return false
   if (module === HOME_MODULE) return !(disabled[unitId] ?? []).includes(HOME_MODULE)
-  return moduleState(disabled, unitId, module) === 'enabled'
+  return moduleState(disabled, unitId, module, industry) === 'enabled'
 }

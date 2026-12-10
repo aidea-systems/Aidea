@@ -1,0 +1,169 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { addDays, format, parse, startOfDay } from 'date-fns'
+import { useState } from 'react'
+import { useForm, useWatch } from 'react-hook-form'
+import { toast } from 'sonner'
+import { z } from 'zod'
+
+import { demoNow, formatMoney } from '@/core/format'
+import { Input } from '@/design/ui/input'
+import { createHotelReservation, getHotelBookingOptions, nightlyRateOf, type HotelBookingOptionsView, type HotelReservationView } from '@/data/repositories'
+import { Field, FormDialog, SelectField, countOf, toNumber, useUnit, wholeNumber } from '@/modules/shared'
+
+import { DATE_PARAM, dayLabel, dayOptions } from '../lib/labels'
+
+/**
+ * The dialog that takes a reservation. The original file also holds check-in,
+ * check-out and the walk-in; they come back with the slice that records
+ * arrivals and departures.
+ */
+
+/* ---------- New reservation ---------- */
+
+const reservationSchema = z.object({
+  guestName: z.string().trim().min(2, 'Enter the name of the guest.').max(60, 'Keep it under 60 characters.'),
+  email: z
+    .string()
+    .trim()
+    .max(80, 'Keep it under 80 characters.')
+    .refine((value) => value === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value), 'Enter an email address, or leave it empty.'),
+  adults: wholeNumber(1, 6, 'Enter the number of adults, between 1 and 6.'),
+  children: wholeNumber(0, 4, 'Enter the number of children, between 0 and 4.'),
+  arrival: z.string().min(1, 'Choose the day of arrival.'),
+  nights: z.string().min(1, 'Choose the number of nights.'),
+  roomTypeId: z.string().min(1, 'Choose a room type.'),
+  ratePlanId: z.string().min(1, 'Choose a rate plan.'),
+  channel: z.string().min(1, 'Choose where the booking came from.'),
+  requests: z.string().trim().max(160, 'Keep it under 160 characters.'),
+})
+type ReservationValues = z.infer<typeof reservationSchema>
+
+const WALK_IN = 'Walk-in'
+/** How far ahead a room can be booked from this form. */
+const BOOKABLE_DAYS = 60
+
+export interface NewReservationProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The day and room type the booking chart was clicked on. */
+  arrival?: Date
+  roomTypeId?: string
+  onCreated: (reservation: HotelReservationView) => void
+}
+
+/** New reservation (spec 8.4): dates, room type, rate plan, guest, requests. A room of the type is held. */
+export function NewReservationDialog(props: NewReservationProps) {
+  const { unitId } = useUnit()
+  const options = useQuery({ queryKey: ['unit', unitId, 'booking-options'], queryFn: () => getHotelBookingOptions(unitId), enabled: props.open })
+  if (!props.open || !options.data) return null
+  return <NewReservationForm key={`booking:${props.arrival?.getTime() ?? ''}:${props.roomTypeId ?? ''}`} {...props} options={options.data} />
+}
+
+function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated, options }: NewReservationProps & { options: HotelBookingOptionsView }) {
+  const { unitId } = useUnit()
+  const queryClient = useQueryClient()
+  // One id for this form: a second tap, or a retry after a dropped connection, is the same reservation.
+  const [clientRequestId] = useState(() => crypto.randomUUID())
+  const today = startOfDay(demoNow())
+  const days = dayOptions(today, BOOKABLE_DAYS)
+  const wanted = format(arrival && arrival >= today ? arrival : today, DATE_PARAM)
+  const form = useForm<ReservationValues>({
+    resolver: zodResolver(reservationSchema),
+    defaultValues: {
+      guestName: '',
+      email: '',
+      adults: '2',
+      children: '0',
+      arrival: days.some((day) => day.value === wanted) ? wanted : days[0].value,
+      nights: '2',
+      roomTypeId: roomTypeId ?? options.roomTypes[0]?.id ?? '',
+      ratePlanId: options.ratePlans[0]?.id ?? '',
+      channel: options.channels.find((channel) => channel !== WALK_IN) ?? '',
+      requests: '',
+    },
+  })
+  const errors = form.formState.errors
+  const [day, nights, type, plan, channel] = useWatch({ control: form.control, name: ['arrival', 'nights', 'roomTypeId', 'ratePlanId', 'channel'] })
+  const chosenType = options.roomTypes.find((entry) => entry.id === type)
+  const chosenPlan = options.ratePlans.find((entry) => entry.id === plan)
+  // For the person at the desk. The server works the price out itself and returns it on the reservation.
+  const rate = chosenType && chosenPlan ? nightlyRateOf(chosenType.rate, chosenPlan.adjustPct) : null
+  const from = parse(day, DATE_PARAM, today)
+  const until = addDays(from, Number(nights) || 1)
+  const set = (name: keyof ReservationValues) => (value: string) => form.setValue(name, value, { shouldValidate: form.formState.isSubmitted })
+
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="New reservation"
+      description="The reservation is confirmed and a room of the type is held for it. No deposit is taken."
+      submitLabel="Confirm reservation"
+      form={form}
+      onSubmit={async (values) => {
+        const first = parse(values.arrival, DATE_PARAM, today)
+        const reservation = await createHotelReservation({
+          unitId,
+          clientRequestId,
+          guestName: values.guestName,
+          email: values.email || undefined,
+          adults: toNumber(values.adults),
+          children: toNumber(values.children),
+          roomTypeId: values.roomTypeId,
+          arrival: first,
+          departure: addDays(first, Number(values.nights)),
+          ratePlanId: values.ratePlanId,
+          channel: values.channel,
+          requests: values.requests,
+        })
+        // The chart, the list and the rooms all show it.
+        await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
+        toast.success(`Reservation ${reservation.code} confirmed, room ${reservation.roomNumber} held`)
+        onCreated(reservation)
+      }}
+    >
+      <Field label="Guest name" error={errors.guestName?.message}>
+        {(control) => <Input {...control} autoComplete="off" className="max-md:h-11" {...form.register('guestName')} />}
+      </Field>
+      <Field label="Email" error={errors.email?.message} hint="Optional.">
+        {(control) => <Input {...control} type="email" autoComplete="off" className="max-md:h-11" {...form.register('email')} />}
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Adults" error={errors.adults?.message}>
+          {(control) => <Input {...control} inputMode="numeric" className="max-md:h-11" {...form.register('adults')} />}
+        </Field>
+        <Field label="Children" error={errors.children?.message}>
+          {(control) => <Input {...control} inputMode="numeric" className="max-md:h-11" {...form.register('children')} />}
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <SelectField label="Arrival" value={day} onChange={set('arrival')} options={days} error={errors.arrival?.message} />
+        <SelectField label="Nights" value={nights} onChange={set('nights')} options={Array.from({ length: 14 }, (_, index) => ({ value: String(index + 1), label: countOf(index + 1, 'night') }))} error={errors.nights?.message} />
+      </div>
+      <SelectField
+        label="Room type"
+        value={type}
+        onChange={set('roomTypeId')}
+        options={options.roomTypes.map((entry) => ({ value: entry.id, label: `${entry.name} · sleeps ${entry.capacity} · ${formatMoney(entry.rate)}` }))}
+        error={errors.roomTypeId?.message}
+      />
+      <SelectField
+        label="Rate plan"
+        value={plan}
+        onChange={set('ratePlanId')}
+        options={options.ratePlans.map((entry) => ({ value: entry.id, label: entry.adjustPct === 0 ? entry.name : `${entry.name} · ${entry.adjustPct > 0 ? '+' : ''}${entry.adjustPct}%` }))}
+        error={errors.ratePlanId?.message}
+        hint={
+          chosenPlan && rate !== null
+            ? `${chosenPlan.includes ? `${chosenPlan.includes}. ` : ''}${formatMoney(rate)} a night with VAT, ${formatMoney(rate * (Number(nights) || 1))} for the stay. Departure ${dayLabel(until)}.`
+            : undefined
+        }
+      />
+      <SelectField label="Booked through" value={channel} onChange={set('channel')} options={options.channels.filter((entry) => entry !== WALK_IN).map((entry) => ({ value: entry, label: entry }))} error={errors.channel?.message} />
+      <Field label="Requests" error={errors.requests?.message} hint="A quiet room, a cot, a late arrival. Optional.">
+        {(control) => <Input {...control} autoComplete="off" className="max-md:h-11" {...form.register('requests')} />}
+      </Field>
+    </FormDialog>
+  )
+}

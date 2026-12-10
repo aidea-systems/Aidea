@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ModuleStatesResponse, OrganizationResponse, OverviewResponse, TradingDayResponse } from '../api/types'
+import { ApiError } from '../api/http'
+import type { ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, TradingDayResponse } from '../api/types'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
+import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
+import { bookingOptionsViewOf, nightlyRateOf, reservationViewOf, roomViewsOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
@@ -100,6 +103,18 @@ describe('module switches', () => {
     expect(hasServerSwitch('inventory')).toBe(false)
     // A name that every object has must not count as a module.
     expect(hasServerSwitch('toString')).toBe(false)
+    expect(hasServerSwitch('toString', 'hotel')).toBe(false)
+  })
+
+  it('knows a hotel\'s reservations from a restaurant\'s', () => {
+    expect(hasServerSwitch('reservations', 'hotel')).toBe(true)
+    expect(hasServerSwitch('rooms', 'hotel')).toBe(true)
+    // The same name in another application is another module, with no backend yet.
+    expect(hasServerSwitch('reservations', 'restaurant')).toBe(false)
+    expect(hasServerSwitch('reservations')).toBe(false)
+    // What means the same everywhere is switched everywhere.
+    expect(hasServerSwitch('menu', 'hotel')).toBe(true)
+    expect(hasServerSwitch('menu', 'restaurant')).toBe(true)
   })
 
   it('reports the menu as off where the catalog is off, and nothing where it is on', () => {
@@ -145,7 +160,24 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu'] })
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'reservations', 'rooms'] })
+  })
+
+  it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant', () => {
+    const of = (on: string[]): ModuleStatesResponse => ({
+      modules: ['catalog', 'accommodation'].map((key) => ({ key, alwaysOn: false, enabled: on.includes(key), dependsOn: [] })),
+    })
+    const disabled = disabledModulesOf(
+      new Map([
+        ['hotel', of(['accommodation'])],
+        ['restaurant', of(['catalog'])],
+      ]),
+      new Map([
+        ['hotel', 'hotel'],
+        ['restaurant', 'restaurant'],
+      ]),
+    )
+    expect(disabled).toEqual({ hotel: ['menu'], restaurant: [] })
   })
 })
 
@@ -304,5 +336,106 @@ describe('the group\'s figures', () => {
     const without = groupPerformanceOf(closed, CURRENT, PREVIOUS, periods, 28, new Date())
     expect(without.units.map((unit) => unit.unitId)).toEqual(['hotel', 'lobby'])
     expect(without.companies.map((company) => company.id)).toEqual(['le-hotels'])
+  })
+})
+
+describe('a hotel\'s reservations and rooms, as the screens read them', () => {
+  const reservation: ReservationResponse = {
+    id: 'res-1',
+    businessUnitId: 'hotel',
+    code: 'R-00042',
+    guestName: 'Ana Anić',
+    guestEmail: null,
+    guestPhone: null,
+    adults: 2,
+    children: 0,
+    roomTypeId: 'double',
+    roomTypeName: 'Standard Double',
+    roomId: 'room-101',
+    roomNumber: '101',
+    arrival: '2026-12-12',
+    departure: '2026-12-14',
+    nights: 2,
+    ratePlanId: 'half-board',
+    ratePlanName: 'Half board',
+    rate: { amount: 14396, currency: 'EUR' },
+    channel: 'Direct website',
+    requests: null,
+    status: 'confirmed',
+    history: [{ status: 'confirmed', at: '2026-12-10T09:00:00.000Z', by: 'user-1', note: null }],
+  }
+
+  it('turns a reservation\'s price into whole currency units and its dates into local days', () => {
+    const view = reservationViewOf(reservation)
+    expect(view.rate).toBe(143.96)
+    // Local midnights: the screens compare them with the reader's own days.
+    expect([view.arrival.getFullYear(), view.arrival.getMonth(), view.arrival.getDate(), view.arrival.getHours()]).toEqual([2026, 11, 12, 0])
+    expect(view.departure.getDate()).toBe(14)
+    expect(view.history).toEqual([{ status: 'confirmed', at: new Date('2026-12-10T09:00:00.000Z'), by: 'user-1' }])
+    // What the server does not hold is absent, not empty.
+    expect('guestEmail' in view).toBe(false)
+    expect('requests' in view).toBe(false)
+    expect('balance' in view).toBe(false)
+  })
+
+  it('reads a room with who holds it tonight and who holds it next, and no status', () => {
+    const rooms = roomViewsOf({
+      today: '2026-12-10',
+      rooms: [
+        {
+          id: 'room-101',
+          number: '101',
+          floor: 1,
+          roomTypeId: 'double',
+          roomTypeName: 'Standard Double',
+          tonight: { reservationId: 'res-1', code: 'R-00001', guestName: 'Ana Anić', arrival: '2026-12-10', departure: '2026-12-12' },
+          next: { reservationId: 'res-2', code: 'R-00002', guestName: 'Ivo Ivić', arrival: '2026-12-12', departure: '2026-12-13' },
+        },
+        { id: 'room-102', number: '102', floor: 1, roomTypeId: 'double', roomTypeName: 'Standard Double', tonight: null, next: null },
+      ],
+    })
+    expect(rooms[0]).toMatchObject({ number: '101', typeName: 'Standard Double', heldTonight: { guestName: 'Ana Anić' }, nextArrival: { guestName: 'Ivo Ivić' } })
+    expect(rooms[0]?.heldTonight?.departure.getDate()).toBe(12)
+    expect(rooms[1]).toEqual({ id: 'room-102', number: '102', floor: 1, typeId: 'double', typeName: 'Standard Double' })
+  })
+
+  it('offers room types in whole currency units and rate plans in percent', () => {
+    const options = bookingOptionsViewOf({
+      roomTypes: [{ id: 'double', name: 'Standard Double', capacity: 2, rate: { amount: 11800, currency: 'EUR' } }],
+      ratePlans: [
+        { id: 'flex', name: 'Flexible rate', includes: null, adjustmentBp: 0 },
+        { id: 'nr', name: 'Non-refundable', includes: 'Breakfast', adjustmentBp: -1200 },
+      ],
+      channels: ['Walk-in'],
+    })
+    expect(options.roomTypes).toEqual([{ id: 'double', name: 'Standard Double', capacity: 2, rate: 118 }])
+    expect(options.ratePlans).toEqual([
+      { id: 'flex', name: 'Flexible rate', includes: '', adjustPct: 0 },
+      { id: 'nr', name: 'Non-refundable', includes: 'Breakfast', adjustPct: -12 },
+    ])
+  })
+
+  it('works out the price of a night the way the server does', () => {
+    // The server's own examples (packages/accommodation, rate-plan.test.ts).
+    expect(nightlyRateOf(118, 22)).toBe(143.96)
+    expect(nightlyRateOf(164, -12)).toBe(144.32)
+    expect(nightlyRateOf(99.99, 15)).toBe(114.99)
+    expect(nightlyRateOf(0.05, -10)).toBe(0.05)
+    expect(nightlyRateOf(118, 0)).toBe(118)
+  })
+})
+
+describe('a write the server refused', () => {
+  it('becomes a sentence for the person, by the server\'s code', async () => {
+    const refuse = (code: string, payload: unknown) => () => Promise.reject(new ApiError(409, code, payload))
+    const sentences = { NoRoomFree: 'No room is free.', TooManyGuests: (answer: Record<string, unknown>) => `It sleeps ${String(answer.capacity)}.` }
+
+    await expect(withSentences(refuse('NoRoomFree', {}), sentences)).rejects.toMatchObject({ name: 'ActionError', message: 'No room is free.' })
+    await expect(withSentences(refuse('TooManyGuests', { capacity: 2 }), sentences)).rejects.toMatchObject({ message: 'It sleeps 2.' })
+    // A refusal nobody wrote a sentence for is passed on as it is, and so is anything that is no refusal.
+    await expect(withSentences(refuse('SomethingElse', {}), sentences)).rejects.toBeInstanceOf(ApiError)
+    await expect(withSentences(refuse('toString', {}), sentences)).rejects.toBeInstanceOf(ApiError)
+    await expect(withSentences(() => Promise.reject(new TypeError('Failed to fetch')), sentences)).rejects.toBeInstanceOf(TypeError)
+    await expect(withSentences(() => Promise.resolve(7), sentences)).resolves.toBe(7)
   })
 })
