@@ -1,0 +1,199 @@
+import {
+  BILL_LINE_KEY_PATTERN,
+  type BillNumber,
+  CHARGE_DEPARTMENTS,
+  type ChargeDepartment,
+  STAY_CHARGE_DESCRIPTION_MAX_LENGTH,
+  STAY_CHARGE_DESCRIPTION_MIN_LENGTH,
+  STAY_CHARGE_REASON_MAX_LENGTH,
+} from '@bi/accommodation';
+import {
+  type InvalidCurrencyError,
+  type InvalidIdError,
+  type Money,
+  type Result,
+  type RoomReservationId,
+  type StayChargeId,
+  type TaxClassId,
+  err,
+  isOk,
+  isValidUuid,
+  money,
+  ok,
+  parseCurrency,
+  parseRoomReservationId,
+  parseStayChargeId,
+  parseTaxClassId,
+} from '@bi/core';
+import { z } from 'zod';
+
+/**
+ * Request validation for the guest's bill, in the usual two stages:
+ * Zod for shape, then the domain parsers for ids and currencies.
+ *
+ * An amount is a whole number of minor units, VAT included, in the
+ * bill's currency: no currency is sent with a charge, because a bill
+ * has one. Descriptions and reasons are trimmed here, so the services
+ * store them as they arrive.
+ */
+
+type InvalidBody = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+const billNumber = z.union([z.literal(1), z.literal(2)]);
+
+// -----------------------------------------------------------------------------
+// POST .../reservations/:id/bill/charges
+// -----------------------------------------------------------------------------
+
+const chargeBodySchema = z
+  .object({
+    // The client's own id for this request: a UUID.
+    clientRequestId: z.string(),
+    department: z.enum(CHARGE_DEPARTMENTS),
+    description: z
+      .string()
+      .trim()
+      .min(STAY_CHARGE_DESCRIPTION_MIN_LENGTH)
+      .max(STAY_CHARGE_DESCRIPTION_MAX_LENGTH),
+    // More than zero. The upper bound keeps the number exact in JSON.
+    amount: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    bill: billNumber.optional(),
+  })
+  .strict();
+
+export type ParsedChargeBody = {
+  clientRequestId: string;
+  department: ChargeDepartment;
+  description: string;
+  amount: bigint;
+  bill?: BillNumber;
+};
+
+export function parseChargeBody(
+  raw: unknown,
+): Result<ParsedChargeBody, InvalidBody | { kind: 'InvalidClientRequestId' }> {
+  const shape = chargeBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  if (!isValidUuid(b.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
+  return ok({
+    clientRequestId: b.clientRequestId,
+    department: b.department,
+    description: b.description,
+    amount: BigInt(b.amount),
+    ...(b.bill === undefined ? {} : { bill: b.bill }),
+  });
+}
+
+// -----------------------------------------------------------------------------
+// POST .../reservations/:id/bill/charges/:chargeId/remove
+// -----------------------------------------------------------------------------
+
+const removeBodySchema = z
+  .object({ reason: z.string().trim().min(1).max(STAY_CHARGE_REASON_MAX_LENGTH) })
+  .strict();
+
+export function parseRemoveChargeBody(raw: unknown): Result<{ reason: string }, InvalidBody> {
+  const shape = removeBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  return ok({ reason: shape.data.reason });
+}
+
+export type ParsedChargePath =
+  | { kind: 'ok'; id: RoomReservationId; chargeId: StayChargeId }
+  | { kind: 'invalid_path_param' }
+  | { kind: 'invalid_id'; entity: 'reservation' | 'stay_charge'; details: InvalidIdError };
+
+/** The `:id` and `:chargeId` of a charge's path. */
+export function parseChargePath(raw: unknown): ParsedChargePath {
+  const shape = z.object({ id: z.string(), chargeId: z.string() }).safeParse(raw);
+  if (!shape.success) return { kind: 'invalid_path_param' };
+  const id = parseRoomReservationId(shape.data.id);
+  if (!isOk(id)) return { kind: 'invalid_id', entity: 'reservation', details: id.error };
+  const chargeId = parseStayChargeId(shape.data.chargeId);
+  if (!isOk(chargeId))
+    return { kind: 'invalid_id', entity: 'stay_charge', details: chargeId.error };
+  return { kind: 'ok', id: id.value, chargeId: chargeId.value };
+}
+
+// -----------------------------------------------------------------------------
+// POST .../reservations/:id/bill/split
+// -----------------------------------------------------------------------------
+
+const splitBodySchema = z
+  .object({
+    // Line keys as the bill gives them: night:2026-12-10, charge:<id>.
+    lines: z.array(z.string().regex(BILL_LINE_KEY_PATTERN)).min(1).max(500),
+    bill: billNumber,
+  })
+  .strict();
+
+export function parseSplitBody(
+  raw: unknown,
+): Result<{ lines: string[]; bill: BillNumber }, InvalidBody> {
+  const shape = splitBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  return ok({ lines: shape.data.lines, bill: shape.data.bill });
+}
+
+// -----------------------------------------------------------------------------
+// PUT .../bill-settings
+// -----------------------------------------------------------------------------
+
+const taxAmount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const settingsBodySchema = z
+  .object({
+    roomTaxClassId: z.string(),
+    // A department left out, or given null, has no tax class and cannot be charged.
+    departmentTaxClasses: z
+      .partialRecord(z.enum(CHARGE_DEPARTMENTS), z.string().nullable())
+      .optional(),
+    // Per person per night, in minor units. `summer`: nights from 1 April to 30 September.
+    touristTax: z.object({ summer: taxAmount, winter: taxAmount, currency: z.string() }).strict(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export type ParsedBillSettingsBody = {
+  roomTaxClassId: TaxClassId;
+  departmentTaxClasses: Partial<Record<ChargeDepartment, TaxClassId | null>>;
+  touristTaxSummer: Money;
+  touristTaxWinter: Money;
+  metadata?: Record<string, unknown>;
+};
+
+export type BillSettingsBodyError =
+  | InvalidBody
+  | { kind: 'InvalidCurrency'; details: InvalidCurrencyError }
+  | { kind: 'InvalidTaxClassId'; details: InvalidIdError };
+
+export function parseBillSettingsBody(
+  raw: unknown,
+): Result<ParsedBillSettingsBody, BillSettingsBodyError> {
+  const shape = settingsBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  const currency = parseCurrency(b.touristTax.currency);
+  if (!isOk(currency)) return err({ kind: 'InvalidCurrency', details: currency.error });
+  const room = parseTaxClassId(b.roomTaxClassId);
+  if (!isOk(room)) return err({ kind: 'InvalidTaxClassId', details: room.error });
+
+  const departmentTaxClasses: Partial<Record<ChargeDepartment, TaxClassId | null>> = {};
+  for (const department of CHARGE_DEPARTMENTS) {
+    const given = b.departmentTaxClasses?.[department];
+    if (given === undefined) continue;
+    if (given === null) {
+      departmentTaxClasses[department] = null;
+      continue;
+    }
+    const id = parseTaxClassId(given);
+    if (!isOk(id)) return err({ kind: 'InvalidTaxClassId', details: id.error });
+    departmentTaxClasses[department] = id.value;
+  }
+  return ok({
+    roomTaxClassId: room.value,
+    departmentTaxClasses,
+    touristTaxSummer: money(BigInt(b.touristTax.summer), currency.value),
+    touristTaxWinter: money(BigInt(b.touristTax.winter), currency.value),
+    ...(b.metadata === undefined ? {} : { metadata: b.metadata }),
+  });
+}

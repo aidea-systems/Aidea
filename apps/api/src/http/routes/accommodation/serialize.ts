@@ -1,4 +1,6 @@
 import {
+  type BillSettings,
+  type GuestBillOfStay,
   type RatePlan,
   type Reservation,
   type ReservationDetails,
@@ -162,5 +164,81 @@ export function serializeBoardEntry(entry: RoomBoardEntry): Record<string, unkno
     outOfOrder: serializeOutOfOrder(entry.room),
     guest: serializeHold(entry.guest),
     next: serializeHold(entry.next),
+  };
+}
+
+/**
+ * A stay's bill. Every amount is a whole number of minor units in the
+ * bill's `currency`, **VAT included**; a removal's is negative. Each of
+ * `bills` has what it comes to, how much of that is tourist tax, and
+ * the rest by pair of rates: gross, and the net, VAT and consumption
+ * tax it splits into.
+ *
+ * It carries the reservation, so the guest's name is in it: never log
+ * it. **It is not an invoice**: nothing here has a number or was sent
+ * to anyone.
+ */
+export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknown> {
+  const { bill } = stay;
+  const amount = (m: Money, field: string) => bigintToSafeNumber(m.amount, field);
+  return {
+    reservation: serializeReservation(stay.reservation),
+    // The venue's own calendar date the bill was worked out for.
+    today: calendar(stay.today),
+    currency: bill.currency,
+    nights: bill.nights,
+    lines: bill.lines.map((line) => ({
+      // How the line is named when it is moved to the other bill.
+      key: line.key,
+      kind: line.kind,
+      date: calendar(line.date),
+      department: line.department,
+      description: line.description,
+      amount: amount(line.amount, 'amount'),
+      bill: line.bill,
+      adults: line.adults,
+      chargeId: line.chargeId,
+      removesChargeId: line.removesChargeId,
+      reason: line.reason,
+      removed: line.removed,
+    })),
+    total: amount(bill.total, 'total'),
+    touristTax: amount(bill.touristTax, 'touristTax'),
+    bills: bill.bills.map((part) => ({
+      bill: part.bill,
+      total: amount(part.total, 'total'),
+      touristTax: amount(part.touristTax, 'touristTax'),
+      taxes: part.taxes.map((tax) => ({
+        vatRateBp: tax.vatRateBp,
+        consumptionTaxRateBp: tax.consumptionTaxRateBp,
+        gross: amount(tax.gross, 'gross'),
+        net: amount(tax.net, 'net'),
+        vat: amount(tax.vat, 'vat'),
+        consumptionTax: amount(tax.consumptionTax, 'consumptionTax'),
+      })),
+    })),
+    byDepartment: bill.byDepartment.map((row) => ({
+      department: row.department,
+      amount: amount(row.amount, 'amount'),
+    })),
+    // The departments a charge can be added under at this venue.
+    chargeableDepartments: stay.chargeableDepartments,
+  };
+}
+
+export function serializeBillSettings(settings: BillSettings): Record<string, unknown> {
+  return {
+    businessUnitId: settings.businessUnitId,
+    roomTaxClassId: settings.roomTaxClassId,
+    departmentTaxClasses: settings.departmentTaxClasses,
+    // Per person per night: `summer` for nights from 1 April to 30 September.
+    touristTax: {
+      summer: bigintToSafeNumber(settings.touristTaxSummer.amount, 'touristTax.summer'),
+      winter: bigintToSafeNumber(settings.touristTaxWinter.amount, 'touristTax.winter'),
+      currency: settings.touristTaxSummer.currency,
+    },
+    metadata: settings.metadata,
+    createdAt: settings.createdAt.toISOString(),
+    updatedAt: settings.updatedAt.toISOString(),
   };
 }

@@ -1,5 +1,6 @@
 import type {
   AccommodationDeps,
+  AddStayChargeError,
   ChangeReservationRoomError,
   ChangeReservationStatusError,
   CheckInError,
@@ -8,9 +9,13 @@ import type {
   CreateReservationError,
   CreateRoomError,
   CreateRoomTypeError,
+  MoveBillLinesError,
   RatePlanLifecycleError,
+  ReadGuestBillError,
+  RemoveStayChargeError,
   RoomLifecycleError,
   RoomTypeLifecycleError,
+  SetBillSettingsError,
   SetRoomHousekeepingStatusError,
   SetRoomOutOfOrderError,
   UpdateRatePlanError,
@@ -54,7 +59,12 @@ export type AccommodationError =
   | CheckInError
   | CheckOutError
   | SetRoomHousekeepingStatusError
-  | SetRoomOutOfOrderError;
+  | SetRoomOutOfOrderError
+  | ReadGuestBillError
+  | AddStayChargeError
+  | RemoveStayChargeError
+  | MoveBillLinesError
+  | SetBillSettingsError;
 
 /**
  * The status each error answers with, and for "not found" its
@@ -76,11 +86,15 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   RoomNotFound: { status: 404, error: 'room_not_found' },
   RatePlanNotFound: { status: 404, error: 'rate_plan_not_found' },
   ReservationNotFound: { status: 404, error: 'reservation_not_found' },
+  StayChargeNotFound: { status: 404, error: 'stay_charge_not_found' },
+  TaxClassNotFound: { status: 404, error: 'tax_class_not_found' },
 
   NegativeRate: { status: 400 },
   InvalidAdjustment: { status: 400 },
   InvalidDates: { status: 400 },
   InvalidGuests: { status: 400 },
+  InvalidAmount: { status: 400 },
+  InvalidTouristTax: { status: 400 },
 
   RoomTypeNameAlreadyExists: { status: 409 },
   CannotUpdateInactiveRoomType: { status: 409 },
@@ -107,6 +121,15 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   RoomOccupied: { status: 409 },
   RoomNotReady: { status: 409 },
   RoomHoldsCannotMove: { status: 409 },
+  BillNotSetUp: { status: 409 },
+  ChargeNotAllowed: { status: 409 },
+  DepartmentNotSetUp: { status: 409 },
+  ClientRequestIdAlreadyUsed: { status: 409 },
+  NotACharge: { status: 409 },
+  ChargeAlreadyRemoved: { status: 409 },
+  BillLinesNotMovable: { status: 409 },
+  UnknownBillLine: { status: 409 },
+  TaxClassInactive: { status: 409 },
 };
 
 /** A value of an error as it goes out: every `Date` an accommodation error carries is a calendar date. */

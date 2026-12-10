@@ -169,7 +169,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await protectedScope.register(accommodationRoutes, {
       userDb: opts.userDb,
       guardDeps: { modules: modules.registry },
-      deps: { clock, businessUnits: businessUnitLookup },
+      deps: { clock, businessUnits: businessUnitLookup, taxClasses: taxClassLookup },
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.

@@ -37,6 +37,7 @@ type Json = Record<string, unknown>;
 type Answer = { status: number; body: Json };
 
 /** What `beforeEach` builds: a hotel with two doubles and a rate plan, and a cafe. */
+let legalEntity: string;
 let hotel: string;
 let cafe: string;
 let double: string;
@@ -47,12 +48,16 @@ let flexible: string;
 async function cleanupTestData(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
     for (const table of [
+      'stay_bill_lines',
+      'stay_charges',
+      'accommodation_bill_settings',
       'room_reservations',
       'rooms',
       'room_rate_plans',
       'room_types',
       'business_unit_modules',
       'business_units',
+      'tax_classes',
       'party_tax_ids',
       'parties',
       'legal_entities',
@@ -65,7 +70,7 @@ async function cleanupTestData(db: Database): Promise<void> {
 }
 
 async function call(
-  method: 'GET' | 'POST' | 'PATCH',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT',
   token: string,
   url: string,
   payload?: Json,
@@ -142,6 +147,7 @@ beforeEach(async () => {
   const legalEntityId = String(
     (await created('/v1/legal-entities', { name: 'Hotels API Co', oib: OIB_COMPANY })).id,
   );
+  legalEntity = legalEntityId;
   // A hotel's preset switches accommodation on; a cafe's does not.
   hotel = String(
     (await created('/v1/business-units', { legalEntityId, name: 'Hotel', industry: 'hotel' })).id,
@@ -737,5 +743,285 @@ describe('arrivals and departures', () => {
     }
     const other = await call('GET', tokenB, rooms(hotel, 'front-desk'));
     expect(other.status).toBe(404);
+  });
+});
+
+describe('the guest’s bill', () => {
+  let accommodation: string;
+  let drinks: string;
+
+  const taxClass = async (name: string, vatRateBp: number, consumptionTaxRateBp = 0) =>
+    String(
+      (
+        await created('/v1/tax-classes', {
+          legalEntityId: legalEntity,
+          name,
+          vatRateBp,
+          consumptionTaxRateBp,
+        })
+      ).id,
+    );
+  const settings = (overrides: Json = {}): Json => ({
+    roomTaxClassId: accommodation,
+    departmentTaxClasses: { minibar: drinks, bar: drinks },
+    touristTax: { summer: 200, winter: 133, currency: 'EUR' },
+    ...overrides,
+  });
+  const put = (body: Json) => call('PUT', tokenA, rooms(hotel, 'bill-settings'), body);
+  /** A guest checked in today, two adults in a double at 118.00. */
+  const guestInHouse = async () => {
+    const id = String(
+      (
+        await created(
+          rooms(hotel, 'reservations'),
+          stay({ arrival: '2026-12-10', departure: '2026-12-12' }),
+        )
+      ).id,
+    );
+    const arrived = await post(`reservations/${id}/check-in`);
+    if (arrived.status !== 200) throw new Error(`fixture check-in answered ${arrived.status}`);
+    return id;
+  };
+
+  beforeEach(async () => {
+    accommodation = await taxClass('Accommodation', 1300);
+    drinks = await taxClass('Drinks', 2500, 300);
+  });
+
+  it('needs the venue’s settings, which are written whole and read back', async () => {
+    const id = await guestInHouse();
+    const missing = await get('bill-settings');
+    expect([missing.status, missing.body.error]).toEqual([404, 'bill_settings_not_found']);
+    const unset = await get(`reservations/${id}/bill`);
+    expect(unset.status).toBe(409);
+    expect(unset.body).toMatchObject({ error: 'BillNotSetUp', reason: 'no_settings' });
+
+    const written = await put(settings());
+    expect(written.status).toBe(200);
+    expect(written.body).toMatchObject({
+      businessUnitId: hotel,
+      roomTaxClassId: accommodation,
+      departmentTaxClasses: {
+        minibar: drinks,
+        restaurant: null,
+        bar: drinks,
+        laundry: null,
+        other: null,
+      },
+      touristTax: { summer: 200, winter: 133, currency: 'EUR' },
+    });
+    expect((await get('bill-settings')).body).toMatchObject({ roomTaxClassId: accommodation });
+
+    const refused = async (body: Json) => {
+      const res = await put(body);
+      return [res.status, res.body.error];
+    };
+    expect(await refused(settings({ roomTaxClassId: MISSING_UUID }))).toEqual([
+      404,
+      'tax_class_not_found',
+    ]);
+    expect(await refused(settings({ roomTaxClassId: 'not-an-id' }))).toEqual([
+      400,
+      'invalid_tax_class_id',
+    ]);
+    expect(
+      await refused(settings({ touristTax: { summer: 200, winter: 133, currency: 'XXX' } })),
+    ).toEqual([400, 'invalid_currency']);
+    expect(
+      await refused(settings({ touristTax: { summer: -1, winter: 133, currency: 'EUR' } })),
+    ).toEqual([400, 'invalid_body']);
+    expect(await refused(settings({ departmentTaxClasses: { spa: drinks } }))).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    // A rate is no part of the settings: it belongs to the tax class.
+    expect(await refused(settings({ vatRateBp: 1300 }))).toEqual([400, 'invalid_body']);
+  });
+
+  it('is worked out for a guest in the house, takes a charge, loses it again, and splits in two', async () => {
+    await put(settings());
+    const id = await guestInHouse();
+
+    const first = await get(`reservations/${id}/bill`);
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({
+      reservation: { id, guestName: 'Ana Anić', status: 'in-house' },
+      today: '2026-12-10',
+      currency: 'EUR',
+      nights: 1,
+      total: 12066,
+      touristTax: 266,
+      chargeableDepartments: ['minibar', 'bar'],
+      byDepartment: [
+        { department: 'room', amount: 11800 },
+        { department: 'tourist-tax', amount: 266 },
+      ],
+    });
+    expect(first.body.lines).toEqual([
+      {
+        key: 'night:2026-12-10',
+        kind: 'night',
+        date: '2026-12-10',
+        department: 'room',
+        description: null,
+        amount: 11800,
+        bill: 1,
+        adults: null,
+        chargeId: null,
+        removesChargeId: null,
+        reason: null,
+        removed: false,
+      },
+      expect.objectContaining({
+        key: 'tourist-tax:2026-12-10',
+        kind: 'tourist-tax',
+        amount: 266,
+        adults: 2,
+      }),
+    ]);
+    expect(first.body.bills).toEqual([
+      {
+        bill: 1,
+        total: 12066,
+        touristTax: 266,
+        taxes: [
+          {
+            vatRateBp: 1300,
+            consumptionTaxRateBp: 0,
+            gross: 11800,
+            net: 10442,
+            vat: 1358,
+            consumptionTax: 0,
+          },
+        ],
+      },
+    ]);
+
+    const clientRequestId = randomUUID();
+    const charge = {
+      clientRequestId,
+      department: 'minibar',
+      description: '  Two beers  ',
+      amount: 1000,
+    };
+    const added = await post(`reservations/${id}/bill/charges`, charge);
+    expect([added.status, added.body.repeated, added.body.total]).toEqual([201, false, 13066]);
+    const line = (added.body.lines as Json[]).find((l) => l.kind === 'charge');
+    expect(line).toMatchObject({
+      department: 'minibar',
+      description: 'Two beers',
+      amount: 1000,
+      date: '2026-12-10',
+    });
+    const again = await post(`reservations/${id}/bill/charges`, charge);
+    expect([again.status, again.body.repeated, again.body.total]).toEqual([200, true, 13066]);
+
+    const split = await post(`reservations/${id}/bill/split`, {
+      lines: [String(line?.key)],
+      bill: 2,
+    });
+    expect(split.status).toBe(200);
+    expect((split.body.bills as Json[]).map((b) => [b.bill, b.total])).toEqual([
+      [1, 12066],
+      [2, 1000],
+    ]);
+
+    const removed = await post(`reservations/${id}/bill/charges/${String(line?.chargeId)}/remove`, {
+      reason: 'Entered on the wrong room',
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.body.total).toBe(12066);
+    expect((removed.body.lines as Json[]).filter((l) => l.chargeId !== null)).toEqual([
+      expect.objectContaining({ kind: 'charge', amount: 1000, removed: true, bill: 2 }),
+      expect.objectContaining({
+        kind: 'removal',
+        amount: -1000,
+        bill: 2,
+        reason: 'Entered on the wrong room',
+        removesChargeId: line?.chargeId,
+      }),
+    ]);
+    const twice = await post(`reservations/${id}/bill/charges/${String(line?.chargeId)}/remove`, {
+      reason: 'Again',
+    });
+    expect([twice.status, twice.body.error]).toEqual([409, 'ChargeAlreadyRemoved']);
+  });
+
+  it('refuses what cannot go on a bill, and says why', async () => {
+    await put(settings());
+    const id = await guestInHouse();
+    const waiting = String(
+      (await created(rooms(hotel, 'reservations'), stay({ roomId: room102 }))).id,
+    );
+    const charge = (overrides: Json = {}): Json => ({
+      clientRequestId: randomUUID(),
+      department: 'minibar',
+      description: 'Two beers',
+      amount: 1000,
+      ...overrides,
+    });
+    const answer = async (rest: string, body: Json) => {
+      const res = await post(rest, body);
+      return [res.status, res.body.error];
+    };
+    const charges = `reservations/${id}/bill/charges`;
+
+    // Laundry has no tax class at this venue.
+    expect(await answer(charges, charge({ department: 'laundry' }))).toEqual([
+      409,
+      'DepartmentNotSetUp',
+    ]);
+    expect(await answer(`reservations/${waiting}/bill/charges`, charge())).toEqual([
+      409,
+      'ChargeNotAllowed',
+    ]);
+    // A room night is not something a person adds.
+    expect(await answer(charges, charge({ department: 'room' }))).toEqual([400, 'invalid_body']);
+    expect(await answer(charges, charge({ amount: 0 }))).toEqual([400, 'invalid_body']);
+    expect(await answer(charges, charge({ amount: 10.5 }))).toEqual([400, 'invalid_body']);
+    expect(await answer(charges, charge({ description: 'x' }))).toEqual([400, 'invalid_body']);
+    // No tax rate and no currency travel with a charge.
+    expect(await answer(charges, charge({ vatRateBp: 2500 }))).toEqual([400, 'invalid_body']);
+    expect(await answer(charges, charge({ clientRequestId: 'again' }))).toEqual([
+      400,
+      'invalid_client_request_id',
+    ]);
+    expect(await answer(`reservations/${MISSING_UUID}/bill/charges`, charge())).toEqual([
+      404,
+      'reservation_not_found',
+    ]);
+
+    expect(
+      await answer(`reservations/${id}/bill/charges/${MISSING_UUID}/remove`, { reason: 'Why' }),
+    ).toEqual([404, 'stay_charge_not_found']);
+    expect(
+      await answer(`reservations/${id}/bill/charges/${MISSING_UUID}/remove`, { reason: ' ' }),
+    ).toEqual([400, 'invalid_body']);
+    expect(await answer(`reservations/${id}/bill/charges/nope/remove`, { reason: 'Why' })).toEqual([
+      400,
+      'invalid_stay_charge_id',
+    ]);
+
+    const split = `reservations/${id}/bill/split`;
+    expect(await answer(split, { lines: ['night:2026-12-25'], bill: 2 })).toEqual([
+      409,
+      'UnknownBillLine',
+    ]);
+    expect(await answer(split, { lines: ['room 101'], bill: 2 })).toEqual([400, 'invalid_body']);
+    expect(await answer(split, { lines: [], bill: 2 })).toEqual([400, 'invalid_body']);
+    expect(await answer(split, { lines: ['night:2026-12-10'], bill: 3 })).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    expect((await get(`reservations/${id}/bill`)).body.total).toBe(12066);
+  });
+
+  it('is behind the switch and the tenant like the rest', async () => {
+    await put(settings());
+    const id = await guestInHouse();
+    const off = await call('GET', tokenA, rooms(cafe, `reservations/${id}/bill`));
+    expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
+    expect((await call('GET', tokenB, rooms(hotel, `reservations/${id}/bill`))).status).toBe(404);
+    expect((await call('GET', tokenB, rooms(hotel, 'bill-settings'))).status).toBe(404);
   });
 });
