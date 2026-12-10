@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, format, parse, startOfDay } from 'date-fns'
 import { CalendarPlus } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney, weekStart } from '@/core/format'
@@ -28,9 +29,9 @@ const SYSTEM_USER = '00000000-0000-0000-0000-000000000001'
  * SchedulerGrid, and the list. A reservation opens in a drawer with its status
  * flow and the room change; check-in and check-out open their dialogs.
  *
- * The original also links to the guest's bill and profile and shows what is
- * owed. None of that is recorded yet (ADR 0024), so none of it is on the
- * screen; it comes back with the guest's bill.
+ * The original also links to the guest's profile and shows what is owed. No
+ * payment is recorded yet (ADR 0025), so there is no balance; the link to the
+ * guest's bill is here, and the bill says what the stay comes to.
  */
 export function Reservations() {
   const { unitId, unitName, labelOf, may, sees } = useUnit()
@@ -232,7 +233,7 @@ export function Reservations() {
 }
 
 function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { reservationId: string | null; onClose: () => void; onCheckIn: (id: string) => void; onCheckOut: (id: string) => void }) {
-  const { unitId, may, userId, userName } = useUnit()
+  const { unitId, may, linkTo, userId, userName } = useUnit()
   const queryClient = useQueryClient()
   const today = startOfDay(demoNow())
   const query = useQuery({ queryKey: ['unit', unitId, 'hotel-reservation', reservationId], queryFn: () => getHotelReservation(unitId, reservationId ?? ''), enabled: reservationId !== null, retry: false })
@@ -240,6 +241,8 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
   const status = reservation ? RESERVATION_STATUS[reservation.status] : undefined
   const canEdit = may('edit', 'reservations')
   const holdsRoom = reservation ? reservation.status === 'booked' || reservation.status === 'confirmed' || reservation.status === 'in-house' : false
+  // A bill has something on it from check-in on.
+  const bill = reservation && (reservation.status === 'in-house' || reservation.status === 'checked-out') ? linkTo(`reservations/${reservation.id}/bill`) : null
   // The server records who by their id and has no directory of names: the screen can name the reader and the seed.
   const nameOf = (id: string) => (id === userId ? userName : id === SYSTEM_USER ? 'Sample data' : 'Another user')
 
@@ -272,6 +275,7 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
       chip={status ? <StatusChip tone={status.tone} label={status.label} /> : undefined}
       status={reservationId === null ? 'ready' : (statusOf(query) ?? 'ready')}
       error={{ title: 'Reservation not found', message: 'It may belong to another property.' }}
+      fullPageHref={bill ?? undefined}
       summary={
         reservation ? (
           <div className="space-y-4">
@@ -288,6 +292,13 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
               ]}
             />
             {reservation.requests ? <p className="text-base text-foreground">{reservation.requests}</p> : null}
+            {bill ? (
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                <Link to={bill} className="text-sm font-medium text-primary hover:underline">
+                  Open the guest bill
+                </Link>
+              </div>
+            ) : null}
             <ReservationStatusFlow
               statuses={RESERVATION_STATUSES}
               transitions={RESERVATION_TRANSITIONS}

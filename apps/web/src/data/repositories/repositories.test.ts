@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
+import type { GuestBillResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, frontDeskViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
@@ -464,6 +464,75 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     expect(desk.rooms).toEqual({ total: 24, occupied: 11, outOfOrder: 2, occupancy: 0.5 })
     // A hotel with every room out of order does not divide by nothing.
     expect(frontDeskViewOf({ today: '2026-12-10', arrivals: [], inHouse: [], departures: [], checkedInToday: 0, checkedOutToday: 0, rooms: { total: 2, ready: 0, occupied: 0, outOfOrder: 2 } }).rooms.occupancy).toBe(0)
+  })
+
+  it('reads a guest\'s bill: amounts with VAT in whole currency units, lines named for a reader', () => {
+    const CHARGE = '550e8400-e29b-41d4-a716-446655440000'
+    const REMOVAL = '550e8400-e29b-41d4-a716-446655440001'
+    const line = (overrides: Partial<GuestBillResponse['lines'][number]>): GuestBillResponse['lines'][number] => ({
+      key: 'night:2026-12-12',
+      kind: 'night',
+      date: '2026-12-12',
+      department: 'room',
+      description: null,
+      amount: 14396,
+      bill: 1,
+      adults: null,
+      chargeId: null,
+      removesChargeId: null,
+      reason: null,
+      removed: false,
+      ...overrides,
+    })
+    const bill = guestBillViewOf({
+      reservation: { ...reservation, status: 'in-house', checkedInAt: '2026-12-12T14:30:00.000Z' },
+      today: '2026-12-12',
+      currency: 'EUR',
+      nights: 1,
+      lines: [
+        line({}),
+        line({ key: 'tourist-tax:2026-12-12', kind: 'tourist-tax', department: 'tourist-tax', amount: 266, adults: 2 }),
+        line({ key: `charge:${CHARGE}`, kind: 'charge', department: 'minibar', description: 'Two beers', amount: 1000, bill: 2, chargeId: CHARGE, removed: true }),
+        line({ key: `charge:${REMOVAL}`, kind: 'removal', department: 'minibar', description: 'Two beers', amount: -1000, bill: 2, chargeId: REMOVAL, removesChargeId: CHARGE, reason: 'Entered twice' }),
+        line({ key: 'charge:550e8400-e29b-41d4-a716-446655440002', kind: 'charge', department: 'laundry', description: 'Two shirts', amount: 900, chargeId: '550e8400-e29b-41d4-a716-446655440002' }),
+      ],
+      total: 15562,
+      touristTax: 266,
+      bills: [
+        { bill: 1, total: 15562, touristTax: 266, taxes: [{ vatRateBp: 1300, consumptionTaxRateBp: 0, gross: 14396, net: 12740, vat: 1656, consumptionTax: 0 }, { vatRateBp: 2500, consumptionTaxRateBp: 300, gross: 900, net: 703, vat: 176, consumptionTax: 21 }] },
+        { bill: 2, total: 0, touristTax: 0, taxes: [] },
+      ],
+      byDepartment: [{ department: 'room', amount: 14396 }, { department: 'laundry', amount: 900 }, { department: 'tourist-tax', amount: 266 }],
+      chargeableDepartments: ['minibar', 'laundry'],
+    })
+
+    expect(bill.charges).toBe(155.62)
+    expect(bill.touristTax).toBe(2.66)
+    expect(bill.lines.map((entry) => [entry.department, entry.description, entry.amount, entry.bill])).toEqual([
+      ['Room', 'Room night, Standard Double', 143.96, 1],
+      ['Tourist tax', 'Tourist tax, 2 adults', 2.66, 1],
+      ['Minibar', 'Two beers', 10, 2],
+      ['Minibar', 'Taken off: Two beers (Entered twice)', -10, 2],
+      ['Laundry', 'Two shirts', 9, 1],
+    ])
+    // Only a charge that is still on the bill can be taken off; what was taken off, and what took it off, are struck.
+    expect(bill.lines.map((entry) => [entry.chargeId !== undefined, entry.struck, entry.movable])).toEqual([
+      [false, false, true],
+      [false, false, true],
+      [false, true, true],
+      [false, true, false],
+      [true, false, true],
+    ])
+    // The line that took a charge off says which charge it goes with.
+    expect(bill.lines[3]?.followsId).toBe(bill.lines[2]?.id)
+    expect(bill.bills.map((part) => [part.label, part.charges])).toEqual([['Bill A', 155.62], ['Bill B', 0]])
+    expect(bill.bills[0]?.taxes[1]).toEqual({ vatPct: 25, consumptionTaxPct: 3, gross: 9, net: 7.03, vat: 1.76, consumptionTax: 0.21 })
+    expect(bill.byDepartment).toEqual([{ department: 'Room', amount: 143.96 }, { department: 'Laundry', amount: 9 }, { department: 'Tourist tax', amount: 2.66 }])
+    // What is sent when a charge is added, and what is shown for it.
+    expect(bill.chargeableDepartments).toEqual([{ value: 'minibar', label: 'Minibar' }, { value: 'laundry', label: 'Laundry' }])
+    // Nothing is paid on a bill yet, so the view holds no balance.
+    expect('paid' in bill).toBe(false)
+    expect('balance' in bill).toBe(false)
   })
 
   it('offers room types in whole currency units and rate plans in percent', () => {

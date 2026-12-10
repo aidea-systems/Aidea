@@ -4,6 +4,7 @@ import { addDays, format, parse, startOfDay } from 'date-fns'
 import { LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
+import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -16,10 +17,12 @@ import {
   checkInGuest,
   checkOutGuest,
   createHotelReservation,
+  getGuestBill,
   getHotelBookingOptions,
   getHotelReservation,
   listRoomChoices,
   nightlyRateOf,
+  type GuestBillView,
   type HotelBookingOptionsView,
   type HotelReservationView,
   type RoomChoiceView,
@@ -32,9 +35,10 @@ import { DATE_PARAM, ROOM_STATUS, dayLabel, dayOptions, guestsOf } from '../lib/
  * The dialogs of a stay: check-in, check-out, and taking a reservation or a
  * walk-in.
  *
- * Check-out in the original reviews the guest's bill and records a payment
- * before it closes the stay. No bill is recorded yet (ADR 0024), so here it
- * shows the stay and closes it; the review comes back with the bill.
+ * Check-out in the original reviews the guest's bill, records a payment and
+ * refuses an open balance. No payment is recorded yet (ADR 0025): here it
+ * shows what the stay comes to, says that nothing is charged by checking out,
+ * and closes the stay. The payment comes back with paying a bill.
  */
 
 /* ---------- Check in ---------- */
@@ -143,7 +147,7 @@ function NotFoundDialog({ what, onClose }: { what: string; onClose: () => void }
 
 /* ---------- Check out ---------- */
 
-/** Check out (spec 8.4): close the stay. The room is dirty then, until it is marked clean. */
+/** Check out (spec 8.4): review what the stay comes to and close it. The room is dirty then, until it is marked clean. */
 export function CheckOutDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
   const { unitId } = useUnit()
   const reservation = useQuery({
@@ -153,14 +157,23 @@ export function CheckOutDialog({ reservationId, onClose }: { reservationId: stri
     retry: false,
     gcTime: 0,
   })
+  // A venue without bill settings has no bill to show; the guest can still leave.
+  const bill = useQuery({
+    queryKey: ['unit', unitId, 'guest-bill', reservationId, 'check-out'],
+    queryFn: () => getGuestBill(unitId, reservationId ?? ''),
+    enabled: reservationId !== null,
+    retry: false,
+    gcTime: 0,
+  })
   if (reservationId === null) return null
   if (reservation.isError) return <NotFoundDialog what="reservation" onClose={onClose} />
-  if (!reservation.data || reservation.isFetching) return null
-  return <CheckOutReview key={reservationId} reservation={reservation.data} onClose={onClose} />
+  if (!reservation.data || reservation.isFetching || bill.isFetching) return null
+  return <CheckOutReview key={reservationId} reservation={reservation.data} bill={bill.data} onClose={onClose} />
 }
 
-function CheckOutReview({ reservation, onClose }: { reservation: HotelReservationView; onClose: () => void }) {
-  const { unitId } = useUnit()
+function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelReservationView; bill: GuestBillView | undefined; onClose: () => void }) {
+  const { unitId, linkTo } = useUnit()
+  const billHref = bill ? linkTo(`reservations/${reservation.id}/bill`) : null
   const queryClient = useQueryClient()
   const today = startOfDay(demoNow())
   const leave = useMutation({
@@ -198,10 +211,31 @@ function CheckOutReview({ reservation, onClose }: { reservation: HotelReservatio
             ]}
           />
           {when ? <p className="text-sm text-foreground">{when}</p> : null}
-          <p className="text-sm text-muted-foreground">The guest's bill is not kept here yet: nothing is charged and no payment is recorded by checking out.</p>
+          {bill ? (
+            <ul className="divide-y divide-border rounded-md border border-border">
+              {bill.byDepartment.map((row) => (
+                <li key={row.department} className="flex items-center justify-between gap-3 px-3 py-2 text-base">
+                  <span className="text-foreground">{row.department}</span>
+                  <span className="text-foreground">{formatMoney(row.amount)}</span>
+                </li>
+              ))}
+              <li className="flex items-center justify-between gap-3 px-3 py-2 text-base font-semibold">
+                <span className="text-foreground">Charges so far, with VAT</span>
+                <span data-slot="bill-charges" className="text-foreground">
+                  {formatMoney(bill.charges)}
+                </span>
+              </li>
+            </ul>
+          ) : null}
+          <p className="text-sm text-muted-foreground">No payment is recorded here yet and no invoice is issued: checking out closes the stay and nothing more.</p>
         </div>
 
         <DialogFooter>
+          {billHref ? (
+            <Button asChild variant="ghost" className="max-md:h-11 sm:mr-auto">
+              <Link to={billHref}>Open the bill</Link>
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={onClose} disabled={busy} className="max-md:h-11">
             Cancel
           </Button>

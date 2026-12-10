@@ -80,7 +80,9 @@ describe('the owner in an app where little is connected', () => {
     expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'rooms')).toBe(true)
-    // Its home screen, the guest's bill and housekeeping have not moved.
+    // The guest's bill is a page under Reservations and goes where it goes.
+    expect(access.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(true)
+    // Its home screen and housekeeping have not moved.
     expect(access.canOpenUnitPath('hotel', '')).toBe(false)
     expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
     expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
@@ -93,6 +95,7 @@ describe('the owner in an app where little is connected', () => {
     expect(off.navigation('hotel')).toEqual([])
     expect(off.canOpenUnitPath('hotel', 'reservations')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
+    expect(off.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(false)
   })
 
   it('does not give a restaurant the hotel\'s reservations', () => {

@@ -2,8 +2,10 @@ import { format, parse } from 'date-fns'
 
 import { apiGet, apiPost } from '../api/http'
 import type {
+  BillDepartmentResponse,
   BookingOptionsResponse,
   FrontDeskResponse,
+  GuestBillResponse,
   PriceResponse,
   ReservationResponse,
   ReservationsResponse,
@@ -75,6 +77,14 @@ const REFUSALS = {
     return `Nothing was changed. No other room of the type is free for ${codes.length === 1 ? `reservation ${codes[0]}` : `reservations ${codes.join(', ')}`}. Move or cancel ${codes.length === 1 ? 'it' : 'them'} first.`
   },
   room_not_found: 'The room was not found. It may belong to another property.',
+  BillNotSetUp: 'This property has no bill settings yet: the tourist tax and the tax class of each department. Nothing can be shown or added until they are set.',
+  ChargeNotAllowed: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')}: its bill cannot be changed.`,
+  DepartmentNotSetUp: 'This department has no tax class at this property, so nothing can be charged under it.',
+  ChargeAlreadyRemoved: 'That charge was taken off the bill already.',
+  NotACharge: 'That line took a charge off. It cannot be taken off itself.',
+  UnknownBillLine: 'One of those lines is no longer on the bill. Nothing was moved.',
+  BillLinesNotMovable: 'This reservation is closed.',
+  stay_charge_not_found: 'The charge was not found on this bill.',
   reservation_not_found: 'The reservation was not found. It may belong to another property.',
   BusinessUnitInactive: 'This property is closed, so nothing can be changed.',
   module_not_enabled: 'Rooms and reservations are switched off for this property.',
@@ -432,3 +442,145 @@ export const returnRoomToService = async (unitId: string, roomId: string): Promi
  */
 export const markRoomClean = async (unitId: string, roomId: string): Promise<RoomView> =>
   roomViewOf(await roomAction<RoomBoardEntryResponse>(unitId, roomId, 'housekeeping-status', { status: 'clean' }), new Date())
+
+/** What the screens call each department of a bill. */
+const DEPARTMENT: Record<BillDepartmentResponse, string> = {
+  room: 'Room',
+  'tourist-tax': 'Tourist tax',
+  minibar: 'Minibar',
+  restaurant: 'Restaurant',
+  bar: 'Bar',
+  laundry: 'Laundry',
+  other: 'Other',
+}
+const BILL_LABELS: Record<BillNumber, string> = { 1: 'Bill A', 2: 'Bill B' }
+const cents = (amount: number): number => amount / 100
+
+export type BillNumber = 1 | 2
+/** A department a charge can be added under: what is sent, and what is shown. */
+export type ChargeDepartmentOption = { value: string; label: string }
+
+/**
+ * A stay's bill, in the shape the screen was built for, without what nothing
+ * records yet: no payments, so no "paid" and no balance (ADR 0025). Amounts
+ * are in whole currency units **with VAT in them**, where the original's were
+ * net. It is not an invoice.
+ */
+export interface GuestBillView {
+  reservation: HotelReservationView
+  /** How many room nights are on it. */
+  nights: number
+  lines: {
+    /** The line's key on the server: what is sent to move it to the other bill. */
+    id: string
+    date: Date
+    department: string
+    description: string
+    amount: number
+    bill: BillNumber
+    /** Set for a charge added by hand that is still on the bill: it can be taken off. */
+    chargeId?: string
+    /** A charge that was taken off, or the line that took it off: shown, and not counted twice. */
+    struck: boolean
+    /** A line that took a charge off stays with its charge and cannot be moved. */
+    movable: boolean
+    /** For such a line: the `id` of the charge it took off, whose bill it is on. */
+    followsId?: string
+  }[]
+  /** Everything on the bill: room nights, tourist tax and extras. */
+  charges: number
+  /** Of that, the tourist tax: not revenue of the hotel, and no VAT on it. */
+  touristTax: number
+  /** One entry while the bill is whole, two once it has been split. */
+  bills: {
+    bill: BillNumber
+    label: string
+    charges: number
+    touristTax: number
+    /** The rest by rate, in percent: what it comes to, and the VAT and consumption tax in it. */
+    taxes: { vatPct: number; consumptionTaxPct: number; gross: number; net: number; vat: number; consumptionTax: number }[]
+  }[]
+  byDepartment: { department: string; amount: number }[]
+  chargeableDepartments: ChargeDepartmentOption[]
+}
+
+/** From the API's bill to the view the screen reads. Exported for its test. */
+export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
+  const reservation = reservationViewOf(bill.reservation)
+  const describe = (line: GuestBillResponse['lines'][number]): string => {
+    if (line.kind === 'night') return `Room night, ${reservation.roomTypeName}`
+    if (line.kind === 'tourist-tax') return `Tourist tax, ${line.adults ?? 0} ${line.adults === 1 ? 'adult' : 'adults'}`
+    if (line.kind === 'removal') return `Taken off: ${line.description ?? ''}${line.reason ? ` (${line.reason})` : ''}`
+    return line.description ?? ''
+  }
+  return {
+    reservation,
+    nights: bill.nights,
+    lines: bill.lines.map((line) => ({
+      id: line.key,
+      date: fromWire(line.date),
+      department: DEPARTMENT[line.department],
+      description: describe(line),
+      amount: cents(line.amount),
+      bill: line.bill,
+      ...(line.kind === 'charge' && !line.removed && line.chargeId !== null ? { chargeId: line.chargeId } : {}),
+      struck: line.removed || line.kind === 'removal',
+      movable: line.kind !== 'removal',
+      ...(line.kind === 'removal' && line.removesChargeId !== null ? { followsId: `charge:${line.removesChargeId.toLowerCase()}` } : {}),
+    })),
+    charges: cents(bill.total),
+    touristTax: cents(bill.touristTax),
+    bills: bill.bills.map((part) => ({
+      bill: part.bill,
+      label: BILL_LABELS[part.bill],
+      charges: cents(part.total),
+      touristTax: cents(part.touristTax),
+      taxes: part.taxes.map((tax) => ({
+        vatPct: tax.vatRateBp / 100,
+        consumptionTaxPct: tax.consumptionTaxRateBp / 100,
+        gross: cents(tax.gross),
+        net: cents(tax.net),
+        vat: cents(tax.vat),
+        consumptionTax: cents(tax.consumptionTax),
+      })),
+    })),
+    byDepartment: bill.byDepartment.map((row) => ({ department: DEPARTMENT[row.department], amount: cents(row.amount) })),
+    chargeableDepartments: bill.chargeableDepartments.map((department) => ({ value: department, label: DEPARTMENT[department] })),
+  }
+}
+
+const billPath = (unitId: string, reservationId: string) => `${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/bill`
+
+/** A stay's bill, worked out by the server as it stands now. */
+export const getGuestBill = async (unitId: string, reservationId: string): Promise<GuestBillView> =>
+  guestBillViewOf(await withSentences(() => apiGet<GuestBillResponse>(billPath(unitId, reservationId)), REFUSALS))
+
+/**
+ * Adds a charge to a guest's bill. The amount is what the guest pays, VAT
+ * included, as it was typed; it is sent in cents and the server adds nothing
+ * to it. Which tax it carries is the department's, set for the property.
+ */
+export async function addBillCharge(
+  unitId: string,
+  reservationId: string,
+  charge: { clientRequestId: string; department: string; description: string; amount: number; bill?: BillNumber },
+): Promise<GuestBillView> {
+  const body = {
+    clientRequestId: charge.clientRequestId,
+    department: charge.department,
+    description: charge.description.trim(),
+    amount: Math.round(charge.amount * 100),
+    ...(charge.bill === 2 ? { bill: 2 } : {}),
+  }
+  return guestBillViewOf(await withSentences(() => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/charges`, body), REFUSALS))
+}
+
+/** Takes a charge off a bill. Nothing is deleted: a second line with the reason cancels it, and both stay. */
+export const removeBillCharge = async (unitId: string, reservationId: string, chargeId: string, reason: string): Promise<GuestBillView> =>
+  guestBillViewOf(
+    await withSentences(() => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/charges/${encodeURIComponent(chargeId)}/remove`, { reason: reason.trim() }), REFUSALS),
+  )
+
+/** Splits a bill: moves lines to the second bill of the stay, or back to the first. All of them or none. */
+export const moveBillLines = async (unitId: string, reservationId: string, lineIds: string[], bill: BillNumber): Promise<GuestBillView> =>
+  guestBillViewOf(await withSentences(() => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/split`, { lines: lineIds, bill }), REFUSALS))

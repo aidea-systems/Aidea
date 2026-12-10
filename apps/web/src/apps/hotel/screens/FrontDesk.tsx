@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { UserPlus } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import { demoNow, formatDate, formatDayMonth, formatNumber, formatPercent } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
@@ -20,17 +21,17 @@ const ROOMS_SOURCE = 'Room status kept by the front desk'
  * Check in assigns a room that is ready; check out closes the stay and leaves
  * the room to be cleaned. A walk-in is booked and checked in in one go.
  *
- * The original also shows when each arrival is expected, what each guest owes
- * and a link to the bill, and its check-out reviews the bill. Nobody enters an
- * expected time and no bill is recorded yet (ADR 0024), so none of that is on
- * the screen; the bill's part comes back with the guest's bill.
+ * The original also shows when each arrival is expected and what each guest
+ * owes, and its check-out takes the payment. Nobody enters an expected time and
+ * no payment is recorded yet (ADR 0025), so neither is on the screen; what is
+ * owed comes back with paying. The link to a guest's bill is here.
  *
  * A guest who was due on an earlier day and has not come stays among the
  * arrivals, and one who has stayed past the departure date stays among the
  * departures, until someone at the desk says otherwise.
  */
 export function FrontDesk() {
-  const { unitId, unitName, labelOf, may } = useUnit()
+  const { unitId, unitName, labelOf, linkTo, may } = useUnit()
   const [checkIn, setCheckIn] = useRecordParam('checkin')
   const [checkOut, setCheckOut] = useRecordParam('checkout')
   const [walkIn, setWalkIn] = useState(false)
@@ -41,6 +42,7 @@ export function FrontDesk() {
   const canBook = may('create', 'front-desk')
   const kpi = { status: statusOf(desk), error: loadError('The front desk', desk) }
   const today = view?.date.getTime() ?? 0
+  const billOf = (reservation: HotelReservationView) => linkTo(`reservations/${reservation.id}/bill`)
 
   const guest = (reservation: HotelReservationView) => (
     <span className="block min-w-0">
@@ -104,6 +106,20 @@ export function FrontDesk() {
     { id: 'guest', header: 'Guest', sortValue: (entry) => entry.guestName, cell: guest },
     { id: 'arrival', header: 'Arrived', hideOnPhone: true, sortValue: (entry) => entry.checkedInAt ?? entry.arrival, cell: (entry) => formatDayMonth(entry.checkedInAt ?? entry.arrival) },
     { id: 'departure', header: 'Leaves', sortValue: (entry) => entry.departure, cell: leaves },
+    {
+      id: 'action',
+      header: 'Open',
+      align: 'right',
+      hideOnPhone: true,
+      cell: (entry) => {
+        const href = billOf(entry)
+        return href ? (
+          <Link to={href} onClick={(event) => event.stopPropagation()} className="text-sm font-medium text-primary hover:underline">
+            Guest bill
+          </Link>
+        ) : null
+      },
+    },
   ]
 
   const departureColumns: DataTableColumn<HotelReservationView>[] = [

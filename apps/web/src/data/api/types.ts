@@ -210,3 +210,47 @@ export interface FrontDeskResponse {
   checkedOutToday: number
   rooms: { total: number; ready: number; occupied: number; outOfOrder: number }
 }
+
+/** A department of a guest's bill. The first two are worked out by the server; the rest are added by hand. */
+export type BillDepartmentResponse = 'room' | 'tourist-tax' | 'minibar' | 'restaurant' | 'bar' | 'laundry' | 'other'
+/**
+ * GET .../accommodation/reservations/:id/bill, and the answer to every change of a bill.
+ * Every amount is a whole number of minor units in `currency`, VAT included. It is not an invoice.
+ */
+export interface GuestBillResponse {
+  reservation: ReservationResponse
+  today: string
+  currency: string
+  nights: number
+  lines: {
+    /** How the line is named when it is moved to the other bill. */
+    key: string
+    kind: 'night' | 'tourist-tax' | 'charge' | 'removal'
+    date: string
+    department: BillDepartmentResponse
+    /** What a person wrote; null for a room night and the tourist tax. */
+    description: string | null
+    amount: number
+    bill: 1 | 2
+    /** For the tourist tax: how many people it was charged for. */
+    adults: number | null
+    chargeId: string | null
+    removesChargeId: string | null
+    reason: string | null
+    /** A charge that was taken off again. */
+    removed: boolean
+  }[]
+  total: number
+  touristTax: number
+  bills: {
+    bill: 1 | 2
+    total: number
+    touristTax: number
+    /** Everything but the tourist tax, by pair of rates in basis points. */
+    taxes: { vatRateBp: number; consumptionTaxRateBp: number; gross: number; net: number; vat: number; consumptionTax: number }[]
+  }[]
+  byDepartment: { department: BillDepartmentResponse; amount: number }[]
+  /** The departments a charge can be added under at this venue. */
+  chargeableDepartments: BillDepartmentResponse[]
+  repeated?: boolean
+}

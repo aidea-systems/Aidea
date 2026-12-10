@@ -10,7 +10,7 @@ import type { HotelReservationView, RoomView } from '@/data/repositories'
  * and their tones are data, and this is it.
  *
  * The original also has the words of a room to clean and of a payment. They
- * come back with housekeeping and the guest's bill.
+ * come back with housekeeping and with paying a bill.
  */
 
 type ReservationStatus = HotelReservationView['status']
@@ -52,6 +52,14 @@ export const ROOM_STATUS: Record<RoomStatus, { label: string; tone: Tone; hint: 
 }
 
 export const ROOM_STATUSES = Object.keys(ROOM_STATUS) as RoomStatus[]
+
+/**
+ * What a document that shows what a guest owes and is not an invoice must say,
+ * in the words of the law (Zakon o fiskalizaciji, čl. 29), and the same for a
+ * reader of this screen. The bill preview carries both.
+ */
+export const NOT_FISCAL = 'OVO NIJE FISKALIZIRANI RAČUN'
+export const NOT_FISCAL_EN = 'This is not a fiscalized invoice'
 
 /** Days are chosen from a list, written day first: a native date field writes them the way the browser likes. */
 export const DATE_PARAM = 'yyyy-MM-dd'
