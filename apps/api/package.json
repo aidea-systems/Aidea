@@ -14,6 +14,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@bi/accommodation": "workspace:*",
     "@bi/catalog": "workspace:*",
     "@bi/core": "workspace:*",
     "@bi/db": "workspace:*",

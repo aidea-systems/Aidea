@@ -30,6 +30,9 @@
     },
     {
       "path": "../../packages/table-service"
+    },
+    {
+      "path": "../../packages/accommodation"
     }
   ]
 }

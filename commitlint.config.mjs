@@ -17,6 +17,7 @@ export default {
         'till',
         'till-api',
         'table-service',
+        'accommodation',
         'api',
         'web',
         'till-app',

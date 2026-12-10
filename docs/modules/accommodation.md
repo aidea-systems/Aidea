@@ -4,7 +4,7 @@ The prose model for the `accommodation` module. Code implements this document; w
 
 `accommodation` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and whose).
 
-**Status.** Written 2026-12-10, before the code. This is the first slice: rooms and reservations. Arrivals and departures, the guest's bill, guest registration and housekeeping are later slices and are listed under "Deferred".
+**Status.** Written 2026-12-10, before the code, and built the same day. This is the first slice: rooms and reservations. Arrivals and departures, the guest's bill, guest registration and housekeeping are later slices and are listed under "Deferred".
 
 ## Purpose
 
@@ -135,8 +135,8 @@ Setting the status a reservation already has changes nothing.
 
 - `departure` is after `arrival`, and a stay is at most 365 nights.
 - The room held is of the type asked for, and both are of the reservation's business unit. The database enforces it with composite foreign keys.
-- **No room is held twice for one night.** Among reservations that hold their room, no two of the same room have a night in common. The database enforces it with an exclusion constraint; the services lock the room type's row while they look for a free room and write.
-- A number is used once in a business unit.
+- **No room is held twice for one night.** Among reservations that hold their room, no two of the same room have a night in common. The database enforces it with an exclusion constraint; the services take the venue's booking lock before they look for a free room and write.
+- A number is used once in a business unit. It is taken under the venue's booking lock.
 - A request is written once: a `client_request_id` is used once in a business unit.
 
 ---
@@ -150,7 +150,7 @@ Setting the status a reservation already has changes nothing.
 3. What: the room type is of the unit and active; the rate plan is of the unit and active.
 4. When: `departure` is after `arrival`; at most 365 nights; `arrival` is not before today, by the calendar of the venue's time zone.
 5. Who: at least one adult; adults and children together fit the type's capacity.
-6. The room type's row is locked. The room: the one asked for, if it is an active room of the type and free for every night; otherwise the free active room of the type with the lowest number. No free room: `NoRoomFree`.
+6. The venue's booking lock is taken. The room: the one asked for, if it is an active room of the type and free for every night; otherwise the free active room of the type with the lowest number. No free room: `NoRoomFree`.
 7. The price per night is worked out from the type's price and the plan.
 8. The reservation is written as `booked`, with the next number of the unit.
 
@@ -160,7 +160,13 @@ Setting the status a reservation already has changes nothing.
 
 ## Changing the room
 
-`changeReservationRoom` moves a reservation that holds a room to another room of the same type, if that room is active and free for every night. The room type's row is locked, as when a reservation is made.
+`changeReservationRoom` moves a reservation that holds a room to another room of the same type, if that room is active and free for every night. Under the venue's booking lock, as when a reservation is made.
+
+## The venue's booking lock
+
+One lock per business unit, held to the end of the transaction. Everything that decides which room is free takes it first: making a reservation, moving one to another room, taking a room out of use, putting a room into a type, and taking a type out of use. Whoever holds it is the only one looking for a free room in that venue and the only one taking a reservation number.
+
+A hotel's reception makes a handful of reservations a minute at most, so one lock per venue costs nothing and leaves one thing to reason about. A change of a reservation's status takes only that reservation's row: cancelling frees a room, which can make no rule false.
 
 ## What can be read
 

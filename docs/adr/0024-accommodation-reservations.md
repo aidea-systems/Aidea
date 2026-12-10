@@ -34,7 +34,7 @@ A reservation names a room type, and a room of that type is held for it at once.
 
 This is the frontend's rule (`createHotelReservation`). It makes "no overbooking" a property of the data: among reservations that hold their room, no two of one room share a night, and the database refuses a second one with an exclusion constraint (`btree_gist`, already installed for Periods).
 
-The services lock the room type's row while they look for a free room and write, so two receptionists taking the last room are served one after the other and the second is told no room is free. The constraint stands behind the lock.
+The services take one lock per venue before they look for a free room and write, so two receptionists taking the last room are served one after the other and the second is told no room is free. The same lock gives reservations their running number. The constraint stands behind the lock: with the lock removed, the test in which five requests take two rooms at once fails on the constraint, and no room is held twice.
 
 ### 5. A price is per room per night and includes VAT
 

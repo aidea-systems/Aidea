@@ -32,6 +32,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@bi/accommodation':
+        specifier: workspace:*
+        version: link:../../packages/accommodation
       '@bi/catalog':
         specifier: workspace:*
         version: link:../../packages/catalog
@@ -242,6 +245,37 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.27.7)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.3))
+
+  packages/accommodation:
+    dependencies:
+      '@bi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@bi/db':
+        specifier: workspace:*
+        version: link:../db
+      '@bi/org-api':
+        specifier: workspace:*
+        version: link:../org-api
+      drizzle-orm:
+        specifier: ^0.36.0
+        version: 0.36.4(@types/react@19.3.3)(postgres@3.4.9)(react@19.3.1)
+    devDependencies:
+      '@bi/financial':
+        specifier: workspace:*
+        version: link:../financial
+      '@bi/org':
+        specifier: workspace:*
+        version: link:../org
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.17
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.19.17)(lightningcss@1.33.0)
 
   packages/catalog:
     dependencies:

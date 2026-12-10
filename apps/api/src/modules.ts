@@ -1,3 +1,4 @@
+import { accommodationMigrations, accommodationModule } from '@bi/accommodation';
 import { catalogMigrations, catalogModule } from '@bi/catalog';
 import { createModuleRegistry } from '@bi/core';
 import { type ModuleMigrations, orderModuleMigrations } from '@bi/db';
@@ -21,6 +22,7 @@ export const moduleRegistry = createModuleRegistry([
   catalogModule,
   tillModule,
   tableServiceModule,
+  accommodationModule,
 ]);
 
 /** Every module's migrations, in dependency order, for `pnpm db:migrate`. */
@@ -30,6 +32,7 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
   catalogMigrations,
   tillMigrations,
   tableServiceMigrations,
+  accommodationMigrations,
 ]);
 
 /**
@@ -43,9 +46,10 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * A venue that sells over a counter starts with `catalog` (what it
  * sells) and `till` (ringing it up). A cafe and a restaurant also
  * serve tables and start with `table-service`; a night club sells at
- * the bar and has it switched on if it wants it. A hotel has no use for
- * any of them and starts with nothing. The presets grow as the hotel's
- * modules are built. A unit created before a module was added to its
+ * the bar and has it switched on if it wants it. A hotel lets rooms
+ * and starts with `accommodation`; its bar and its restaurant are
+ * outlets, venues of their own with presets of their own. The presets
+ * grow as more modules are built. A unit created before a module was added to its
  * preset does not gain it by itself; it is switched on for that unit.
  *
  * Checked against the registry and the list of industries at import
@@ -53,7 +57,7 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * preset, throws, so the process refuses to boot.
  */
 export const presets: readonly Preset[] = [
-  { key: 'hotel', name: 'Hotel', modules: [] },
+  { key: 'hotel', name: 'Hotel', modules: ['accommodation'] },
   { key: 'cafe', name: 'Cafe', modules: ['catalog', 'till', 'table-service'] },
   { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till', 'table-service'] },
   { key: 'nightclub', name: 'Night club', modules: ['catalog', 'till'] },
