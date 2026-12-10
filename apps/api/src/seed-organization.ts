@@ -24,6 +24,7 @@ import {
 } from '@bi/org';
 import { createClient } from '@supabase/supabase-js';
 import { moduleRegistry, presets } from './modules.js';
+import { seedAccommodationDemo } from './seed-accommodation-demo.js';
 import { seedTillDemo } from './seed-till-demo.js';
 import { seedTillHistory } from './seed-till-history.js';
 
@@ -240,6 +241,10 @@ async function main(): Promise<void> {
     process.env.BI_DEV_STAFF_PIN,
     new Date(),
   );
+
+  // The hotel's rooms, rate plans and, once, a spread of reservations
+  // around today.
+  await seedAccommodationDemo(userDb, tenantId, await unitIdsByName(userDb, tenantId), new Date());
 
   // Control plane: who may sign in to the tenant. Both ids are given
   // explicitly; this is the one write here that RLS does not scope.
