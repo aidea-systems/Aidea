@@ -14,6 +14,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import { createFiscalization } from './fiscalization.js';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { authPlugin } from './http/middleware/auth.js';
+import { accommodationRoutes } from './http/routes/accommodation/accommodation.js';
 import { accountsRoutes } from './http/routes/accounts.js';
 import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { businessPremisesRoutes } from './http/routes/business-premises.js';
@@ -161,6 +162,14 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         articles: articleLookup,
         receipts: createReceiptIssuing(tillDeps),
       },
+    });
+    // accommodation module: the rooms a venue lets and the reservations
+    // that hold them. It needs only the business unit, through org's
+    // -api interface, and the clock for the venue's "today".
+    await protectedScope.register(accommodationRoutes, {
+      userDb: opts.userDb,
+      guardDeps: { modules: modules.registry },
+      deps: { clock, businessUnits: businessUnitLookup },
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.

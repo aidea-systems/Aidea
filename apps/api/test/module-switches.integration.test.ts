@@ -35,6 +35,9 @@ const registry = createModuleRegistry([
   { key: 'catalog', alwaysOn: false, dependsOn: ['org'] },
   { key: 'till', alwaysOn: false, dependsOn: ['catalog', 'financial', 'org'] },
   { key: 'table-service', alwaysOn: false, dependsOn: ['till'] },
+  // The app serves accommodation's routes, so its guard needs the
+  // module to be registered. No test here switches it.
+  { key: 'accommodation', alwaysOn: false, dependsOn: ['org'] },
 ]);
 // One per industry, as the real list must have. `hotel` switches nothing
 // on, so it is the industry of a unit that should start with every

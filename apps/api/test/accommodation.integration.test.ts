@@ -1,0 +1,510 @@
+import { randomUUID } from 'node:crypto';
+import { type Database, tenants, userTenantAccess } from '@bi/db';
+import { sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { signTestJwt } from './helpers/sign-jwt.js';
+import { buildTestApp } from './helpers/test-app.js';
+
+/**
+ * Accommodation through HTTP, on the real module registry and the real
+ * presets: setting up a hotel's rooms and taking reservations for them.
+ * Every fixture is built through the API, the way a client would.
+ *
+ * The rules themselves are tested in packages/accommodation; this file
+ * is about the routes: the guard, validation, status codes and what is
+ * sent back.
+ */
+
+const TENANT_A = '00000000-0000-0000-0000-00000000bf01';
+const TENANT_B = '00000000-0000-0000-0000-00000000bf02';
+const USER_A = '00000000-0000-0000-0000-0000000bf0a1';
+const USER_B = '00000000-0000-0000-0000-0000000bf0a2';
+
+const OIB_COMPANY = '18683136487';
+const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
+
+// Ten in the morning in Zagreb on 10 December 2026. The app's clock is this, fixed.
+const NOW = new Date('2026-12-10T09:00:00.000Z');
+
+let app: FastifyInstance;
+let serviceDb: Database;
+let superuserDb: Database;
+let tokenA: string;
+let tokenB: string;
+
+type Json = Record<string, unknown>;
+type Answer = { status: number; body: Json };
+
+/** What `beforeEach` builds: a hotel with two doubles and a rate plan, and a cafe. */
+let hotel: string;
+let cafe: string;
+let double: string;
+let room101: string;
+let room102: string;
+let flexible: string;
+
+async function cleanupTestData(db: Database): Promise<void> {
+  await db.transaction(async (tx) => {
+    for (const table of [
+      'room_reservations',
+      'rooms',
+      'room_rate_plans',
+      'room_types',
+      'business_unit_modules',
+      'business_units',
+      'party_tax_ids',
+      'parties',
+      'legal_entities',
+    ]) {
+      await tx.execute(
+        sql.raw(`delete from app.${table} where tenant_id in ('${TENANT_A}', '${TENANT_B}')`),
+      );
+    }
+  });
+}
+
+async function call(
+  method: 'GET' | 'POST' | 'PATCH',
+  token: string,
+  url: string,
+  payload?: Json,
+): Promise<Answer> {
+  const res = await app.inject({
+    method,
+    url,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(payload === undefined ? {} : { payload }),
+  });
+  return { status: res.statusCode, body: res.body === '' ? {} : (res.json() as Json) };
+}
+
+async function created(url: string, payload: Json): Promise<Json> {
+  const res = await call('POST', tokenA, url, payload);
+  if (res.status !== 201) {
+    throw new Error(`fixture POST ${url} answered ${res.status}: ${JSON.stringify(res.body)}`);
+  }
+  return res.body;
+}
+
+const rooms = (unitId: string, rest: string) =>
+  `/v1/business-units/${unitId}/accommodation/${rest}`;
+const get = (rest: string) => call('GET', tokenA, rooms(hotel, rest));
+const post = (rest: string, body: Json = {}) => call('POST', tokenA, rooms(hotel, rest), body);
+
+const stay = (overrides: Json = {}): Json => ({
+  clientRequestId: randomUUID(),
+  guestName: 'Ana Anić',
+  adults: 2,
+  roomTypeId: double,
+  arrival: '2026-12-12',
+  departure: '2026-12-14',
+  ratePlanId: flexible,
+  ...overrides,
+});
+
+beforeAll(async () => {
+  ({ app, serviceDb, superuserDb } = await buildTestApp({ clock: () => NOW }));
+  await serviceDb
+    .insert(tenants)
+    .values([
+      { id: TENANT_A, name: 'Accommodation API Test Tenant A' },
+      { id: TENANT_B, name: 'Accommodation API Test Tenant B' },
+    ])
+    .onConflictDoNothing();
+  for (const row of [
+    { userId: USER_A, tenantId: TENANT_A, roles: ['owner'], isActive: true },
+    { userId: USER_B, tenantId: TENANT_B, roles: ['owner'], isActive: true },
+  ]) {
+    await serviceDb
+      .insert(userTenantAccess)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [userTenantAccess.userId, userTenantAccess.tenantId],
+        set: { roles: row.roles, isActive: row.isActive },
+      });
+  }
+  await app.ready();
+  tokenA = await signTestJwt(USER_A);
+  tokenB = await signTestJwt(USER_B);
+});
+
+afterAll(async () => {
+  await cleanupTestData(superuserDb);
+  await app.close();
+});
+
+beforeEach(async () => {
+  await cleanupTestData(superuserDb);
+  const legalEntityId = String(
+    (await created('/v1/legal-entities', { name: 'Hotels API Co', oib: OIB_COMPANY })).id,
+  );
+  // A hotel's preset switches accommodation on; a cafe's does not.
+  hotel = String(
+    (await created('/v1/business-units', { legalEntityId, name: 'Hotel', industry: 'hotel' })).id,
+  );
+  cafe = String(
+    (await created('/v1/business-units', { legalEntityId, name: 'Caffe bar', industry: 'cafe' }))
+      .id,
+  );
+  double = String(
+    (
+      await created(rooms(hotel, 'room-types'), {
+        name: 'Double',
+        capacity: 2,
+        rate: { amount: 11800, currency: 'EUR' },
+      })
+    ).id,
+  );
+  room101 = String(
+    (await created(rooms(hotel, 'rooms'), { roomTypeId: double, number: '101', floor: 1 })).id,
+  );
+  room102 = String(
+    (await created(rooms(hotel, 'rooms'), { roomTypeId: double, number: '102', floor: 1 })).id,
+  );
+  flexible = String((await created(rooms(hotel, 'rate-plans'), { name: 'Flexible rate' })).id);
+});
+
+describe('accommodation behind its switch', () => {
+  it('answers only for a venue that has it on, and only to its own tenant', async () => {
+    expect((await get('room-board')).status).toBe(200);
+
+    const off = await call('GET', tokenA, rooms(cafe, 'room-board'));
+    expect([off.status, off.body.error, off.body.moduleKey]).toEqual([
+      403,
+      'module_not_enabled',
+      'accommodation',
+    ]);
+    expect((await call('GET', tokenA, rooms(MISSING_UUID, 'room-board'))).status).toBe(404);
+    expect((await call('GET', tokenB, rooms(hotel, 'reservations'))).status).toBe(404);
+  });
+
+  it('keeps rooms and reservations while switched off', async () => {
+    const made = await post('reservations', stay());
+    expect(made.status).toBe(201);
+
+    const switchUrl = (action: string) =>
+      `/v1/business-units/${hotel}/modules/accommodation/${action}`;
+    expect((await call('POST', tokenA, switchUrl('disable'), {})).status).toBe(200);
+    for (const [method, rest, body] of [
+      ['GET', 'reservations', undefined],
+      ['GET', `reservations/${made.body.id}`, undefined],
+      ['POST', 'reservations', stay()],
+      ['POST', `reservations/${made.body.id}/cancel`, {}],
+      ['GET', 'room-types', undefined],
+    ] as const) {
+      const refused = await call(method, tokenA, rooms(hotel, rest), body);
+      expect([refused.status, refused.body.error], `${method} ${rest}`).toEqual([
+        403,
+        'module_not_enabled',
+      ]);
+    }
+    expect((await call('POST', tokenA, switchUrl('enable'), {})).status).toBe(200);
+    const back = await get(`reservations/${made.body.id}`);
+    expect([back.status, back.body.status, back.body.roomNumber]).toEqual([200, 'booked', '101']);
+  });
+});
+
+describe('setting up what a hotel lets', () => {
+  it('creates room types, rooms and rate plans, lists them and changes them', async () => {
+    const family = await created(rooms(hotel, 'room-types'), {
+      name: '  Family ',
+      capacity: 4,
+      rate: { amount: 19800, currency: 'EUR' },
+      sortOrder: 2,
+    });
+    expect(family).toMatchObject({
+      name: 'Family',
+      capacity: 4,
+      rate: { amount: 19800, currency: 'EUR' },
+      sortOrder: 2,
+      isActive: true,
+    });
+    await created(rooms(hotel, 'rooms'), { roomTypeId: family.id, number: '201', floor: 2 });
+    const halfBoard = await created(rooms(hotel, 'rate-plans'), {
+      name: 'Half board',
+      includes: 'Breakfast and dinner',
+      adjustmentBp: 2200,
+    });
+    expect(halfBoard).toMatchObject({ adjustmentBp: 2200, includes: 'Breakfast and dinner' });
+
+    const types = await get('room-types');
+    expect((types.body.roomTypes as Json[]).map((t) => t.name)).toEqual(['Double', 'Family']);
+    expect(types.body.nextCursor).toBeNull();
+    const ofFamily = await get(`rooms?roomTypeId=${family.id}`);
+    expect((ofFamily.body.rooms as Json[]).map((r) => r.number)).toEqual(['201']);
+    const firstRoom = await get('rooms?limit=1');
+    expect((firstRoom.body.rooms as Json[]).map((r) => r.number)).toEqual(['101']);
+    const nextRoom = await get(`rooms?limit=1&cursor=${firstRoom.body.nextCursor}`);
+    expect((nextRoom.body.rooms as Json[]).map((r) => r.number)).toEqual(['102']);
+
+    const dearer = await call('PATCH', tokenA, rooms(hotel, `room-types/${double}`), {
+      rate: { amount: 12500, currency: 'EUR' },
+    });
+    expect([dearer.status, dearer.body.rate]).toEqual([200, { amount: 12500, currency: 'EUR' }]);
+    const renumbered = await call('PATCH', tokenA, rooms(hotel, `rooms/${room102}`), {
+      number: '102A',
+    });
+    expect([renumbered.status, renumbered.body.number]).toEqual([200, '102A']);
+    const cleared = await call('PATCH', tokenA, rooms(hotel, `rate-plans/${halfBoard.id}`), {
+      includes: null,
+      adjustmentBp: -500,
+    });
+    expect([cleared.body.includes, cleared.body.adjustmentBp]).toEqual([null, -500]);
+
+    const options = await get('booking-options');
+    expect((options.body.roomTypes as Json[]).map((t) => t.name)).toEqual(['Double', 'Family']);
+    expect((options.body.ratePlans as Json[]).map((p) => p.name)).toEqual([
+      'Flexible rate',
+      'Half board',
+    ]);
+    expect(options.body.channels).toContain('Walk-in');
+  });
+
+  it('refuses what is malformed, missing or taken', async () => {
+    const type = (body: Json) => post('room-types', body);
+    const price = { amount: 100, currency: 'EUR' };
+    expect((await type({ name: 'X', capacity: 2 })).body.error).toBe('invalid_body');
+    expect((await type({ name: 'X', capacity: 0, rate: price })).body.error).toBe('invalid_body');
+    expect(
+      (await type({ name: 'X', capacity: 2, rate: { amount: 1.5, currency: 'EUR' } })).status,
+    ).toBe(400);
+    expect(
+      (await type({ name: 'X', capacity: 2, rate: { amount: -1, currency: 'EUR' } })).status,
+    ).toBe(400);
+    expect(
+      (await type({ name: 'X', capacity: 2, rate: { amount: 1, currency: 'eur' } })).body.error,
+    ).toBe('invalid_currency');
+    expect(await type({ name: 'double', capacity: 2, rate: price })).toMatchObject({
+      status: 409,
+      body: { error: 'RoomTypeNameAlreadyExists' },
+    });
+
+    expect(await post('rooms', { roomTypeId: double, number: '101', floor: 3 })).toMatchObject({
+      status: 409,
+      body: { error: 'RoomNumberAlreadyExists' },
+    });
+    expect(await post('rooms', { roomTypeId: MISSING_UUID, number: '9', floor: 1 })).toMatchObject({
+      status: 404,
+      body: { error: 'room_type_not_found' },
+    });
+    expect((await post('rooms', { roomTypeId: 'x', number: '9', floor: 1 })).body.error).toBe(
+      'invalid_room_type_id',
+    );
+    // A room's type cannot be changed.
+    expect(
+      (await call('PATCH', tokenA, rooms(hotel, `rooms/${room101}`), { roomTypeId: double })).body
+        .error,
+    ).toBe('invalid_body');
+    expect((await post('rate-plans', { name: 'Y', adjustmentBp: 30001 })).body.error).toBe(
+      'invalid_body',
+    );
+    expect(await post(`room-types/${double}/deactivate`)).toMatchObject({
+      status: 409,
+      body: { error: 'RoomTypeHasActiveRooms', activeRooms: 2 },
+    });
+    expect((await call('PATCH', tokenA, rooms(hotel, 'rooms/not-a-uuid'), {})).body.error).toBe(
+      'invalid_room_id',
+    );
+    expect((await get('room-types?cursor=garbage')).body.error).toBe('invalid_cursor');
+    expect((await get('rooms?roomTypeId=nope')).body.error).toBe('invalid_query');
+  });
+});
+
+describe('reservations', () => {
+  it('makes one, repeats it safely, and answers with the room and the price', async () => {
+    const request = stay({
+      guestEmail: 'ana@example.com',
+      children: 0,
+      channel: 'Direct website',
+      requests: ' Quiet room ',
+    });
+    const made = await post('reservations', request);
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({
+      repeated: false,
+      code: 'R-00001',
+      number: 1,
+      guestName: 'Ana Anić',
+      guestEmail: 'ana@example.com',
+      guestPhone: null,
+      adults: 2,
+      children: 0,
+      roomTypeId: double,
+      roomTypeName: 'Double',
+      roomId: room101,
+      roomNumber: '101',
+      arrival: '2026-12-12',
+      departure: '2026-12-14',
+      nights: 2,
+      ratePlanName: 'Flexible rate',
+      rate: { amount: 11800, currency: 'EUR' },
+      channel: 'Direct website',
+      requests: 'Quiet room',
+      status: 'booked',
+      createdBy: USER_A,
+      history: [{ status: 'booked', at: NOW.toISOString(), by: USER_A, note: null }],
+    });
+
+    const again = await post('reservations', request);
+    expect([again.status, again.body.repeated, again.body.id]).toEqual([200, true, made.body.id]);
+
+    const read = await get(`reservations/${made.body.id}`);
+    expect([read.status, read.body.code]).toEqual([200, 'R-00001']);
+    expect((await get(`reservations/${MISSING_UUID}`)).status).toBe(404);
+  });
+
+  it('refuses a request that is malformed, carries a price, or cannot be a stay', async () => {
+    const bad = async (overrides: Json) => (await post('reservations', stay(overrides))).body.error;
+    expect(await bad({ rate: { amount: 1, currency: 'EUR' } })).toBe('invalid_body');
+    expect(await bad({ guestName: '  ' })).toBe('invalid_body');
+    expect(await bad({ adults: 0 })).toBe('invalid_body');
+    expect(await bad({ arrival: '2026-02-30' })).toBe('invalid_body');
+    expect(await bad({ clientRequestId: 'x' })).toBe('invalid_client_request_id');
+    expect(await bad({ roomTypeId: 'x' })).toBe('invalid_room_type_id');
+    expect(await bad({ roomId: 'x' })).toBe('invalid_room_id');
+    expect(await bad({ ratePlanId: 'x' })).toBe('invalid_rate_plan_id');
+
+    expect(await post('reservations', stay({ departure: '2026-12-12' }))).toMatchObject({
+      status: 400,
+      body: { error: 'InvalidDates', reason: 'departure_not_after_arrival' },
+    });
+    expect(
+      await post('reservations', stay({ arrival: '2026-12-09', departure: '2026-12-11' })),
+    ).toEqual({
+      status: 409,
+      body: {
+        error: 'ArrivalInThePast',
+        kind: 'ArrivalInThePast',
+        arrival: '2026-12-09',
+        today: '2026-12-10',
+      },
+    });
+    expect(await post('reservations', stay({ adults: 2, children: 1 }))).toMatchObject({
+      status: 409,
+      body: { error: 'TooManyGuests', capacity: 2 },
+    });
+    expect(await post('reservations', stay({ roomTypeId: MISSING_UUID }))).toMatchObject({
+      status: 404,
+      body: { error: 'room_type_not_found' },
+    });
+    expect(((await get('reservations')).body.reservations as Json[]).length).toBe(0);
+  });
+
+  it('holds no room twice, lists what touches a range, and moves and cancels', async () => {
+    const first = await post('reservations', stay());
+    const second = await post('reservations', stay({ guestName: 'Ivo Ivić' }));
+    expect([first.body.roomNumber, second.body.roomNumber]).toEqual(['101', '102']);
+
+    // Both doubles are held for the 12th and 13th.
+    const third = await post('reservations', stay({ guestName: 'Treći' }));
+    expect([third.status, third.body.error, third.body.roomTypeId]).toEqual([
+      409,
+      'NoRoomFree',
+      double,
+    ]);
+    expect(await post('reservations', stay({ roomId: room101 }))).toMatchObject({
+      status: 409,
+      body: { error: 'RoomNotFree' },
+    });
+    const later = await post(
+      'reservations',
+      stay({ guestName: 'Kasniji', arrival: '2026-12-14', departure: '2026-12-15' }),
+    );
+    expect([later.status, later.body.roomNumber]).toEqual([201, '101']);
+
+    const names = async (query: string) =>
+      ((await get(`reservations${query}`)).body.reservations as Json[]).map((r) => r.guestName);
+    expect(await names('')).toEqual(['Ana Anić', 'Ivo Ivić', 'Kasniji']);
+    expect(await names('?from=2026-12-15')).toEqual(['Kasniji']);
+    expect(await names('?to=2026-12-13')).toEqual(['Ana Anić', 'Ivo Ivić']);
+    expect((await get('reservations?status=gone')).body.error).toBe('invalid_status');
+    expect((await get('reservations?from=2026-12-15&to=2026-12-14')).body.error).toBe(
+      'invalid_range',
+    );
+    expect((await get('reservations?from=15.12.2026')).body.error).toBe('invalid_query');
+
+    const confirmed = await post(`reservations/${first.body.id}/confirm`);
+    expect([confirmed.status, confirmed.body.status]).toEqual([200, 'confirmed']);
+
+    // Nothing else of the type is free for its nights.
+    const choices = await get(`reservations/${first.body.id}/room-choices`);
+    expect((choices.body.rooms as Json[]).map((r) => [r.number, r.held])).toEqual([['101', true]]);
+    expect(await post(`reservations/${first.body.id}/room`, { roomId: room102 })).toMatchObject({
+      status: 409,
+      body: { error: 'RoomNotFree' },
+    });
+
+    const tooEarly = await post(`reservations/${second.body.id}/no-show`);
+    expect(tooEarly).toEqual({
+      status: 409,
+      body: {
+        error: 'TooEarlyForNoShow',
+        kind: 'TooEarlyForNoShow',
+        id: second.body.id,
+        arrival: '2026-12-12',
+        today: '2026-12-10',
+      },
+    });
+    const cancelled = await post(`reservations/${second.body.id}/cancel`, {
+      note: ' Javio se telefonom ',
+    });
+    expect([cancelled.status, cancelled.body.status]).toEqual([200, 'cancelled']);
+    expect((cancelled.body.history as Json[]).at(-1)).toMatchObject({
+      status: 'cancelled',
+      by: USER_A,
+      note: 'Javio se telefonom',
+    });
+    expect(await post(`reservations/${second.body.id}/confirm`)).toMatchObject({
+      status: 409,
+      body: { error: 'StatusChangeNotAllowed', status: 'cancelled' },
+    });
+    expect(await names('?status=booked,confirmed')).toEqual(['Ana Anić', 'Kasniji']);
+
+    // Room 102 is free again: the first reservation can move to it.
+    const moved = await post(`reservations/${first.body.id}/room`, { roomId: room102 });
+    expect([moved.status, moved.body.roomNumber]).toEqual([200, '102']);
+    expect((await post(`reservations/${first.body.id}/room`, { roomId: 'x' })).body.error).toBe(
+      'invalid_room_id',
+    );
+    expect((await post(`reservations/${first.body.id}/cancel`, { reason: 'x' })).body.error).toBe(
+      'invalid_body',
+    );
+  });
+
+  it('shows the rooms with who holds each tonight and next', async () => {
+    await post(
+      'reservations',
+      stay({ guestName: 'Večeras', arrival: '2026-12-10', departure: '2026-12-11' }),
+    );
+    await post(
+      'reservations',
+      stay({ guestName: 'Sutra', arrival: '2026-12-11', departure: '2026-12-13', roomId: room101 }),
+    );
+
+    const board = await get('room-board');
+    expect(board.status).toBe(200);
+    expect(board.body.today).toBe('2026-12-10');
+    expect(board.body.rooms).toEqual([
+      {
+        id: room101,
+        number: '101',
+        floor: 1,
+        roomTypeId: double,
+        roomTypeName: 'Double',
+        tonight: expect.objectContaining({
+          code: 'R-00001',
+          guestName: 'Večeras',
+          arrival: '2026-12-10',
+          departure: '2026-12-11',
+          status: 'booked',
+        }),
+        next: expect.objectContaining({ guestName: 'Sutra', arrival: '2026-12-11' }),
+      },
+      expect.objectContaining({ number: '102', tonight: null, next: null }),
+    ]);
+  });
+});
