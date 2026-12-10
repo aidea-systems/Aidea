@@ -149,7 +149,7 @@ pnpm db:seed
 - `packages/till` - till module: rings up articles in shifts, issues and cancels receipts, posting each sale to the ledger. Switchable per business unit. Fiscalization is simulated. See `docs/modules/till.md` and `docs/adr/0022`.
 - `packages/till-api` - the till module's public interface for other modules: having a receipt issued inside the caller's own transaction.
 - `packages/table-service` - table-service module: a venue's tables, and what each has ordered until it pays. Switchable per business unit. See `docs/modules/table-service.md` and `docs/adr/0023`.
-- `packages/accommodation` - accommodation module: a hotel's room types, rooms, rate plans and reservations, each reservation holding a room. Switchable per business unit. See `docs/modules/accommodation.md` and `docs/adr/0024`.
+- `packages/accommodation` - accommodation module: a hotel's room types, rooms, rate plans and reservations, each reservation holding a room; checking guests in and out, and the state of each room. Switchable per business unit. See `docs/modules/accommodation.md` and `docs/adr/0024`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
 
@@ -180,7 +180,7 @@ Multi-tenancy is enforced via Postgres Row-Level Security. See `docs/adr/0004-sh
 - `pnpm db:migrate` - run Drizzle migrations.
 - `pnpm db:generate` - generate new migration from schema changes.
 - `pnpm db:seed` - seed development data.
-- `pnpm db:seed:organization` - venues and a sign-in account for the web app and the till, and two venues whose tills are ready to sell, a cafe and the bar inside the hotel (placeholder tax rates), and a hotel with 24 rooms and sixty reservations around today. With `BI_DEV_STAFF_PIN` set it also gives each of them eight weeks of sales up to yesterday, on a register that has issued nothing (about five minutes). Local stack only; run after `pnpm db:seed`.
+- `pnpm db:seed:organization` - venues and a sign-in account for the web app and the till, and two venues whose tills are ready to sell, a cafe and the bar inside the hotel (placeholder tax rates), and a hotel with 24 rooms and sixty reservations around today, with guests in the house: on every run the hotel's stays are walked forward to today. With `BI_DEV_STAFF_PIN` set it also gives each of them eight weeks of sales up to yesterday, on a register that has issued nothing (about five minutes). Local stack only; run after `pnpm db:seed`.
 
 ## Commits
 

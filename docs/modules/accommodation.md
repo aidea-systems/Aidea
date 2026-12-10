@@ -4,7 +4,7 @@ The prose model for the `accommodation` module. Code implements this document; w
 
 `accommodation` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and whose).
 
-**Status.** The first slice, rooms and reservations, was written and built on 2026-12-10. The second, arrivals and departures and the state of a room, was written on 2026-12-11 before its code. The guest's bill, guest registration and housekeeping are later slices and are listed under "Deferred".
+**Status.** The first slice, rooms and reservations, was written and built on 2026-12-10. The second, arrivals and departures and the state of a room, was written later the same day, before its code, and built. The guest's bill, guest registration and housekeeping are later slices and are listed under "Deferred".
 
 ## Purpose
 

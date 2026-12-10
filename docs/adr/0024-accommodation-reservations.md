@@ -79,7 +79,7 @@ Making a reservation carries a client request id. The same request sent again re
 - The frontend's Reservations and Rooms screens can move into `apps/web`, showing what this slice has: no balance, no housekeeping status, no check-in.
 - Reservations made in this slice have no bill. The third slice must decide what a reservation made before it owes.
 
-## Arrivals and departures (2026-12-11)
+## Arrivals and departures (2026-12-10)
 
 The second slice: checking a guest in and out, and the state of a room. Approved by the user on 2026-12-10. The rules are the frontend's (`checkInGuest`, `checkOutGuest`, `setRoomOutOfOrder` in its sample-data layer) except where marked as ours.
 

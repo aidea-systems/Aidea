@@ -1029,7 +1029,7 @@ adapter.
 
 **What it'd take.** A `changeReservationDates` operation under the venue's booking lock (the same search for a free room as a new reservation, the price worked out again, and a rule for what happens to the old price), and a correction of the guest's name or contact as a separate, smaller one. Both with their own grants and their line in the history.
 
-**Cost of not fixing.** Extra steps at the desk and two codes for one stay. Once reservations carry a bill (the third slice), cancel-and-rebook is no longer acceptable: charges would have to move.
+**Cost of not fixing.** Extra steps at the desk and two codes for one stay. Since check-in exists (2026-12-10) it is sharper: **a guest in the house cannot extend the stay**. They either overstay, which the system tolerates and shows as "was due", or a second reservation is made for the extra nights. Once reservations carry a bill (the third slice), neither is acceptable: charges would have to move.
 
 **Trigger.** The guest's bill; or the first day a real reception uses it.
 
@@ -1059,13 +1059,85 @@ adapter.
 
 ---
 
-### Web app: the hotel's two screens show less than the original's
+### Accommodation: a guest is checked in without being registered
 
-**Why it's here.** Moved on 2026-12-10 with the first slice of accommodation. Reservations has no check-in or check-out, no bill or balance, no guest profile and no out-of-order rooms; Rooms has no status (clean, dirty, out of order), no figures above the tiles and no drawer. Nothing on the server records any of it yet. `apps/web/README.md` lists each difference.
+**Why it's here.** Decided for the second slice on 2026-12-10 (ADR 0024, "Arrivals and departures"). `checkInGuest` records no identity document and reports nothing to eVisitor. Croatian law requires a guest to be registered within a short time of arrival; what exactly it requires **has not been checked**.
 
-**What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the slice that gives it data: check-in, check-out and room status with the second, the bill and balance with the third, the guest's profile and housekeeping with the fourth.
+**What it'd take.** The fourth slice: the guest's particulars and document at check-in, a port to eVisitor with a simulator behind it (as fiscalization has), and a check of the law before any of it is designed.
 
-**Cost of not fixing.** The hotel's reception can take and change reservations and see who holds which room, and nothing more.
+**Cost of not fixing.** None on demo data. A real hotel using this check-in would still have to register every guest in eVisitor by hand.
+
+**Trigger.** Before a real hotel uses it; the fourth slice.
+
+---
+
+### Accommodation: a guest can be checked out owing anything
+
+**Why it's here.** Decided for the second slice on 2026-12-10. The frontend's check-out reviews the guest's bill and refuses an open balance. No bill exists yet, so `checkOutGuest` closes the stay and records nothing about money; the dialog says so.
+
+**What it'd take.** The third slice. It must also decide what a stay that was checked out before it existed owes: nothing can be reconstructed for it.
+
+**Cost of not fixing.** The hotel's revenue is nowhere in the system: not on a bill, not in the ledger, not in the owner's overview.
+
+**Trigger.** The guest's bill (the third slice).
+
+---
+
+### Accommodation: rooms are marked clean by hand, and nothing inspects
+
+**Why it's here.** Decided with the user on 2026-12-10. In the frontend a room becomes clean through housekeeping's tasks; until those exist the reception presses "Mark as clean" in the room's drawer, a button the original does not have. `inspected` is a state the model holds and nothing sets. Who cleaned a room and when is not recorded.
+
+**What it'd take.** Housekeeping (the fourth slice): tasks per room, which call the same `setRoomHousekeepingStatus`. Then ask the user whether the button stays for the reception or goes.
+
+**Cost of not fixing.** A receptionist has to remember to mark rooms clean, or the desk offers other rooms and then none.
+
+**Trigger.** Housekeeping.
+
+---
+
+### Accommodation: when a room was out of order is not kept
+
+**Why it's here.** Chosen on 2026-12-10 to keep the second slice narrow (ADR 0024). A room's row holds since when and why it is out of order now; returning it to service clears that, and nothing records the period.
+
+**What it'd take.** A table of out-of-order periods per room (since, until, reason, by whom), written by the two operations that exist, with the present state read from the open period.
+
+**Cost of not fixing.** Occupancy for a past day cannot leave out the rooms that could not be sold that day, which is how the frontend defines it.
+
+**Trigger.** The hotel's Today or Revenue screen; or maintenance.
+
+---
+
+### Accommodation: a room move is not in a reservation's history
+
+**Why it's here.** True since the first slice and sharper since 2026-12-10: taking a room out of order moves every reservation that holds it to another room. The answer says which went where and the screen shows it once; the reservation's own history says nothing, because the history holds statuses only.
+
+**What it'd take.** A second kind of event in `metadata` (from which room to which, when, by whom, why), written by `changeReservationRoom`, a check-in that names another room, and `setRoomOutOfOrder`; and the drawer showing it.
+
+**Cost of not fixing.** A guest told "room 204" at booking finds another number at check-in and nobody can say when or why it changed.
+
+**Trigger.** The first real reception; or the audit-log entity.
+
+---
+
+### Accommodation: nobody is made a no-show or checked out by the clock
+
+**Why it's here.** Chosen on 2026-12-10. A guest who does not come stays among the arrivals, with the room held, until the stay's last night. After that the reservation is simply no longer listed, and stays `confirmed` for good. A guest who does not leave stays in the house and keeps the room. Both wait for a person. The demo seed checks forgotten guests out when it runs; nothing does in a real hotel.
+
+**What it'd take.** A nightly job per venue (the first scheduled work in the codebase) that marks no-shows after the first night, as most hotels do, and at least lists overstays; and the user's say on whether a no-show keeps its room for the remaining nights.
+
+**Cost of not fixing.** Reservations left `confirmed` for stays that never happened, and a room that cannot be sold for any night of such a stay until someone marks the no-show.
+
+**Trigger.** The guest's bill, where a no-show is often charged; or the first real reception.
+
+---
+
+### Web app: the hotel's three screens show less than the original's
+
+**Why it's here.** Moved on 2026-12-10 with the first two slices of accommodation. Front desk has no expected time of arrival and nothing about a bill; check-out does not review a bill; Reservations has no bill, balance or guest profile; a room's drawer has its stays and no maintenance or consumption. Nothing on the server records any of it yet. `apps/web/README.md` lists each difference.
+
+**What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the slice that gives it data: the bill, balance and the review at check-out with the third, the guest's profile and what a clean used with the fourth, maintenance with its own module.
+
+**Cost of not fixing.** The reception can take reservations, check guests in and out and keep the rooms' status, and nothing about money.
 
 **Trigger.** Each later slice of accommodation.
 
