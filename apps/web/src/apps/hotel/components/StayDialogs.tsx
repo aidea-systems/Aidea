@@ -1,25 +1,221 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, format, parse, startOfDay } from 'date-fns'
+import { LoaderCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { demoNow, formatMoney } from '@/core/format'
+import { demoNow, formatDate, formatDateTime, formatMoney } from '@/core/format'
+import { Button } from '@/design/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/design/ui/dialog'
 import { Input } from '@/design/ui/input'
-import { createHotelReservation, getHotelBookingOptions, nightlyRateOf, type HotelBookingOptionsView, type HotelReservationView } from '@/data/repositories'
-import { Field, FormDialog, SelectField, countOf, toNumber, useUnit, wholeNumber } from '@/modules/shared'
+import { Textarea } from '@/design/ui/textarea'
+import {
+  checkInGuest,
+  checkOutGuest,
+  createHotelReservation,
+  getHotelBookingOptions,
+  getHotelReservation,
+  listRoomChoices,
+  nightlyRateOf,
+  type HotelBookingOptionsView,
+  type HotelReservationView,
+  type RoomChoiceView,
+} from '@/data/repositories'
+import { Facts, Field, FormDialog, SelectField, actionMessage, countOf, toNumber, useUnit, wholeNumber } from '@/modules/shared'
 
-import { DATE_PARAM, dayLabel, dayOptions } from '../lib/labels'
+import { DATE_PARAM, ROOM_STATUS, dayLabel, dayOptions, guestsOf } from '../lib/labels'
 
 /**
- * The dialog that takes a reservation. The original file also holds check-in,
- * check-out and the walk-in; they come back with the slice that records
- * arrivals and departures.
+ * The dialogs of a stay: check-in, check-out, and taking a reservation or a
+ * walk-in.
+ *
+ * Check-out in the original reviews the guest's bill and records a payment
+ * before it closes the stay. No bill is recorded yet (ADR 0024), so here it
+ * shows the stay and closes it; the review comes back with the bill.
  */
 
-/* ---------- New reservation ---------- */
+/* ---------- Check in ---------- */
+
+const checkInSchema = z.object({
+  roomId: z.string().min(1, 'Choose a room that is ready.'),
+  note: z.string().trim().max(200, 'Keep the note under 200 characters.'),
+})
+type CheckInValues = z.infer<typeof checkInSchema>
+
+/** Check in (spec 8.4): confirm the details, assign a room that is ready, add a note. */
+export function CheckInDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
+  const { unitId } = useUnit()
+  // Read when the dialog opens and never from memory: which rooms are ready changes by the minute.
+  const reservation = useQuery({
+    queryKey: ['unit', unitId, 'hotel-reservation', reservationId, 'check-in'],
+    queryFn: () => getHotelReservation(unitId, reservationId ?? ''),
+    enabled: reservationId !== null,
+    retry: false,
+    gcTime: 0,
+  })
+  const choices = useQuery({
+    queryKey: ['unit', unitId, 'hotel-reservation', reservationId, 'room-choices', 'check-in'],
+    queryFn: () => listRoomChoices(unitId, reservationId ?? ''),
+    enabled: reservationId !== null,
+    retry: false,
+    gcTime: 0,
+  })
+  if (reservationId === null) return null
+  if (reservation.isError || choices.isError) return <NotFoundDialog what="reservation" onClose={onClose} />
+  if (!reservation.data || !choices.data || reservation.isFetching || choices.isFetching) return null
+  return <CheckInForm key={reservationId} reservation={reservation.data} choices={choices.data} onClose={onClose} />
+}
+
+function CheckInForm({ reservation, choices, onClose }: { reservation: HotelReservationView; choices: RoomChoiceView[]; onClose: () => void }) {
+  const { unitId } = useUnit()
+  const queryClient = useQueryClient()
+  const ready = choices.filter((room) => room.ready)
+  const held = choices.find((room) => room.held)
+  const form = useForm<CheckInValues>({ resolver: zodResolver(checkInSchema), defaultValues: { roomId: (held?.ready ? held.id : ready[0]?.id) ?? '', note: '' } })
+  const roomId = useWatch({ control: form.control, name: 'roomId' })
+  const hint =
+    ready.length === 0
+      ? `No ${reservation.roomTypeName} is ready yet. One has to be cleaned first.`
+      : held && !held.ready
+        ? `Room ${held.number} was held for this guest but is ${ROOM_STATUS[held.status].label.toLowerCase()}. Another room that is ready is offered.`
+        : undefined
+  return (
+    <FormDialog
+      open
+      onOpenChange={(next) => (next ? undefined : onClose())}
+      title={`Check in ${reservation.guestName}`}
+      description="The reservation becomes in-house and the room occupied."
+      submitLabel="Check in"
+      form={form}
+      onSubmit={async (values) => {
+        const done = await checkInGuest(unitId, reservation.id, { roomId: values.roomId, note: values.note })
+        // The front desk, the rooms, the chart and the list all show it.
+        await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
+        toast.success(`${done.guestName} checked in to room ${done.roomNumber}`)
+      }}
+    >
+      <Facts
+        facts={[
+          { label: 'Reservation', value: reservation.code },
+          { label: 'Guests', value: guestsOf(reservation) },
+          { label: 'Stay', value: `${formatDate(reservation.arrival)} to ${formatDate(reservation.departure)} · ${countOf(reservation.nights, 'night')}` },
+          { label: 'Room type', value: reservation.roomTypeName },
+          { label: 'Rate', value: `${reservation.ratePlanName} · ${formatMoney(reservation.rate)} a night with VAT` },
+          ...(reservation.requests ? [{ label: 'Requests', value: reservation.requests }] : []),
+        ]}
+      />
+      <SelectField
+        label="Room"
+        value={roomId}
+        onChange={(value) => form.setValue('roomId', value, { shouldValidate: form.formState.isSubmitted })}
+        options={ready.map((room) => ({ value: room.id, label: `Room ${room.number} · floor ${room.floor} · ${ROOM_STATUS[room.status].label.toLowerCase()}${room.held ? ' · held for this guest' : ''}` }))}
+        error={form.formState.errors.roomId?.message}
+        hint={hint}
+        placeholder="No room is ready"
+      />
+      <Field label="Notes" error={form.formState.errors.note?.message} hint="Optional. Kept with the stay: a late check-out agreed, an extra key.">
+        {(control) => <Textarea {...control} rows={2} {...form.register('note')} />}
+      </Field>
+    </FormDialog>
+  )
+}
+
+function NotFoundDialog({ what, onClose }: { what: string; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{`The ${what} was not found`}</DialogTitle>
+          <DialogDescription>It may belong to another property.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={onClose} className="max-md:h-11">
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ---------- Check out ---------- */
+
+/** Check out (spec 8.4): close the stay. The room is dirty then, until it is marked clean. */
+export function CheckOutDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
+  const { unitId } = useUnit()
+  const reservation = useQuery({
+    queryKey: ['unit', unitId, 'hotel-reservation', reservationId, 'check-out'],
+    queryFn: () => getHotelReservation(unitId, reservationId ?? ''),
+    enabled: reservationId !== null,
+    retry: false,
+    gcTime: 0,
+  })
+  if (reservationId === null) return null
+  if (reservation.isError) return <NotFoundDialog what="reservation" onClose={onClose} />
+  if (!reservation.data || reservation.isFetching) return null
+  return <CheckOutReview key={reservationId} reservation={reservation.data} onClose={onClose} />
+}
+
+function CheckOutReview({ reservation, onClose }: { reservation: HotelReservationView; onClose: () => void }) {
+  const { unitId } = useUnit()
+  const queryClient = useQueryClient()
+  const today = startOfDay(demoNow())
+  const leave = useMutation({
+    mutationFn: () => checkOutGuest(unitId, reservation.id),
+    onSuccess: async (done) => {
+      await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
+      toast.success(`${done.guestName} checked out. Room ${done.roomNumber} is dirty until it is marked clean.`)
+      onClose()
+    },
+    onError: (error) => toast.error(actionMessage(error)),
+  })
+  const busy = leave.isPending
+  const when =
+    reservation.departure.getTime() > today.getTime()
+      ? `The stay was booked until ${formatDate(reservation.departure)}. Checking out now frees the room from today.`
+      : reservation.departure.getTime() < today.getTime()
+        ? `The stay was booked until ${formatDate(reservation.departure)}.`
+        : undefined
+
+  return (
+    <Dialog open onOpenChange={(next) => (next || busy ? undefined : onClose())}>
+      <DialogContent data-slot="check-out" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{`Check out ${reservation.guestName}`}</DialogTitle>
+          <DialogDescription>Close the stay. The room is dirty until it is marked clean.</DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-4">
+          <Facts
+            facts={[
+              { label: 'Room', value: `${reservation.roomNumber} · ${reservation.roomTypeName}` },
+              { label: 'Stay', value: `${formatDate(reservation.arrival)} to ${formatDate(reservation.departure)} · ${countOf(reservation.nights, 'night')}` },
+              ...(reservation.checkedInAt ? [{ label: 'Checked in', value: formatDateTime(reservation.checkedInAt) }] : []),
+              { label: 'Rate', value: `${reservation.ratePlanName} · ${formatMoney(reservation.rate)} a night with VAT` },
+            ]}
+          />
+          {when ? <p className="text-sm text-foreground">{when}</p> : null}
+          <p className="text-sm text-muted-foreground">The guest's bill is not kept here yet: nothing is charged and no payment is recorded by checking out.</p>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={busy} className="max-md:h-11">
+            Cancel
+          </Button>
+          <Button onClick={() => leave.mutate()} disabled={busy} className="max-md:h-11">
+            {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
+            Check out
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/* ---------- New reservation and walk-in ---------- */
 
 const reservationSchema = z.object({
   guestName: z.string().trim().min(2, 'Enter the name of the guest.').max(60, 'Keep it under 60 characters.'),
@@ -46,21 +242,23 @@ const BOOKABLE_DAYS = 60
 export interface NewReservationProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  /** A guest at the desk without a booking: tonight, and check-in follows. */
+  walkIn?: boolean
   /** The day and room type the booking chart was clicked on. */
   arrival?: Date
   roomTypeId?: string
   onCreated: (reservation: HotelReservationView) => void
 }
 
-/** New reservation (spec 8.4): dates, room type, rate plan, guest, requests. A room of the type is held. */
+/** New reservation and walk-in (spec 8.4): dates, room type, rate plan, guest, requests. A room of the type is held. */
 export function NewReservationDialog(props: NewReservationProps) {
   const { unitId } = useUnit()
   const options = useQuery({ queryKey: ['unit', unitId, 'booking-options'], queryFn: () => getHotelBookingOptions(unitId), enabled: props.open })
   if (!props.open || !options.data) return null
-  return <NewReservationForm key={`booking:${props.arrival?.getTime() ?? ''}:${props.roomTypeId ?? ''}`} {...props} options={options.data} />
+  return <NewReservationForm key={`${props.walkIn ? 'walk-in' : 'booking'}:${props.arrival?.getTime() ?? ''}:${props.roomTypeId ?? ''}`} {...props} options={options.data} />
 }
 
-function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated, options }: NewReservationProps & { options: HotelBookingOptionsView }) {
+function NewReservationForm({ open, onOpenChange, walkIn, arrival, roomTypeId, onCreated, options }: NewReservationProps & { options: HotelBookingOptionsView }) {
   const { unitId } = useUnit()
   const queryClient = useQueryClient()
   // One id for this form: a second tap, or a retry after a dropped connection, is the same reservation.
@@ -76,10 +274,10 @@ function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated
       adults: '2',
       children: '0',
       arrival: days.some((day) => day.value === wanted) ? wanted : days[0].value,
-      nights: '2',
+      nights: walkIn ? '1' : '2',
       roomTypeId: roomTypeId ?? options.roomTypes[0]?.id ?? '',
       ratePlanId: options.ratePlans[0]?.id ?? '',
-      channel: options.channels.find((channel) => channel !== WALK_IN) ?? '',
+      channel: walkIn ? WALK_IN : (options.channels.find((channel) => channel !== WALK_IN) ?? ''),
       requests: '',
     },
   })
@@ -97,9 +295,9 @@ function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="New reservation"
-      description="The reservation is confirmed and a room of the type is held for it. No deposit is taken."
-      submitLabel="Confirm reservation"
+      title={walkIn ? 'Walk-in' : 'New reservation'}
+      description={walkIn ? 'The guest is booked from tonight and a room of the type is held. Check-in follows.' : 'The reservation is confirmed and a room of the type is held for it. No deposit is taken.'}
+      submitLabel={walkIn ? 'Book and check in' : 'Confirm reservation'}
       form={form}
       onSubmit={async (values) => {
         const first = parse(values.arrival, DATE_PARAM, today)
@@ -119,7 +317,7 @@ function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated
         })
         // The chart, the list and the rooms all show it.
         await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
-        toast.success(`Reservation ${reservation.code} confirmed, room ${reservation.roomNumber} held`)
+        if (!walkIn) toast.success(`Reservation ${reservation.code} confirmed, room ${reservation.roomNumber} held`)
         onCreated(reservation)
       }}
     >
@@ -138,7 +336,11 @@ function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <SelectField label="Arrival" value={day} onChange={set('arrival')} options={days} error={errors.arrival?.message} />
+        {walkIn ? (
+          <Facts facts={[{ label: 'Arrival', value: `Today, ${dayLabel(today)}` }]} />
+        ) : (
+          <SelectField label="Arrival" value={day} onChange={set('arrival')} options={days} error={errors.arrival?.message} />
+        )}
         <SelectField label="Nights" value={nights} onChange={set('nights')} options={Array.from({ length: 14 }, (_, index) => ({ value: String(index + 1), label: countOf(index + 1, 'night') }))} error={errors.nights?.message} />
       </div>
       <SelectField
@@ -160,7 +362,7 @@ function NewReservationForm({ open, onOpenChange, arrival, roomTypeId, onCreated
             : undefined
         }
       />
-      <SelectField label="Booked through" value={channel} onChange={set('channel')} options={options.channels.filter((entry) => entry !== WALK_IN).map((entry) => ({ value: entry, label: entry }))} error={errors.channel?.message} />
+      {walkIn ? null : <SelectField label="Booked through" value={channel} onChange={set('channel')} options={options.channels.filter((entry) => entry !== WALK_IN).map((entry) => ({ value: entry, label: entry }))} error={errors.channel?.message} />}
       <Field label="Requests" error={errors.requests?.message} hint="A quiet room, a cot, a late arrival. Optional.">
         {(control) => <Input {...control} autoComplete="off" className="max-md:h-11" {...form.register('requests')} />}
       </Field>

@@ -2,16 +2,15 @@ import { addDays, format } from 'date-fns'
 
 import { formatDate } from '@/core/format'
 import type { FlowStatus, FlowTransition, Tone } from '@/design/patterns'
-import type { HotelReservationView } from '@/data/repositories'
+import type { HotelReservationView, RoomView } from '@/data/repositories'
 
 /**
- * The words of a hotel reservation (Hotel PRD 4). The shared patterns draw
- * whatever they are given: the statuses, the steps between them and their
- * tones are data, and this is it.
+ * The words of a hotel reservation and a room (Hotel PRD 4 and 5). The shared
+ * patterns draw whatever they are given: the statuses, the steps between them
+ * and their tones are data, and this is it.
  *
- * The original also has "In house" and "Checked out", and the words of a
- * room's cleaning status and of a room to clean. They come back with the
- * slices that record arrivals, departures and housekeeping.
+ * The original also has the words of a room to clean and of a payment. They
+ * come back with housekeeping and the guest's bill.
  */
 
 type ReservationStatus = HotelReservationView['status']
@@ -19,22 +18,40 @@ type ReservationStatus = HotelReservationView['status']
 export const RESERVATION_STATUS: Record<ReservationStatus, { label: string; tone: Tone }> = {
   booked: { label: 'Pending confirmation', tone: 'warn' },
   confirmed: { label: 'Confirmed', tone: 'accent' },
+  'in-house': { label: 'In house', tone: 'good' },
+  'checked-out': { label: 'Checked out', tone: 'neutral' },
   'no-show': { label: 'No-show', tone: 'bad' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
 }
 
 export const RESERVATION_STATUSES: FlowStatus[] = (Object.keys(RESERVATION_STATUS) as ReservationStatus[]).map((id) => ({ id, ...RESERVATION_STATUS[id] }))
 
-/** The normal course of a reservation so far, drawn as steps. */
-export const RESERVATION_PATH: ReservationStatus[] = ['booked', 'confirmed']
+/** The normal course of a stay, drawn as steps. */
+export const RESERVATION_PATH: ReservationStatus[] = ['booked', 'confirmed', 'in-house', 'checked-out']
 
 export const RESERVATION_TRANSITIONS: FlowTransition[] = [
   { from: 'booked', to: 'confirmed', label: 'Confirm', emphasis: 'primary' },
+  { from: 'booked', to: 'in-house', label: 'Check in' },
   { from: 'booked', to: 'no-show', label: 'Mark as no-show' },
   { from: 'booked', to: 'cancelled', label: 'Cancel reservation', emphasis: 'destructive' },
+  { from: 'confirmed', to: 'in-house', label: 'Check in', emphasis: 'primary' },
   { from: 'confirmed', to: 'no-show', label: 'Mark as no-show' },
   { from: 'confirmed', to: 'cancelled', label: 'Cancel reservation', emphasis: 'destructive' },
+  { from: 'in-house', to: 'checked-out', label: 'Check out', emphasis: 'primary' },
 ]
+
+type RoomStatus = RoomView['status']
+
+/** Ready rooms read as good, rooms that need work as a warning, a room that cannot be sold as bad. */
+export const ROOM_STATUS: Record<RoomStatus, { label: string; tone: Tone; hint: string }> = {
+  occupied: { label: 'Occupied', tone: 'accent', hint: 'A guest is in the room' },
+  inspected: { label: 'Inspected', tone: 'good', hint: 'Cleaned and checked: ready for a guest' },
+  clean: { label: 'Clean', tone: 'good', hint: 'Cleaned: ready for a guest' },
+  dirty: { label: 'Dirty', tone: 'warn', hint: 'Needs a clean before the next guest' },
+  'out-of-order': { label: 'Out of order', tone: 'bad', hint: 'Cannot be sold' },
+}
+
+export const ROOM_STATUSES = Object.keys(ROOM_STATUS) as RoomStatus[]
 
 /** Days are chosen from a list, written day first: a native date field writes them the way the browser likes. */
 export const DATE_PARAM = 'yyyy-MM-dd'

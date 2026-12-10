@@ -1,22 +1,34 @@
 import { format, parse } from 'date-fns'
 
 import { apiGet, apiPost } from '../api/http'
-import type { BookingOptionsResponse, PriceResponse, ReservationResponse, ReservationsResponse, RoomBoardResponse, RoomChoicesResponse } from '../api/types'
+import type {
+  BookingOptionsResponse,
+  FrontDeskResponse,
+  PriceResponse,
+  ReservationResponse,
+  ReservationsResponse,
+  RoomBoardEntryResponse,
+  RoomBoardResponse,
+  RoomChoicesResponse,
+  RoomDetailResponse,
+  RoomOutOfOrderResponse,
+  RoomStatusResponse,
+} from '../api/types'
 
 import { withSentences } from './errors'
 
 /**
- * A hotel's rooms and reservations, read from and written to the
+ * A hotel's rooms, reservations and front desk, read from and written to the
  * accommodation module of this system.
  *
  * The views keep the shapes the screens were built for in the original
  * frontend, with three differences that follow from what the server holds
- * so far (ADR 0024, slice 1):
+ * so far (ADR 0024, the first two slices):
  *
- * - No balance, no check-in or check-out time and no guest profile on a
- *   reservation; no cleaning status on a room. Those arrive with the slices
- *   that record them. A field the server does not hold is left out, never
- *   invented.
+ * - No balance and no guest profile on a reservation, no expected time of
+ *   arrival, and of a room no maintenance, cleans or lost property. Those
+ *   arrive with the slices that record them. A field the server does not
+ *   hold is left out, never invented.
  * - A reservation is read and changed by the venue's id and its own, where
  *   the original needed only its own.
  * - `history[].by` is a user's id, not a name: the server has no directory
@@ -53,6 +65,16 @@ const REFUSALS = {
   StatusChangeNotAllowed: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')} and cannot be changed.`,
   TooEarlyForNoShow: 'A guest can be marked as a no-show from the day of arrival.',
   ReservationHoldsNoRoom: 'This reservation no longer holds a room.',
+  TooEarlyForCheckIn: 'A guest can be checked in from the day of arrival.',
+  StayHasEnded: 'No night of this stay is left. Mark the guest as a no-show and take a new reservation.',
+  RoomOutOfOrder: (answer: Record<string, unknown>) => `Room ${String(answer.number)} is out of order.`,
+  RoomOccupied: (answer: Record<string, unknown>) => `A guest is in room ${String(answer.number)}. Check them out or move them first.`,
+  RoomNotReady: (answer: Record<string, unknown>) => `Room ${String(answer.number)} is not ready: it is ${String(answer.housekeepingStatus)}.`,
+  RoomHoldsCannotMove: (answer: Record<string, unknown>) => {
+    const codes = Array.isArray(answer.reservations) ? answer.reservations.map((entry: { code?: unknown }) => String(entry.code)) : []
+    return `Nothing was changed. No other room of the type is free for ${codes.length === 1 ? `reservation ${codes[0]}` : `reservations ${codes.join(', ')}`}. Move or cancel ${codes.length === 1 ? 'it' : 'them'} first.`
+  },
+  room_not_found: 'The room was not found. It may belong to another property.',
   reservation_not_found: 'The reservation was not found. It may belong to another property.',
   BusinessUnitInactive: 'This property is closed, so nothing can be changed.',
   module_not_enabled: 'Rooms and reservations are switched off for this property.',
@@ -84,6 +106,8 @@ export interface HotelReservationView {
   channel: string
   status: HotelReservationStatus
   requests?: string
+  checkedInAt?: Date
+  checkedOutAt?: Date
   /** `by` is a user's id. */
   history: { status: HotelReservationStatus; at: Date; by: string; note?: string }[]
 }
@@ -112,6 +136,8 @@ export function reservationViewOf(reservation: ReservationResponse): HotelReserv
     channel: reservation.channel,
     status: reservation.status,
     ...(reservation.requests === null ? {} : { requests: reservation.requests }),
+    ...(reservation.checkedInAt === null ? {} : { checkedInAt: new Date(reservation.checkedInAt) }),
+    ...(reservation.checkedOutAt === null ? {} : { checkedOutAt: new Date(reservation.checkedOutAt) }),
     history: reservation.history.map((event) => ({
       status: event.status,
       at: new Date(event.at),
@@ -121,34 +147,105 @@ export function reservationViewOf(reservation: ReservationResponse): HotelReserv
   }
 }
 
-/** A room as the reception sees it. There is no cleaning status yet. */
+export type RoomStatus = RoomStatusResponse
+
+/** A room as the reception sees it. */
 export interface RoomView {
   id: string
   number: string
   floor: number
   typeId: string
   typeName: string
-  /** The reservation that holds the room for tonight. The guest may not have arrived: arrivals are not recorded yet. */
-  heldTonight?: { reservationId: string; guestName: string; departure: Date }
-  /** The next reservation that will hold the room, arriving after today. */
+  /** Occupied when a guest is checked in to it; otherwise how clean it is, or out of order. */
+  status: RoomStatus
+  outOfOrder?: { since: Date; reason: string }
+  /** The guest in the room now. */
+  guest?: { reservationId: string; guestName: string; departure: Date }
+  /** The next guest due into the room, when that is today or was earlier and they have not come. */
+  arrivingToday?: { reservationId: string; guestName: string }
+  /** The next reservation that holds the room and whose guest has not come. */
   nextArrival?: { reservationId: string; guestName: string; arrival: Date }
 }
 
-/** From the API's room board to the views the screens read. Exported for its test. */
-export function roomViewsOf(board: RoomBoardResponse): RoomView[] {
-  return board.rooms.map((room) => ({
+/** From the API's room to the view the screens read. `today` is the venue's own date, as the server read it. */
+function roomViewOf(room: RoomBoardEntryResponse, today: Date): RoomView {
+  const next = room.next === null ? undefined : { reservationId: room.next.reservationId, guestName: room.next.guestName, arrival: fromWire(room.next.arrival) }
+  return {
     id: room.id,
     number: room.number,
     floor: room.floor,
     typeId: room.roomTypeId,
     typeName: room.roomTypeName,
-    ...(room.tonight === null ? {} : { heldTonight: { reservationId: room.tonight.reservationId, guestName: room.tonight.guestName, departure: fromWire(room.tonight.departure) } }),
-    ...(room.next === null ? {} : { nextArrival: { reservationId: room.next.reservationId, guestName: room.next.guestName, arrival: fromWire(room.next.arrival) } }),
-  }))
+    status: room.status,
+    ...(room.outOfOrder === null ? {} : { outOfOrder: { since: new Date(room.outOfOrder.since), reason: room.outOfOrder.reason } }),
+    ...(room.guest === null ? {} : { guest: { reservationId: room.guest.reservationId, guestName: room.guest.guestName, departure: fromWire(room.guest.departure) } }),
+    ...(next && next.arrival <= today ? { arrivingToday: { reservationId: next.reservationId, guestName: next.guestName } } : {}),
+    ...(next ? { nextArrival: next } : {}),
+  }
 }
 
-/** Every room of the venue in door-number order, with who holds it tonight and who holds it next. */
+/** From the API's room board to the views the screens read. Exported for its test. */
+export function roomViewsOf(board: RoomBoardResponse): RoomView[] {
+  const today = fromWire(board.today)
+  return board.rooms.map((room) => roomViewOf(room, today))
+}
+
+/** Every room of the venue in door-number order, with its status, the guest in it and who is due next. */
 export const listRooms = async (unitId: string): Promise<RoomView[]> => roomViewsOf(await apiGet<RoomBoardResponse>(`${accommodation(unitId)}/room-board`))
+
+export interface RoomDetailView extends RoomView {
+  /** Recent and coming stays, newest first. */
+  stays: { reservationId: string; code: string; guestName: string; arrival: Date; departure: Date; status: HotelReservationStatus }[]
+}
+
+/** From the API's room with its stays to the view the drawer reads. Exported for its test. */
+export function roomDetailViewOf(answer: RoomDetailResponse): RoomDetailView {
+  return {
+    ...roomViewOf(answer.room, fromWire(answer.today)),
+    stays: answer.stays.map((stay) => ({ ...stay, arrival: fromWire(stay.arrival), departure: fromWire(stay.departure) })),
+  }
+}
+
+/** One room with its stays. */
+export const getRoom = async (unitId: string, roomId: string): Promise<RoomDetailView> =>
+  roomDetailViewOf(await apiGet<RoomDetailResponse>(`${accommodation(unitId)}/room-board/${encodeURIComponent(roomId)}`))
+
+export interface FrontDeskView {
+  /** The venue's own date. */
+  date: Date
+  /** Due and not yet in: today's arrivals, and anyone who was due earlier and has not come. */
+  arrivals: HotelReservationView[]
+  /** Everyone in the house, by room. */
+  inHouse: HotelReservationView[]
+  /** In the house and due out: their stay ends today, or ended earlier. */
+  departures: HotelReservationView[]
+  counts: { arrivalsDue: number; arrived: number; departuresDue: number; departed: number; inHouse: number; roomsReady: number }
+  /** `occupancy`: occupied rooms as a share of the rooms that are not out of order. */
+  rooms: { total: number; occupied: number; outOfOrder: number; occupancy: number }
+}
+
+/** From the API's front desk to the view the screen reads. Exported for its test. */
+export function frontDeskViewOf(desk: FrontDeskResponse): FrontDeskView {
+  const { total, occupied, outOfOrder, ready } = desk.rooms
+  return {
+    date: fromWire(desk.today),
+    arrivals: desk.arrivals.map(reservationViewOf),
+    inHouse: desk.inHouse.map(reservationViewOf),
+    departures: desk.departures.map(reservationViewOf),
+    counts: {
+      arrivalsDue: desk.arrivals.length,
+      arrived: desk.checkedInToday,
+      departuresDue: desk.departures.length,
+      departed: desk.checkedOutToday,
+      inHouse: desk.inHouse.length,
+      roomsReady: ready,
+    },
+    rooms: { total, occupied, outOfOrder, occupancy: occupied / Math.max(1, total - outOfOrder) },
+  }
+}
+
+/** Front desk: who is due in, who is in the house and who is due out, and how full the house is. */
+export const getFrontDesk = async (unitId: string): Promise<FrontDeskView> => frontDeskViewOf(await apiGet<FrontDeskResponse>(`${accommodation(unitId)}/front-desk`))
 
 /** More pages than this means something is wrong with the cursor, not that a hotel has 10,000 reservations in three months. */
 const MAX_PAGES = 50
@@ -179,16 +276,21 @@ export interface RoomChoiceView {
   id: string
   number: string
   floor: number
+  status: RoomStatus
+  /** Clean or inspected, with nobody in it: a guest can go in now. */
+  ready: boolean
   /** The room the reservation holds. */
   held: boolean
 }
 
-/** The room a reservation holds, and the rooms of its type that are free for its nights. */
+/** The room a reservation holds, and the rooms of its type that are free for its nights, each with what it shows now. */
 export const listRoomChoices = async (unitId: string, reservationId: string): Promise<RoomChoiceView[]> =>
   (await apiGet<RoomChoicesResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/room-choices`)).rooms.map((room) => ({
     id: room.id,
     number: room.number,
     floor: room.floor,
+    status: room.status,
+    ready: room.ready,
     held: room.held,
   }))
 
@@ -288,3 +390,45 @@ export const changeReservationRoom = async (unitId: string, reservationId: strin
   reservationViewOf(
     await withSentences(() => apiPost<ReservationResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/room`, { roomId }), REFUSALS),
   )
+
+const reservationAction = <Answer>(unitId: string, reservationId: string, action: string, body: Record<string, unknown>): Promise<Answer> =>
+  withSentences(() => apiPost<Answer>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/${action}`, body), REFUSALS)
+const roomAction = <Answer>(unitId: string, roomId: string, action: string, body: Record<string, unknown> = {}): Promise<Answer> =>
+  withSentences(() => apiPost<Answer>(`${accommodation(unitId)}/rooms/${encodeURIComponent(roomId)}/${action}`, body), REFUSALS)
+
+/**
+ * Checks a guest in: the reservation becomes in-house, in the room it holds
+ * or in another ready room of its type. No identity document is recorded and
+ * nobody is told; guest registration is not built yet.
+ */
+export async function checkInGuest(unitId: string, reservationId: string, options: { roomId?: string; note?: string } = {}): Promise<HotelReservationView> {
+  const note = options.note?.trim()
+  return reservationViewOf(await reservationAction<ReservationResponse>(unitId, reservationId, 'check-in', { ...(options.roomId ? { roomId: options.roomId } : {}), ...(note ? { note } : {}) }))
+}
+
+/** Checks a guest out: the stay is closed and the room is dirty. No bill is looked at; the guest's bill is not built yet. */
+export async function checkOutGuest(unitId: string, reservationId: string, options: { note?: string } = {}): Promise<HotelReservationView> {
+  const note = options.note?.trim()
+  return reservationViewOf(await reservationAction<ReservationResponse>(unitId, reservationId, 'check-out', note ? { note } : {}))
+}
+
+/**
+ * Takes a room out of order. Every reservation that holds it is moved to
+ * another room of its type, and `moved` says where; if one cannot be moved
+ * the server changes nothing and the refusal names it.
+ */
+export async function setRoomOutOfOrder(unitId: string, roomId: string, options: { reason: string }): Promise<{ room: RoomView; moved: { reservationId: string; code: string; toRoomNumber: string }[] }> {
+  const answer = await roomAction<RoomOutOfOrderResponse>(unitId, roomId, 'out-of-order', { reason: options.reason.trim() })
+  // The server read the room for its own today; a room that has just gone out of order has nobody due into it.
+  return { room: roomViewOf(answer.room, new Date()), moved: answer.moved }
+}
+
+/** Puts a room back in service: it needs a clean before a guest can have it. */
+export const returnRoomToService = async (unitId: string, roomId: string): Promise<RoomView> => roomViewOf(await roomAction<RoomBoardEntryResponse>(unitId, roomId, 'return-to-service'), new Date())
+
+/**
+ * Says that a room has been cleaned, so that a guest can be checked in to it.
+ * Housekeeping will do this when it is built; until then the reception does.
+ */
+export const markRoomClean = async (unitId: string, roomId: string): Promise<RoomView> =>
+  roomViewOf(await roomAction<RoomBoardEntryResponse>(unitId, roomId, 'housekeeping-status', { status: 'clean' }), new Date())

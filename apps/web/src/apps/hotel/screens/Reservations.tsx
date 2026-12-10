@@ -4,7 +4,7 @@ import { CalendarPlus } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import { demoNow, formatDate, formatDayMonth, formatMoney, weekStart } from '@/core/format'
+import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney, weekStart } from '@/core/format'
 import { DataTable, PageHeader, RecordDrawer, ReservationStatusFlow, SchedulerGrid, StatusChip, SummaryFacts, type DataTableColumn, type FlowTransition } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Label } from '@/design/ui/label'
@@ -12,8 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { changeReservationRoom, getHotelBookingOptions, getHotelReservation, listHotelReservations, listRoomChoices, listRooms, setHotelReservationStatus, type HotelReservationView } from '@/data/repositories'
 import { ModuleTabs, actionMessage, countOf, loadError, statusOf, statusOfAll, useRecordParam, useUnit } from '@/modules/shared'
 
-import { NewReservationDialog } from '../components/StayDialogs'
-import { DATE_PARAM, RESERVATION_PATH, RESERVATION_STATUS, RESERVATION_STATUSES, RESERVATION_TRANSITIONS, dayLabel, guestsOf } from '../lib/labels'
+import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
+import { DATE_PARAM, RESERVATION_PATH, RESERVATION_STATUS, RESERVATION_STATUSES, RESERVATION_TRANSITIONS, ROOM_STATUS, dayLabel, guestsOf } from '../lib/labels'
 
 /** The chart shows two weeks at a time. */
 const CHART_DAYS = 14
@@ -26,17 +26,18 @@ const SYSTEM_USER = '00000000-0000-0000-0000-000000000001'
 /**
  * Reservations (spec 8.4): the booking chart, rooms by days on the shared
  * SchedulerGrid, and the list. A reservation opens in a drawer with its status
- * flow and the room change.
+ * flow and the room change; check-in and check-out open their dialogs.
  *
- * The original also checks a guest in and out from here, links to the guest's
- * bill and profile, shows what is owed, and blocks a room that is out of
- * order on the chart. None of that is recorded yet (ADR 0024), so none of it
- * is on the screen; it comes back slice by slice.
+ * The original also links to the guest's bill and profile and shows what is
+ * owed. None of that is recorded yet (ADR 0024), so none of it is on the
+ * screen; it comes back with the guest's bill.
  */
 export function Reservations() {
   const { unitId, unitName, labelOf, may, sees } = useUnit()
   const today = startOfDay(demoNow())
   const [recordId, setRecord] = useRecordParam()
+  const [checkIn, setCheckIn] = useRecordParam('checkin')
+  const [checkOut, setCheckOut] = useRecordParam('checkout')
   const [creating, setCreating] = useState<{ arrival?: Date; roomTypeId?: string } | null>(null)
   const [from, setFrom] = useState(() => format(addDays(today, -1), DATE_PARAM))
   const [floor, setFloor] = useState(ALL_FLOORS)
@@ -135,22 +136,28 @@ export function Reservations() {
         label={`Booking chart from ${formatDate(start)}: rooms by days`}
         resourceHeader="Room"
         resources={shown.map((room) => ({ id: room.id, label: room.number, sublabel: room.typeName, group: `Floor ${room.floor}` }))}
-        items={placed.map((entry) => ({
-          id: entry.id,
-          resourceId: entry.roomId,
-          start: atHour(entry.arrival, 14),
-          end: atHour(entry.departure, 11),
-          label: names ? entry.guestName : entry.code,
-          statusLabel: RESERVATION_STATUS[entry.status].label,
-          tone: RESERVATION_STATUS[entry.status].tone,
-        }))}
+        items={[
+          ...placed.map((entry) => ({
+            id: entry.id,
+            resourceId: entry.roomId,
+            start: atHour(entry.arrival, 14),
+            end: atHour(entry.departure, 11),
+            label: names ? entry.guestName : entry.code,
+            statusLabel: RESERVATION_STATUS[entry.status].label,
+            tone: RESERVATION_STATUS[entry.status].tone,
+          })),
+          // A room that cannot be sold is blocked from the day it went out of order.
+          ...shown
+            .filter((room) => room.status === 'out-of-order')
+            .map((room) => ({ id: `out:${room.id}`, resourceId: room.id, start: room.outOfOrder?.since ?? start, end, label: 'Out of order', statusLabel: room.outOfOrder?.reason ?? ROOM_STATUS['out-of-order'].label, tone: ROOM_STATUS['out-of-order'].tone })),
+        ]}
         start={start}
         columns={CHART_DAYS}
         step="day"
         now={today >= start && today < end ? demoNow() : undefined}
-        legend={RESERVATION_PATH.map((id) => ({ label: RESERVATION_STATUS[id].label, tone: RESERVATION_STATUS[id].tone }))}
+        legend={[...RESERVATION_PATH.map((id) => ({ label: RESERVATION_STATUS[id].label, tone: RESERVATION_STATUS[id].tone })), { label: ROOM_STATUS['out-of-order'].label, tone: ROOM_STATUS['out-of-order'].tone }]}
         selectedItemId={recordId ?? undefined}
-        onItemSelect={(item) => setRecord(item.id)}
+        onItemSelect={(item) => (item.id.startsWith('out:') ? undefined : setRecord(item.id))}
         onSlotSelect={canCreate ? (slot) => (slot.start >= today ? setCreating({ arrival: startOfDay(slot.start), roomTypeId: shown.find((room) => room.id === slot.resourceId)?.typeId }) : undefined) : undefined}
         status={statusOfAll(rooms, book)}
         error={loadError('The booking chart', rooms, book)}
@@ -205,7 +212,9 @@ export function Reservations() {
         ]}
       />
 
-      <ReservationDrawer reservationId={recordId} onClose={() => setRecord(null)} />
+      <ReservationDrawer reservationId={recordId} onClose={() => setRecord(null)} onCheckIn={setCheckIn} onCheckOut={setCheckOut} />
+      <CheckInDialog reservationId={checkIn} onClose={() => setCheckIn(null)} />
+      <CheckOutDialog reservationId={checkOut} onClose={() => setCheckOut(null)} />
       {canCreate ? (
         <NewReservationDialog
           open={creating !== null}
@@ -222,7 +231,7 @@ export function Reservations() {
   )
 }
 
-function ReservationDrawer({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
+function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { reservationId: string | null; onClose: () => void; onCheckIn: (id: string) => void; onCheckOut: (id: string) => void }) {
   const { unitId, may, userId, userName } = useUnit()
   const queryClient = useQueryClient()
   const today = startOfDay(demoNow())
@@ -230,18 +239,20 @@ function ReservationDrawer({ reservationId, onClose }: { reservationId: string |
   const reservation = query.data
   const status = reservation ? RESERVATION_STATUS[reservation.status] : undefined
   const canEdit = may('edit', 'reservations')
-  const holdsRoom = reservation ? reservation.status === 'booked' || reservation.status === 'confirmed' : false
+  const holdsRoom = reservation ? reservation.status === 'booked' || reservation.status === 'confirmed' || reservation.status === 'in-house' : false
   // The server records who by their id and has no directory of names: the screen can name the reader and the seed.
   const nameOf = (id: string) => (id === userId ? userName : id === SYSTEM_USER ? 'Sample data' : 'Another user')
 
   const allowed = (transition: FlowTransition) => {
     if (!reservation || !canEdit) return false
-    // A no-show is only known from the day of arrival.
-    if (transition.to === 'no-show') return reservation.arrival <= today
+    // A guest is checked in from the day of arrival; a no-show is only known then too.
+    if (transition.to === 'in-house' || transition.to === 'no-show') return reservation.arrival <= today
     return true
   }
   const move = async (transition: FlowTransition) => {
     if (!reservation) return
+    if (transition.to === 'in-house') return onCheckIn(reservation.id)
+    if (transition.to === 'checked-out') return onCheckOut(reservation.id)
     try {
       const moved = await setHotelReservationStatus(unitId, reservation.id, transition.to as 'confirmed' | 'cancelled' | 'no-show')
       // Cancelling frees a room: the chart, the list and the rooms all change.
@@ -271,6 +282,8 @@ function ReservationDrawer({ reservationId, onClose }: { reservationId: string |
                 { label: holdsRoom ? 'Room' : 'Room held', value: `${reservation.roomNumber} · ${reservation.roomTypeName}` },
                 { label: 'Rate', value: `${reservation.ratePlanName} · ${formatMoney(reservation.rate)} a night with VAT` },
                 { label: 'Channel', value: reservation.channel },
+                ...(reservation.checkedInAt ? [{ label: 'Checked in', value: formatDateTime(reservation.checkedInAt) }] : []),
+                ...(reservation.checkedOutAt ? [{ label: 'Checked out', value: formatDateTime(reservation.checkedOutAt) }] : []),
                 ...(reservation.guestEmail ? [{ label: 'Email', value: reservation.guestEmail }] : []),
               ]}
             />
@@ -298,7 +311,9 @@ function ChangeRoom({ reservation }: { reservation: HotelReservationView }) {
   const queryClient = useQueryClient()
   const [roomId, setRoomId] = useState('')
   const choices = useQuery({ queryKey: ['unit', unitId, 'hotel-reservation', reservation.id, 'room-choices'], queryFn: () => listRoomChoices(unitId, reservation.id) })
-  const others = (choices.data ?? []).filter((room) => !room.held)
+  const inHouse = reservation.status === 'in-house'
+  // A guest who is in the house can only move into a room that is ready.
+  const others = (choices.data ?? []).filter((room) => !room.held && (!inHouse || room.ready))
   const move = useMutation({
     mutationFn: () => changeReservationRoom(unitId, reservation.id, roomId),
     onSuccess: async (moved) => {
@@ -318,7 +333,7 @@ function ChangeRoom({ reservation }: { reservation: HotelReservationView }) {
           <SelectContent>
             {others.map((room) => (
               <SelectItem key={room.id} value={room.id}>
-                {`Room ${room.number} · floor ${room.floor}`}
+                {`Room ${room.number} · floor ${room.floor} · ${ROOM_STATUS[room.status].label.toLowerCase()}`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -329,7 +344,7 @@ function ChangeRoom({ reservation }: { reservation: HotelReservationView }) {
           </Button>
         ) : null}
       </div>
-      <p className="text-sm text-muted-foreground">Rooms of the same type that are free for the whole stay.</p>
+      <p className="text-sm text-muted-foreground">{inHouse ? 'Rooms of the same type that are ready. The room the guest leaves is dirty until it is marked clean.' : 'Rooms of the same type that are free for the whole stay.'}</p>
     </div>
   )
 }

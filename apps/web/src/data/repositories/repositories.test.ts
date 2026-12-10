@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, TradingDayResponse } from '../api/types'
+import type { ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, nightlyRateOf, reservationViewOf, roomViewsOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
@@ -109,6 +109,8 @@ describe('module switches', () => {
   it('knows a hotel\'s reservations from a restaurant\'s', () => {
     expect(hasServerSwitch('reservations', 'hotel')).toBe(true)
     expect(hasServerSwitch('rooms', 'hotel')).toBe(true)
+    expect(hasServerSwitch('front-desk', 'hotel')).toBe(true)
+    expect(hasServerSwitch('front-desk', 'restaurant')).toBe(false)
     // The same name in another application is another module, with no backend yet.
     expect(hasServerSwitch('reservations', 'restaurant')).toBe(false)
     expect(hasServerSwitch('reservations')).toBe(false)
@@ -160,7 +162,7 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'reservations', 'rooms'] })
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms'] })
   })
 
   it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant', () => {
@@ -362,6 +364,8 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     channel: 'Direct website',
     requests: null,
     status: 'confirmed',
+    checkedInAt: null,
+    checkedOutAt: null,
     history: [{ status: 'confirmed', at: '2026-12-10T09:00:00.000Z', by: 'user-1', note: null }],
   }
 
@@ -376,27 +380,90 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     expect('guestEmail' in view).toBe(false)
     expect('requests' in view).toBe(false)
     expect('balance' in view).toBe(false)
+    expect('checkedInAt' in view).toBe(false)
   })
 
-  it('reads a room with who holds it tonight and who holds it next, and no status', () => {
+  it('reads the moments of a stay once the guest has come and gone', () => {
+    const gone = reservationViewOf({ ...reservation, status: 'checked-out', checkedInAt: '2026-12-12T14:30:00.000Z', checkedOutAt: '2026-12-14T08:15:00.000Z' })
+    expect(gone.status).toBe('checked-out')
+    expect(gone.checkedInAt).toEqual(new Date('2026-12-12T14:30:00.000Z'))
+    expect(gone.checkedOutAt).toEqual(new Date('2026-12-14T08:15:00.000Z'))
+  })
+
+  const hold = (reservationId: string, guestName: string, arrival: string, departure: string, status: 'confirmed' | 'in-house' = 'confirmed') => ({
+    reservationId,
+    code: `R-${reservationId}`,
+    guestName,
+    arrival,
+    departure,
+    status,
+  })
+  const room = (number: string, overrides: Partial<RoomBoardEntryResponse> = {}): RoomBoardEntryResponse => ({
+    id: `room-${number}`,
+    number,
+    floor: 1,
+    roomTypeId: 'double',
+    roomTypeName: 'Standard Double',
+    isActive: true,
+    status: 'clean',
+    housekeepingStatus: 'clean',
+    outOfOrder: null,
+    guest: null,
+    next: null,
+    ...overrides,
+  })
+
+  it('reads a room with its status, the guest in it and who is due next', () => {
     const rooms = roomViewsOf({
       today: '2026-12-10',
       rooms: [
-        {
-          id: 'room-101',
-          number: '101',
-          floor: 1,
-          roomTypeId: 'double',
-          roomTypeName: 'Standard Double',
-          tonight: { reservationId: 'res-1', code: 'R-00001', guestName: 'Ana Anić', arrival: '2026-12-10', departure: '2026-12-12' },
-          next: { reservationId: 'res-2', code: 'R-00002', guestName: 'Ivo Ivić', arrival: '2026-12-12', departure: '2026-12-13' },
-        },
-        { id: 'room-102', number: '102', floor: 1, roomTypeId: 'double', roomTypeName: 'Standard Double', tonight: null, next: null },
+        room('101', { status: 'occupied', guest: hold('1', 'Ana Anić', '2026-12-08', '2026-12-12', 'in-house'), next: hold('2', 'Ivo Ivić', '2026-12-12', '2026-12-13') }),
+        // Due today, and due yesterday and not come: both are "arriving today" for the desk.
+        room('102', { next: hold('3', 'Danas', '2026-12-10', '2026-12-11') }),
+        room('103', { status: 'dirty', housekeepingStatus: 'dirty', next: hold('4', 'Kasni', '2026-12-09', '2026-12-11') }),
+        room('104', { status: 'out-of-order', outOfOrder: { since: '2026-12-09T08:00:00.000Z', reason: 'Leak', by: 'user-1' } }),
+        room('105'),
       ],
     })
-    expect(rooms[0]).toMatchObject({ number: '101', typeName: 'Standard Double', heldTonight: { guestName: 'Ana Anić' }, nextArrival: { guestName: 'Ivo Ivić' } })
-    expect(rooms[0]?.heldTonight?.departure.getDate()).toBe(12)
-    expect(rooms[1]).toEqual({ id: 'room-102', number: '102', floor: 1, typeId: 'double', typeName: 'Standard Double' })
+    expect(rooms[0]).toMatchObject({ number: '101', typeName: 'Standard Double', status: 'occupied', guest: { guestName: 'Ana Anić' }, nextArrival: { guestName: 'Ivo Ivić' } })
+    expect(rooms[0]?.guest?.departure.getDate()).toBe(12)
+    expect('arrivingToday' in (rooms[0] ?? {})).toBe(false)
+    expect(rooms[1]?.arrivingToday).toEqual({ reservationId: '3', guestName: 'Danas' })
+    expect(rooms[2]).toMatchObject({ status: 'dirty', arrivingToday: { guestName: 'Kasni' } })
+    // Who set it out of order is a user's id and stays on the server's side of the view.
+    expect(rooms[3]).toMatchObject({ status: 'out-of-order', outOfOrder: { since: new Date('2026-12-09T08:00:00.000Z'), reason: 'Leak' } })
+    expect(rooms[4]).toEqual({ id: 'room-105', number: '105', floor: 1, typeId: 'double', typeName: 'Standard Double', status: 'clean' })
+  })
+
+  it('reads one room with its stays as local days', () => {
+    const detail = roomDetailViewOf({
+      today: '2026-12-10',
+      room: room('101', { status: 'dirty', housekeepingStatus: 'dirty' }),
+      stays: [{ reservationId: 'res-9', code: 'R-00009', guestName: 'Bila', arrival: '2026-12-08', departure: '2026-12-10', status: 'checked-out' }],
+    })
+    expect(detail.status).toBe('dirty')
+    expect(detail.stays).toEqual([{ reservationId: 'res-9', code: 'R-00009', guestName: 'Bila', arrival: new Date(2026, 11, 8), departure: new Date(2026, 11, 10), status: 'checked-out' }])
+  })
+
+  it('reads the front desk: who is due, in and due out, and how full the house is', () => {
+    const inHouse = { ...reservation, id: 'res-2', status: 'in-house' as const, checkedInAt: '2026-12-09T15:00:00.000Z' }
+    const desk = frontDeskViewOf({
+      today: '2026-12-10',
+      arrivals: [reservation],
+      inHouse: [inHouse],
+      departures: [inHouse],
+      checkedInToday: 3,
+      checkedOutToday: 2,
+      rooms: { total: 24, ready: 9, occupied: 11, outOfOrder: 2 },
+    })
+    expect(desk.date).toEqual(new Date(2026, 11, 10))
+    expect(desk.arrivals.map((entry) => entry.id)).toEqual(['res-1'])
+    expect(desk.inHouse[0]).toMatchObject({ id: 'res-2', status: 'in-house', rate: 143.96 })
+    expect(desk.counts).toEqual({ arrivalsDue: 1, arrived: 3, departuresDue: 1, departed: 2, inHouse: 1, roomsReady: 9 })
+    // Of the rooms that can be let: eleven of twenty-two.
+    expect(desk.rooms).toEqual({ total: 24, occupied: 11, outOfOrder: 2, occupancy: 0.5 })
+    // A hotel with every room out of order does not divide by nothing.
+    expect(frontDeskViewOf({ today: '2026-12-10', arrivals: [], inHouse: [], departures: [], checkedInToday: 0, checkedOutToday: 0, rooms: { total: 2, ready: 0, occupied: 0, outOfOrder: 2 } }).rooms.occupancy).toBe(0)
   })
 
   it('offers room types in whole currency units and rate plans in percent', () => {

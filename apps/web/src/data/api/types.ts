@@ -127,10 +127,14 @@ export interface ReservationResponse {
   rate: PriceResponse
   channel: string
   requests: string | null
-  status: 'booked' | 'confirmed' | 'cancelled' | 'no-show'
+  status: ReservationStatusResponse
+  /** The moments of check-in and check-out: set once the guest is in the house, and once they have left. */
+  checkedInAt: string | null
+  checkedOutAt: string | null
   /** Every status it had. `by` is a user's id. */
-  history: { status: 'booked' | 'confirmed' | 'cancelled' | 'no-show'; at: string; by: string; note: string | null }[]
+  history: { status: ReservationStatusResponse; at: string; by: string; note: string | null }[]
 }
+export type ReservationStatusResponse = 'booked' | 'confirmed' | 'in-house' | 'checked-out' | 'cancelled' | 'no-show'
 export interface ReservationsResponse {
   reservations: ReservationResponse[]
   nextCursor: string | null
@@ -151,15 +155,58 @@ export interface RoomHoldResponse {
   guestName: string
   arrival: string
   departure: string
+  status: ReservationStatusResponse
 }
-/** GET .../accommodation/room-board: each room with who holds it tonight and who holds it next. */
+/** The one status a room shows. `occupied` is worked out from the guest in it; nobody sets it. */
+export type RoomStatusResponse = 'occupied' | 'inspected' | 'clean' | 'dirty' | 'out-of-order'
+/** A room as the reception sees it: an entry of the room board, and the answer to every change of a room's state. */
+export interface RoomBoardEntryResponse {
+  id: string
+  number: string
+  floor: number
+  roomTypeId: string
+  roomTypeName: string
+  isActive: boolean
+  status: RoomStatusResponse
+  housekeepingStatus: 'clean' | 'inspected' | 'dirty'
+  outOfOrder: { since: string; reason: string; by: string } | null
+  /** The reservation whose guest is in the room. */
+  guest: RoomHoldResponse | null
+  /** The next reservation due into the room: today, later, or late. */
+  next: RoomHoldResponse | null
+}
+/** GET .../accommodation/room-board */
 export interface RoomBoardResponse {
   /** The venue's own calendar date the board was read for. */
   today: string
-  rooms: { id: string; number: string; floor: number; roomTypeId: string; roomTypeName: string; tonight: RoomHoldResponse | null; next: RoomHoldResponse | null }[]
+  rooms: RoomBoardEntryResponse[]
+}
+/** GET .../accommodation/room-board/:id */
+export interface RoomDetailResponse {
+  today: string
+  room: RoomBoardEntryResponse
+  /** Newest first: the stays it had, and those arriving within two weeks. */
+  stays: { reservationId: string; code: string; guestName: string; arrival: string; departure: string; status: ReservationStatusResponse }[]
+}
+/** POST .../accommodation/rooms/:id/out-of-order */
+export interface RoomOutOfOrderResponse {
+  room: RoomBoardEntryResponse
+  /** The reservations that held the room, each with the room it was moved to. */
+  moved: { reservationId: string; code: string; toRoomNumber: string }[]
 }
 
 /** GET .../accommodation/reservations/:id/room-choices */
 export interface RoomChoicesResponse {
-  rooms: { id: string; number: string; floor: number; held: boolean }[]
+  rooms: { id: string; number: string; floor: number; held: boolean; status: RoomStatusResponse; ready: boolean }[]
+}
+
+/** GET .../accommodation/front-desk */
+export interface FrontDeskResponse {
+  today: string
+  arrivals: ReservationResponse[]
+  inHouse: ReservationResponse[]
+  departures: ReservationResponse[]
+  checkedInToday: number
+  checkedOutToday: number
+  rooms: { total: number; ready: number; occupied: number; outOfOrder: number }
 }

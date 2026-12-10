@@ -1,0 +1,265 @@
+import { useQuery } from '@tanstack/react-query'
+import { format } from 'date-fns'
+import { UserPlus } from 'lucide-react'
+import { useState } from 'react'
+
+import { demoNow, formatDate, formatDayMonth, formatNumber, formatPercent } from '@/core/format'
+import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
+import { Button } from '@/design/ui/button'
+import { getFrontDesk, type HotelReservationView } from '@/data/repositories'
+import { ModuleTabs, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
+
+import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
+import { RESERVATION_STATUS, guestsOf } from '../lib/labels'
+
+const SOURCE = 'Reservations, check-ins and check-outs entered here'
+const ROOMS_SOURCE = 'Room status kept by the front desk'
+
+/**
+ * Front desk (spec 8.4): who arrives, who is in the house and who leaves today.
+ * Check in assigns a room that is ready; check out closes the stay and leaves
+ * the room to be cleaned. A walk-in is booked and checked in in one go.
+ *
+ * The original also shows when each arrival is expected, what each guest owes
+ * and a link to the bill, and its check-out reviews the bill. Nobody enters an
+ * expected time and no bill is recorded yet (ADR 0024), so none of that is on
+ * the screen; the bill's part comes back with the guest's bill.
+ *
+ * A guest who was due on an earlier day and has not come stays among the
+ * arrivals, and one who has stayed past the departure date stays among the
+ * departures, until someone at the desk says otherwise.
+ */
+export function FrontDesk() {
+  const { unitId, unitName, labelOf, may } = useUnit()
+  const [checkIn, setCheckIn] = useRecordParam('checkin')
+  const [checkOut, setCheckOut] = useRecordParam('checkout')
+  const [walkIn, setWalkIn] = useState(false)
+  const desk = useQuery({ queryKey: ['unit', unitId, 'front-desk'], queryFn: () => getFrontDesk(unitId) })
+  const view = desk.data
+  const now = demoNow()
+  const canEdit = may('edit', 'front-desk')
+  const canBook = may('create', 'front-desk')
+  const kpi = { status: statusOf(desk), error: loadError('The front desk', desk) }
+  const today = view?.date.getTime() ?? 0
+
+  const guest = (reservation: HotelReservationView) => (
+    <span className="block min-w-0">
+      <span className="block truncate font-medium text-foreground">{reservation.guestName}</span>
+      <span className="block truncate text-sm text-muted-foreground">{[reservation.code, guestsOf(reservation), reservation.requests].filter(Boolean).join(' · ')}</span>
+    </span>
+  )
+  const room = (reservation: HotelReservationView) => (
+    <span className="block min-w-0">
+      <span className="block font-medium text-foreground">{`Room ${reservation.roomNumber}`}</span>
+      <span className="block truncate text-sm text-muted-foreground">{reservation.roomTypeName}</span>
+    </span>
+  )
+
+  const arrivalColumns: DataTableColumn<HotelReservationView>[] = [
+    { id: 'guest', header: 'Guest', sortValue: (entry) => entry.guestName, cell: guest },
+    { id: 'room', header: 'Room', hideOnPhone: true, sortValue: (entry) => entry.roomNumber, cell: room },
+    {
+      id: 'due',
+      header: 'Due',
+      hideOnPhone: true,
+      sortValue: (entry) => entry.arrival,
+      cell: (entry) => (entry.arrival.getTime() < today ? <StatusChip tone="warn" label={`Since ${formatDayMonth(entry.arrival)}`} /> : 'Today'),
+    },
+    { id: 'nights', header: 'Nights', align: 'right', hideOnPhone: true, sortValue: (entry) => entry.nights, cell: (entry) => entry.nights },
+    { id: 'status', header: 'Status', hideOnPhone: true, sortValue: (entry) => entry.status, cell: (entry) => <StatusChip tone={RESERVATION_STATUS[entry.status].tone} label={RESERVATION_STATUS[entry.status].label} /> },
+    ...(canEdit
+      ? [
+          {
+            id: 'action',
+            header: 'Action',
+            align: 'right' as const,
+            cell: (entry: HotelReservationView) => (
+              <Button
+                size="sm"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setCheckIn(entry.id)
+                }}
+                className="max-md:h-11"
+              >
+                Check in
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  const leaves = (entry: HotelReservationView) =>
+    entry.departure.getTime() < today ? (
+      <StatusChip tone="warn" label={`Was due ${formatDayMonth(entry.departure)}`} />
+    ) : entry.departure.getTime() === today ? (
+      <StatusChip tone="accent" label="Today" />
+    ) : (
+      formatDayMonth(entry.departure)
+    )
+
+  const inHouseColumns: DataTableColumn<HotelReservationView>[] = [
+    { id: 'room', header: 'Room', sortValue: (entry) => entry.roomNumber, cell: room },
+    { id: 'guest', header: 'Guest', sortValue: (entry) => entry.guestName, cell: guest },
+    { id: 'arrival', header: 'Arrived', hideOnPhone: true, sortValue: (entry) => entry.checkedInAt ?? entry.arrival, cell: (entry) => formatDayMonth(entry.checkedInAt ?? entry.arrival) },
+    { id: 'departure', header: 'Leaves', sortValue: (entry) => entry.departure, cell: leaves },
+  ]
+
+  const departureColumns: DataTableColumn<HotelReservationView>[] = [
+    { id: 'room', header: 'Room', sortValue: (entry) => entry.roomNumber, cell: room },
+    { id: 'guest', header: 'Guest', sortValue: (entry) => entry.guestName, cell: guest },
+    { id: 'nights', header: 'Nights', align: 'right', hideOnPhone: true, sortValue: (entry) => entry.nights, cell: (entry) => entry.nights },
+    { id: 'departure', header: 'Due out', hideOnPhone: true, sortValue: (entry) => entry.departure, cell: leaves },
+    ...(canEdit
+      ? [
+          {
+            id: 'action',
+            header: 'Action',
+            align: 'right' as const,
+            cell: (entry: HotelReservationView) => (
+              <Button
+                size="sm"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setCheckOut(entry.id)
+                }}
+                className="max-md:h-11"
+              >
+                Check out
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ]
+
+  const search = (entry: HotelReservationView) => `${entry.guestName} ${entry.code} ${entry.roomNumber} ${entry.roomTypeName}`
+
+  return (
+    <div data-slot="front-desk" className="space-y-6">
+      <PageHeader
+        title={labelOf('front-desk', 'Front desk')}
+        context={`${unitName} · ${format(view?.date ?? now, 'EEEE')} ${formatDate(view?.date ?? now)}`}
+        primaryAction={
+          canBook ? (
+            <Button onClick={() => setWalkIn(true)} className="max-md:h-11">
+              <UserPlus aria-hidden />
+              Walk-in
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Arrivals to check in"
+          value={view ? formatNumber(view.counts.arrivalsDue) : undefined}
+          {...kpi}
+          definition={define('Reservations that are due and have not checked in yet: today\'s, and any from an earlier day whose guest has not come.', SOURCE, now, 'Cancelled reservations and no-shows are left out.')}
+          footer={view ? <p className="text-sm text-muted-foreground">{`${view.counts.arrived} checked in today`}</p> : undefined}
+        />
+        <KpiCard
+          label="Departures to check out"
+          value={view ? formatNumber(view.counts.departuresDue) : undefined}
+          {...kpi}
+          definition={define('Guests in the house whose stay ends today, or ended earlier.', SOURCE, now, 'A guest who has checked out is no longer counted.')}
+          footer={view ? <p className="text-sm text-muted-foreground">{`${view.counts.departed} checked out today`}</p> : undefined}
+        />
+        <KpiCard
+          label="In house"
+          value={view ? formatNumber(view.counts.inHouse) : undefined}
+          {...kpi}
+          definition={define('Stays that are checked in and not yet checked out, one for each occupied room.', SOURCE, now, 'As of now.')}
+          footer={view ? <p className="text-sm text-muted-foreground">{`${formatPercent(view.rooms.occupancy)} of ${view.rooms.total - view.rooms.outOfOrder} rooms occupied now`}</p> : undefined}
+        />
+        <KpiCard
+          label="Rooms ready"
+          value={view ? formatNumber(view.counts.roomsReady) : undefined}
+          {...kpi}
+          definition={define('Rooms that are clean or inspected and have no guest in them: a guest can be checked in now.', ROOMS_SOURCE, now, 'A room held for a later arrival is counted too.')}
+          footer={view && view.rooms.outOfOrder > 0 ? <p className="text-sm text-muted-foreground">{`${countOf(view.rooms.outOfOrder, 'room')} out of order`}</p> : undefined}
+        />
+      </div>
+
+      <ModuleTabs
+        label="Front desk views"
+        tabs={[
+          {
+            id: 'arrivals',
+            label: 'Arrivals',
+            count: view?.arrivals.length,
+            content: (
+              <DataTable
+                label="Arrivals of today"
+                rows={view?.arrivals ?? []}
+                columns={arrivalColumns}
+                getRowId={(entry) => entry.id}
+                searchText={search}
+                searchPlaceholder="Search arrivals"
+                pageSize={12}
+                onRowClick={canEdit ? (entry) => setCheckIn(entry.id) : undefined}
+                status={statusOf(desk)}
+                error={loadError('The arrivals', desk)}
+                empty={{ title: 'Every arrival of today is checked in', description: 'A reservation that arrives today appears here until the guest is checked in.' }}
+              />
+            ),
+          },
+          {
+            id: 'in-house',
+            label: 'In house',
+            count: view?.inHouse.length,
+            content: (
+              <DataTable
+                label="Guests in the house"
+                rows={view?.inHouse ?? []}
+                columns={inHouseColumns}
+                getRowId={(entry) => entry.id}
+                searchText={search}
+                searchPlaceholder="Search guests in the house"
+                pageSize={12}
+                status={statusOf(desk)}
+                error={loadError('The guests in the house', desk)}
+                empty={{ title: 'Nobody is in the house', description: 'A guest appears here from check-in to check-out.' }}
+              />
+            ),
+          },
+          {
+            id: 'departures',
+            label: 'Departures',
+            count: view?.departures.length,
+            content: (
+              <DataTable
+                label="Departures of today"
+                rows={view?.departures ?? []}
+                columns={departureColumns}
+                getRowId={(entry) => entry.id}
+                searchText={search}
+                searchPlaceholder="Search departures"
+                pageSize={12}
+                onRowClick={canEdit ? (entry) => setCheckOut(entry.id) : undefined}
+                status={statusOf(desk)}
+                error={loadError('The departures', desk)}
+                empty={{ title: 'Every departure of today is checked out', description: 'A guest whose stay ends today appears here until check-out.' }}
+              />
+            ),
+          },
+        ]}
+      />
+
+      {canEdit ? <CheckInDialog reservationId={checkIn} onClose={() => setCheckIn(null)} /> : null}
+      {canEdit ? <CheckOutDialog reservationId={checkOut} onClose={() => setCheckOut(null)} /> : null}
+      {canBook ? (
+        <NewReservationDialog
+          open={walkIn}
+          walkIn
+          onOpenChange={setWalkIn}
+          onCreated={(reservation) => {
+            setWalkIn(false)
+            setCheckIn(reservation.id)
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

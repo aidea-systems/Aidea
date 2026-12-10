@@ -74,24 +74,25 @@ describe('the owner in an app where little is connected', () => {
     expect(catalogOff.canOpenUnitPath('cafe', '')).toBe(true)
   })
 
-  it('finds Reservations and Rooms at a hotel, which opens on its reservations and has no home screen yet', () => {
-    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Reservations', 'Rooms'])
-    expect(access.unitLanding('hotel')).toBe('/unit/hotel/reservations')
+  it('finds Front desk, Reservations and Rooms at a hotel, which opens on its front desk and has no home screen yet', () => {
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Front desk', 'Reservations', 'Rooms'])
+    expect(access.unitLanding('hotel')).toBe('/unit/hotel/front-desk')
+    expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'rooms')).toBe(true)
-    // Its home screen, the front desk and housekeeping have not moved.
+    // Its home screen, the guest's bill and housekeeping have not moved.
     expect(access.canOpenUnitPath('hotel', '')).toBe(false)
-    expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
     expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
     expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
     expect(access.unitLanding('nowhere')).toBeNull()
   })
 
   it('can open a hotel whose accommodation is switched off at its own address, with nothing in its navigation', () => {
-    const off = createAccess(OWNER, org, PACKS, { hotel: ['reservations', 'rooms'] })
+    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms'] })
     expect(off.unitLanding('hotel')).toBe('/unit/hotel')
     expect(off.navigation('hotel')).toEqual([])
     expect(off.canOpenUnitPath('hotel', 'reservations')).toBe(false)
+    expect(off.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
   })
 
   it('does not give a restaurant the hotel\'s reservations', () => {

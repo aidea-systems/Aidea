@@ -22,8 +22,8 @@ const SERVER_MODULE: Readonly<Record<string, string>> = {
   menu: 'catalog',
 }
 const SERVER_MODULE_OF: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  // A hotel's reservations and its rooms are one capability on the server.
-  hotel: { reservations: 'accommodation', rooms: 'accommodation' },
+  // A hotel's front desk, its reservations and its rooms are one capability on the server.
+  hotel: { 'front-desk': 'accommodation', reservations: 'accommodation', rooms: 'accommodation' },
 }
 
 /** The backend module a screen module follows in an application, if it has one. */
