@@ -15,6 +15,13 @@
       "when": 1796980000000,
       "tag": "0001_arrivals_and_departures",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0002_guest_bill",
+      "breakpoints": true
     }
   ]
 }

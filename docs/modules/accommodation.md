@@ -254,6 +254,7 @@ The rates are those of the tax classes as they stand when the bill is read. They
 - `id`, `tenant_id`, `business_unit_id`, `reservation_id`.
 - `department` - `minibar`, `restaurant`, `bar`, `laundry` or `other`.
 - `description` - what it was, trimmed, 2 to 80 characters. A removal carries the description of the charge it removes.
+- `tax_class_id` - the department's tax class at the venue when the charge was added. Its rates are read when the bill is; a later change of the settings moves no charge that is already on a bill.
 - `amount`, `currency` - VAT included. More than zero for a charge; for a removal the charge's amount negated.
 - `charged_on` - the venue's calendar date when it was added.
 - `removes_charge_id`, `reason` - set together on a removal: the charge it takes off, and why (1 to 200 characters).
@@ -263,7 +264,7 @@ The rates are those of the tax classes as they stand when the bill is read. They
 **Invariants.**
 
 - **A charge is never changed or deleted.** The application's roles may insert and read, nothing else.
-- A charge is taken off once, by a line of the same stay, department and currency with the amount negated. A removal is not itself taken off. The database checks each of these when the line is written.
+- A charge is taken off once, by a line of the same stay, department, tax class and currency with the amount negated. A removal is not itself taken off. The database checks each of these when the line is written.
 - A charge is added only while the guest is in the house, under a department that has a tax class, in the currency of the reservation's price.
 - A charge is taken off while the guest is in the house or after check-out. The second step will stop that once the bill is invoiced.
 

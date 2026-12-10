@@ -14,6 +14,8 @@ export { roomTypes } from './infrastructure/db/tables/room-types.js';
 export { rooms } from './infrastructure/db/tables/rooms.js';
 export { roomRatePlans } from './infrastructure/db/tables/room-rate-plans.js';
 export { roomReservations } from './infrastructure/db/tables/room-reservations.js';
+export { accommodationBillSettings } from './infrastructure/db/tables/bill-settings.js';
+export { stayBillLines, stayCharges } from './infrastructure/db/tables/stay-charges.js';
 
 // Domain types.
 export {
@@ -71,6 +73,32 @@ export {
   nightsOf,
 } from './domain/reservation.js';
 export type { RoomBoardEntry } from './domain/room-board.js';
+export {
+  TOURIST_TAX_SUMMER_FIRST_MONTH,
+  TOURIST_TAX_SUMMER_LAST_MONTH,
+  type BillSettings,
+  touristTaxPerPerson,
+} from './domain/bill-settings.js';
+export {
+  CHARGE_DEPARTMENTS,
+  STAY_CHARGE_DESCRIPTION_MAX_LENGTH,
+  STAY_CHARGE_DESCRIPTION_MIN_LENGTH,
+  STAY_CHARGE_REASON_MAX_LENGTH,
+  type ChargeDepartment,
+  type StayCharge,
+} from './domain/stay-charge.js';
+export {
+  BILL_DEPARTMENTS,
+  BILL_LINE_KEY_PATTERN,
+  type BillDepartment,
+  type BillLine,
+  type BillNumber,
+  type BillPart,
+  type BillTax,
+  type GuestBill,
+  isMovable,
+  nightsCharged,
+} from './domain/guest-bill.js';
 
 // Reads.
 export {
@@ -181,3 +209,18 @@ export {
   setRoomHousekeepingStatus,
   setRoomOutOfOrder,
 } from './services/room-state.js';
+export {
+  type AddStayChargeError,
+  type BillNotSetUpError,
+  type GuestBillOfStay,
+  type MoveBillLinesError,
+  type ReadGuestBillError,
+  type RemoveStayChargeError,
+  type SetBillSettingsError,
+  addStayCharge,
+  getBillSettings,
+  moveBillLines,
+  readGuestBill,
+  removeStayCharge,
+  setBillSettings,
+} from './services/guest-bill.js';

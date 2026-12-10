@@ -4,13 +4,22 @@ import {
   type RatePlanId,
   type RoomId,
   type RoomTypeId,
+  type TaxClassId,
   createModuleRegistry,
+  isOk,
   money,
+  parseBasisPoints,
   parseOib,
   runWithTenantContext,
 } from '@bi/core';
 import type { Database } from '@bi/db';
-import { createLegalEntity, financialModule, legalEntityLookup } from '@bi/financial';
+import {
+  createLegalEntity,
+  createTaxClass,
+  financialModule,
+  legalEntityLookup,
+  taxClassLookup,
+} from '@bi/financial';
 import {
   INDUSTRIES,
   type Preset,
@@ -24,6 +33,7 @@ import {
   createRatePlan,
   createRoom,
   createRoomType,
+  setBillSettings,
 } from '../../src/index.js';
 import { ACC_TENANT_A, ACC_TENANT_B, ACC_USER_A, ACC_USER_B } from './test-tenants.js';
 
@@ -57,7 +67,7 @@ export function testClock(start: string): TestClock {
 }
 
 export function accommodationDeps(clock: TestClock): AccommodationDeps {
-  return { clock: clock.read, businessUnits: businessUnitLookup };
+  return { clock: clock.read, businessUnits: businessUnitLookup, taxClasses: taxClassLookup };
 }
 
 export function must<T, E>(
@@ -165,4 +175,62 @@ export async function hotel(db: Database, clock: TestClock): Promise<Hotel> {
     nonRefundable,
     halfBoard,
   };
+}
+
+const bp = (n: number) => {
+  const parsed = parseBasisPoints(n);
+  if (!isOk(parsed)) throw new Error(`fixture: ${n} is not a rate in basis points`);
+  return parsed.value;
+};
+
+/** A tax class of a company, with invented rates. */
+export async function taxClass(
+  db: Database,
+  legalEntityId: LegalEntityId,
+  name: string,
+  vat: number,
+  consumptionTax = 0,
+): Promise<TaxClassId> {
+  return must(
+    `tax class ${name}`,
+    await asA(() =>
+      createTaxClass(db, {
+        legalEntityId,
+        name,
+        vatRateBp: bp(vat),
+        consumptionTaxRateBp: bp(consumptionTax),
+      }),
+    ),
+  ).id;
+}
+
+/**
+ * What the hotel's bills are worked out from:
+ *
+ *   Accommodation   13 %                    a room night
+ *   Drinks          25 % and 3 %            minibar, bar
+ *   Services        25 %                    laundry, other
+ *   (restaurant has no tax class: it cannot be charged)
+ *
+ *   Tourist tax     2.00 a person a night from April to September, 1.33 otherwise
+ */
+export type BillSetup = { accommodation: TaxClassId; drinks: TaxClassId; services: TaxClassId };
+
+export async function billSetup(db: Database, clock: TestClock, h: Hotel): Promise<BillSetup> {
+  const accommodation = await taxClass(db, h.company, 'Accommodation', 1300);
+  const drinks = await taxClass(db, h.company, 'Drinks', 2500, 300);
+  const services = await taxClass(db, h.company, 'Services', 2500);
+  must(
+    'bill settings',
+    await asA(() =>
+      setBillSettings(db, accommodationDeps(clock), {
+        businessUnitId: h.hotel,
+        roomTaxClassId: accommodation,
+        departmentTaxClasses: { minibar: drinks, bar: drinks, laundry: services, other: services },
+        touristTaxSummer: money(200n, 'EUR'),
+        touristTaxWinter: money(133n, 'EUR'),
+      }),
+    ),
+  );
+  return { accommodation, drinks, services };
 }

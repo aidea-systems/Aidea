@@ -24,7 +24,8 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * Removes every row the accommodation test tenants own. Runs as the
  * superuser because the application roles have no DELETE (ADR 0009).
  *
- * Children first: reservations reference rooms, room types and rate
+ * Children first: a bill's charges and moved lines reference
+ * reservations; reservations reference rooms, room types and rate
  * plans; rooms reference room types; all of them reference business
  * units, which reference legal entities. One transaction, so the
  * deferred foreign keys between `parties` and `legal_entities` validate
@@ -34,12 +35,16 @@ export async function cleanupAccommodationTestData(superuserDb: Database): Promi
   const tenantList = `('${ACC_TENANT_A}', '${ACC_TENANT_B}')`;
   await superuserDb.transaction(async (tx) => {
     for (const table of [
+      'stay_bill_lines',
+      'stay_charges',
+      'accommodation_bill_settings',
       'room_reservations',
       'rooms',
       'room_rate_plans',
       'room_types',
       'business_unit_modules',
       'business_units',
+      'tax_classes',
       'party_tax_ids',
       'parties',
       'legal_entities',

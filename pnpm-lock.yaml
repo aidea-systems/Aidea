@@ -254,6 +254,9 @@ importers:
       '@bi/db':
         specifier: workspace:*
         version: link:../db
+      '@bi/financial-api':
+        specifier: workspace:*
+        version: link:../financial-api
       '@bi/org-api':
         specifier: workspace:*
         version: link:../org-api
