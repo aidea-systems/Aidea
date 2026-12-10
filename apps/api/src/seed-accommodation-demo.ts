@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   type AccommodationDeps,
+  type ChargeDepartment,
   MAX_LIST_LIMIT,
   type ReservationCursor,
   type ReservationDetails,
   type ReservationPage,
   type ReservationStatusChange,
+  addStayCharge,
   changeReservationStatus,
   checkInGuest,
   checkOutGuest,
@@ -13,27 +15,35 @@ import {
   createReservation,
   createRoom,
   createRoomType,
+  getBillSettings,
   listRatePlans,
   listReservations,
   listRoomTypes,
   listRooms,
+  setBillSettings,
   setRoomHousekeepingStatus,
+  stayCharges,
 } from '@bi/accommodation';
 import {
   type BusinessUnitId,
+  type LegalEntityId,
   type RatePlanId,
   type Result,
   type RoomId,
   type RoomReservationId,
   type RoomTypeId,
   SYSTEM_ACTOR_ID,
+  type TaxClassId,
   isOk,
   localCalendarDateOf,
   money,
+  parseBasisPoints,
   runWithTenantContext,
 } from '@bi/core';
 import { type Database, type TenantTx, withExplicitTenant } from '@bi/db';
+import { createTaxClass, listTaxClasses, taxClassLookup } from '@bi/financial';
 import { businessUnitLookup } from '@bi/org';
+import { eq } from 'drizzle-orm';
 
 /**
  * Development data for accommodation: the seeded hotel made ready to
@@ -65,8 +75,17 @@ import { businessUnitLookup } from '@bi/org';
  * before check-in existed. A reservation that arrives today or later
  * is never touched.
  *
+ * And what a guest's bill is worked out from (`seedBills`): tax classes
+ * for the hotel's company, the venue's bill settings while it has none,
+ * and, once, a few charges on the bills of guests in the house.
+ *
  * Everything goes through the module's own services on the user-mode
  * connection, like requests would.
+ *
+ * THE TAX RATES AND THE TOURIST TAX ARE PLACEHOLDERS. Which rate a
+ * hotel's laundry or minibar carries was not verified (ADR 0025), and
+ * the tourist tax is set by each county every year. Ask the customer's
+ * accountant before entering either for a real hotel.
  *
  * THE PRICES ARE INVENTED, and so are the guests: the names are made
  * up and belong to nobody. Do not copy either into a customer's data.
@@ -156,6 +175,43 @@ const REQUESTS = [
   'Early check-in if possible',
 ] as const;
 
+/**
+ * Placeholder rates, in basis points. The first two names are the ones
+ * the till's demo data uses, so a company with both has one class of
+ * each.
+ */
+const TAX_CLASSES = [
+  { name: 'Piće', vatRateBp: 2500, consumptionTaxRateBp: 300 },
+  { name: 'Hrana', vatRateBp: 1300, consumptionTaxRateBp: 0 },
+  { name: 'Smještaj', vatRateBp: 1300, consumptionTaxRateBp: 0 },
+  { name: 'Usluge', vatRateBp: 2500, consumptionTaxRateBp: 0 },
+] as const;
+type TaxClassName = (typeof TAX_CLASSES)[number]['name'];
+const ROOM_TAX_CLASS: TaxClassName = 'Smještaj';
+const DEPARTMENT_TAX_CLASSES: Record<ChargeDepartment, TaxClassName> = {
+  minibar: 'Piće',
+  bar: 'Piće',
+  restaurant: 'Hrana',
+  laundry: 'Usluge',
+  other: 'Usluge',
+};
+/** Per person per night, in cents: within the bounds the regulation sets, and nobody's actual amounts. */
+const TOURIST_TAX = { summer: 160n, winter: 110n } as const;
+
+/** What turns up on the bills of guests in the house: amounts in cents, VAT included. */
+const SAMPLE_CHARGES: ReadonlyArray<{
+  department: ChargeDepartment;
+  description: string;
+  cents: bigint;
+}> = [
+  { department: 'minibar', description: 'Minibar: two beers, mineral water', cents: 1250n },
+  { department: 'restaurant', description: 'Dinner at Restoran Dunav', cents: 4800n },
+  { department: 'bar', description: 'Lobby bar', cents: 1640n },
+  { department: 'laundry', description: 'Laundry, two shirts', cents: 900n },
+  { department: 'other', description: 'Parking, one night', cents: 1200n },
+  { department: 'minibar', description: 'Minibar: juice, chocolate', cents: 780n },
+];
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How many reservations the seed tries to make. Some find no room free and are left out. */
 const ATTEMPTS = 60;
@@ -200,7 +256,11 @@ export async function seedAccommodationDemo(
   // The clock the services read. It is moved to the day each
   // reservation is taken; for the setup it is simply now.
   let moment = now;
-  const deps: AccommodationDeps = { clock: () => moment, businessUnits: businessUnitLookup };
+  const deps: AccommodationDeps = {
+    clock: () => moment,
+    businessUnits: businessUnitLookup,
+    taxClasses: taxClassLookup,
+  };
 
   // --- What the hotel lets. -------------------------------------------------
   const typePage = await read((tx) =>
@@ -309,6 +369,8 @@ export async function seedAccommodationDemo(
     await makeReservations(world, typeIds, planIds);
   }
   await walkStaysForward(world);
+  moment = now;
+  await seedBills(world, unit.legalEntityId);
   moment = now;
 }
 
@@ -545,4 +607,104 @@ async function walkStaysForward(world: SeedWorld): Promise<void> {
   console.info(
     `Seed: at "${HOTEL}" checked in ${done['check-in']}, checked out ${done['check-out']}, cleaned ${done.clean} rooms${skipped === '' ? '' : `; refused: ${skipped}`}.`,
   );
+}
+
+/**
+ * What a guest's bill is worked out from, and something on a few bills.
+ *
+ *   - Tax classes for the hotel's company, each only if a class of
+ *     that name is not there.
+ *   - The venue's bill settings, **only while it has none**: a later
+ *     run does not overwrite what someone set by hand.
+ *   - A few charges on the bills of guests in the house, **only while
+ *     the hotel has no charge at all**.
+ */
+async function seedBills(world: SeedWorld, legalEntityId: LegalEntityId): Promise<void> {
+  const { userDb, unitId, deps, asSystem, read } = world;
+
+  const existing = await read((tx) =>
+    listTaxClasses(tx, { legalEntityId, includeInactive: true }, null, 200),
+  );
+  const classIds = new Map<string, TaxClassId>(existing.taxClasses.map((c) => [c.name, c.id]));
+  for (const taxClass of TAX_CLASSES) {
+    if (classIds.has(taxClass.name)) continue;
+    const created = must(
+      `tax class "${taxClass.name}"`,
+      await asSystem(() =>
+        createTaxClass(userDb, {
+          legalEntityId,
+          name: taxClass.name,
+          vatRateBp: must('VAT rate', parseBasisPoints(taxClass.vatRateBp)),
+          consumptionTaxRateBp: must(
+            'consumption tax rate',
+            parseBasisPoints(taxClass.consumptionTaxRateBp),
+          ),
+        }),
+      ),
+    );
+    classIds.set(created.name, created.id);
+    console.info(`Seed: created tax class "${created.name}" (placeholder rates).`);
+  }
+  const classId = (name: TaxClassName): TaxClassId => {
+    const id = classIds.get(name);
+    if (id === undefined) throw new Error(`Seed: tax class "${name}" is missing.`);
+    return id;
+  };
+
+  if ((await read((tx) => getBillSettings(tx, unitId))) === null) {
+    must(
+      'bill settings',
+      await asSystem(() =>
+        setBillSettings(userDb, deps, {
+          businessUnitId: unitId,
+          roomTaxClassId: classId(ROOM_TAX_CLASS),
+          departmentTaxClasses: {
+            minibar: classId(DEPARTMENT_TAX_CLASSES.minibar),
+            bar: classId(DEPARTMENT_TAX_CLASSES.bar),
+            restaurant: classId(DEPARTMENT_TAX_CLASSES.restaurant),
+            laundry: classId(DEPARTMENT_TAX_CLASSES.laundry),
+            other: classId(DEPARTMENT_TAX_CLASSES.other),
+          },
+          touristTaxSummer: money(TOURIST_TAX.summer, 'EUR'),
+          touristTaxWinter: money(TOURIST_TAX.winter, 'EUR'),
+        }),
+      ),
+    );
+    console.info(
+      `Seed: set the bill settings of "${HOTEL}" (placeholder tax classes and tourist tax).`,
+    );
+  }
+
+  const anyCharge = await read((tx) =>
+    tx
+      .select({ id: stayCharges.id })
+      .from(stayCharges)
+      .where(eq(stayCharges.businessUnitId, unitId))
+      .limit(1),
+  );
+  if (anyCharge.length > 0) return;
+  const guests = await read((tx) =>
+    listReservations(tx, unitId, { statuses: ['in-house'] }, null, MAX_LIST_LIMIT),
+  );
+  let added = 0;
+  // Every other guest in the house has had something; some of them two things.
+  for (const [index, { reservation }] of guests.reservations.entries()) {
+    if (index % 2 === 1) continue;
+    for (const offset of index % 3 === 0 ? [0, 1] : [0]) {
+      const sample = SAMPLE_CHARGES[(index + offset) % SAMPLE_CHARGES.length];
+      if (sample === undefined) continue;
+      const result = await asSystem(() =>
+        addStayCharge(userDb, deps, {
+          businessUnitId: unitId,
+          reservationId: reservation.id,
+          department: sample.department,
+          description: sample.description,
+          amount: sample.cents,
+          clientRequestId: randomUUID(),
+        }),
+      );
+      if (isOk(result)) added += 1;
+    }
+  }
+  if (added > 0) console.info(`Seed: added ${added} charges to guests' bills at "${HOTEL}".`);
 }
