@@ -4,6 +4,7 @@ import type { ModuleSwitchDeps } from '@bi/org';
 import type { FastifyPluginAsync } from 'fastify';
 import { registerModuleGuard } from '../../lib/module-guard.js';
 import type { AccommodationRouteContext } from './context.js';
+import { registerFrontDeskRoutes } from './front-desk.js';
 import { registerReservationRoutes } from './reservations.js';
 import { registerSetupRoutes } from './setup.js';
 
@@ -40,4 +41,5 @@ export const accommodationRoutes: FastifyPluginAsync<AccommodationRoutesOptions>
   };
   registerSetupRoutes(app, context);
   registerReservationRoutes(app, context);
+  registerFrontDeskRoutes(app, context);
 };

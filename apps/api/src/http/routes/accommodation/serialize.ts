@@ -3,6 +3,7 @@ import {
   type Reservation,
   type ReservationDetails,
   type Room,
+  type RoomBoardEntry,
   type RoomType,
   formatReservationCode,
   nightsOf,
@@ -42,6 +43,12 @@ export function serializeRoomType(type: RoomType): Record<string, unknown> {
   };
 }
 
+function serializeOutOfOrder(room: Room): Record<string, unknown> | null {
+  if (room.outOfOrder === null) return null;
+  const { since, reason, by } = room.outOfOrder;
+  return { since: since.toISOString(), reason, by };
+}
+
 export function serializeRoom(room: Room): Record<string, unknown> {
   return {
     id: room.id,
@@ -50,6 +57,10 @@ export function serializeRoom(room: Room): Record<string, unknown> {
     roomTypeId: room.roomTypeId,
     number: room.number,
     floor: room.floor,
+    // How clean it is, and why it cannot be let if it cannot. Whether a
+    // guest is in it is not here: see `status` on the room board.
+    housekeepingStatus: room.housekeepingStatus,
+    outOfOrder: serializeOutOfOrder(room),
     metadata: room.metadata,
     isActive: room.isActive,
     deactivatedAt: iso(room.deactivatedAt),
@@ -110,6 +121,8 @@ export function serializeReservation(details: ReservationDetails): Record<string
     channel: r.channel,
     requests: r.requests,
     status: r.status,
+    checkedInAt: iso(r.checkedInAt),
+    checkedOutAt: iso(r.checkedOutAt),
     history: r.statusHistory,
     createdBy: r.createdBy,
     createdAt: r.createdAt.toISOString(),
@@ -127,5 +140,27 @@ export function serializeHold(reservation: Reservation | null): Record<string, u
     arrival: calendar(reservation.arrival),
     departure: calendar(reservation.departure),
     status: reservation.status,
+  };
+}
+
+/**
+ * A room as the reception sees it. `status` is the one status a screen
+ * shows (occupied, inspected, clean, dirty, out-of-order), worked out
+ * from the room and the guest in it; `guest` is the reservation whose
+ * guest is in the room, `next` the next one due into it.
+ */
+export function serializeBoardEntry(entry: RoomBoardEntry): Record<string, unknown> {
+  return {
+    id: entry.room.id,
+    number: entry.room.number,
+    floor: entry.room.floor,
+    roomTypeId: entry.room.roomTypeId,
+    roomTypeName: entry.roomTypeName,
+    isActive: entry.room.isActive,
+    status: entry.status,
+    housekeepingStatus: entry.room.housekeepingStatus,
+    outOfOrder: serializeOutOfOrder(entry.room),
+    guest: serializeHold(entry.guest),
+    next: serializeHold(entry.next),
   };
 }

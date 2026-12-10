@@ -2,6 +2,8 @@ import type {
   AccommodationDeps,
   ChangeReservationRoomError,
   ChangeReservationStatusError,
+  CheckInError,
+  CheckOutError,
   CreateRatePlanError,
   CreateReservationError,
   CreateRoomError,
@@ -9,6 +11,8 @@ import type {
   RatePlanLifecycleError,
   RoomLifecycleError,
   RoomTypeLifecycleError,
+  SetRoomHousekeepingStatusError,
+  SetRoomOutOfOrderError,
   UpdateRatePlanError,
   UpdateRoomError,
   UpdateRoomTypeError,
@@ -46,7 +50,11 @@ export type AccommodationError =
   | RatePlanLifecycleError
   | CreateReservationError
   | ChangeReservationStatusError
-  | ChangeReservationRoomError;
+  | ChangeReservationRoomError
+  | CheckInError
+  | CheckOutError
+  | SetRoomHousekeepingStatusError
+  | SetRoomOutOfOrderError;
 
 /**
  * The status each error answers with, and for "not found" its
@@ -93,26 +101,37 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   StatusChangeNotAllowed: { status: 409 },
   TooEarlyForNoShow: { status: 409 },
   ReservationHoldsNoRoom: { status: 409 },
+  TooEarlyForCheckIn: { status: 409 },
+  StayHasEnded: { status: 409 },
+  RoomOutOfOrder: { status: 409 },
+  RoomOccupied: { status: 409 },
+  RoomNotReady: { status: 409 },
+  RoomHoldsCannotMove: { status: 409 },
 };
+
+/** A value of an error as it goes out: every `Date` an accommodation error carries is a calendar date. */
+function onTheWire(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (Array.isArray(value)) return value.map(onTheWire);
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, onTheWire(inner)]));
+  }
+  return value;
+}
 
 /**
  * Answer a service's error: its kind as `error` (or the snake-case code
  * of a "not found"), with its fields beside it. A date among them goes
- * out as `YYYY-MM-DD`: every date an accommodation error carries is a
- * calendar date.
+ * out as `YYYY-MM-DD`, also inside a list: every date an accommodation
+ * error carries is a calendar date.
  */
 export function replyWithAccommodationError(
   reply: FastifyReply,
   e: AccommodationError,
 ): FastifyReply {
   const answer = ANSWERS[e.kind];
-  const fields = Object.fromEntries(
-    Object.entries(e).map(([key, value]) => [
-      key,
-      value instanceof Date ? value.toISOString().slice(0, 10) : value,
-    ]),
-  );
-  return reply.code(answer.status).send({ error: answer.error ?? e.kind, ...fields });
+  const fields = onTheWire(e) as Record<string, unknown>;
+  return reply.code(answer.status).send({ ...fields, error: answer.error ?? e.kind });
 }
 
 /** A path id that is malformed: 400, naming the entity. */

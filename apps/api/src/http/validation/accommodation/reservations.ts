@@ -146,6 +146,33 @@ export function parseStatusBody(
   return ok(shape.data.note === undefined ? {} : { note: shape.data.note });
 }
 
+/** Check-in: the room to put the guest in, if not the one held, and a note. A body may be left out. */
+const checkInBodySchema = z
+  .object({
+    roomId: z.string().optional(),
+    note: z.string().trim().min(1).max(RESERVATION_NOTE_MAX_LENGTH).optional(),
+  })
+  .strict();
+
+export function parseCheckInBody(
+  raw: unknown,
+): Result<
+  { roomId?: RoomId; note?: string },
+  | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+  | { kind: 'InvalidRoomId'; details: InvalidIdError }
+> {
+  const shape = checkInBodySchema.safeParse(raw ?? {});
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const body: { roomId?: RoomId; note?: string } = {};
+  if (shape.data.roomId !== undefined) {
+    const roomId = parseRoomId(shape.data.roomId);
+    if (!isOk(roomId)) return err({ kind: 'InvalidRoomId', details: roomId.error });
+    body.roomId = roomId.value;
+  }
+  if (shape.data.note !== undefined) body.note = shape.data.note;
+  return ok(body);
+}
+
 export function parseRoomBody(
   raw: unknown,
 ): Result<

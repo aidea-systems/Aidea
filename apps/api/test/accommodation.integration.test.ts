@@ -486,7 +486,7 @@ describe('reservations', () => {
     );
   });
 
-  it('shows the rooms with who holds each tonight and next', async () => {
+  it('shows the rooms with the status of each and who is due into it', async () => {
     await post(
       'reservations',
       stay({ guestName: 'Večeras', arrival: '2026-12-10', departure: '2026-12-11' }),
@@ -506,16 +506,236 @@ describe('reservations', () => {
         floor: 1,
         roomTypeId: double,
         roomTypeName: 'Double',
-        tonight: expect.objectContaining({
+        isActive: true,
+        // Held, and nobody checked in: a reservation does not occupy a room.
+        status: 'clean',
+        housekeepingStatus: 'clean',
+        outOfOrder: null,
+        guest: null,
+        next: expect.objectContaining({
           code: 'R-00001',
           guestName: 'Večeras',
           arrival: '2026-12-10',
           departure: '2026-12-11',
           status: 'booked',
         }),
-        next: expect.objectContaining({ guestName: 'Sutra', arrival: '2026-12-11' }),
       },
-      expect.objectContaining({ number: '102', tonight: null, next: null }),
+      expect.objectContaining({ number: '102', status: 'clean', guest: null, next: null }),
     ]);
+  });
+});
+
+describe('arrivals and departures', () => {
+  const today = (overrides: Json = {}) =>
+    stay({ arrival: '2026-12-10', departure: '2026-12-12', ...overrides });
+  const reservationId = async (overrides: Json = {}) =>
+    String((await created(rooms(hotel, 'reservations'), today(overrides))).id);
+
+  it('takes a guest through the day: due, in the house, gone, and the room cleaned', async () => {
+    const id = await reservationId();
+
+    const morning = await get('front-desk');
+    expect(morning.status).toBe(200);
+    expect(morning.body).toMatchObject({
+      today: '2026-12-10',
+      arrivals: [{ id, guestName: 'Ana Anić', roomNumber: '101', status: 'booked' }],
+      inHouse: [],
+      departures: [],
+      checkedInToday: 0,
+      checkedOutToday: 0,
+      rooms: { total: 2, ready: 2, occupied: 0, outOfOrder: 0 },
+    });
+
+    const choices = await get(`reservations/${id}/room-choices`);
+    expect(choices.body.rooms).toEqual([
+      expect.objectContaining({ number: '101', held: true, status: 'clean', ready: true }),
+      expect.objectContaining({ number: '102', held: false, status: 'clean', ready: true }),
+    ]);
+
+    const arrived = await post(`reservations/${id}/check-in`, { note: '  Extra key  ' });
+    expect(arrived.status).toBe(200);
+    expect(arrived.body).toMatchObject({
+      id,
+      status: 'in-house',
+      roomNumber: '101',
+      checkedInAt: NOW.toISOString(),
+      checkedOutAt: null,
+    });
+    expect((arrived.body.history as Json[]).at(-1)).toEqual({
+      status: 'in-house',
+      at: NOW.toISOString(),
+      by: USER_A,
+      note: 'Extra key',
+    });
+    // Asked again, the same answer and nothing new.
+    const again = await post(`reservations/${id}/check-in`);
+    expect(again.status).toBe(200);
+    expect(again.body.history).toHaveLength(2);
+
+    const occupied = await get(`room-board/${room101}`);
+    expect(occupied.body).toMatchObject({
+      today: '2026-12-10',
+      room: {
+        number: '101',
+        status: 'occupied',
+        housekeepingStatus: 'clean',
+        guest: { reservationId: id, guestName: 'Ana Anić', status: 'in-house' },
+        next: null,
+      },
+      stays: [{ reservationId: id, code: 'R-00001', arrival: '2026-12-10', status: 'in-house' }],
+    });
+    expect((await get('front-desk')).body).toMatchObject({
+      arrivals: [],
+      inHouse: [{ id }],
+      checkedInToday: 1,
+      rooms: { total: 2, ready: 1, occupied: 1, outOfOrder: 0 },
+    });
+    // A guest in the house is not cancelled.
+    expect((await post(`reservations/${id}/cancel`)).body).toMatchObject({
+      error: 'StatusChangeNotAllowed',
+      status: 'in-house',
+    });
+
+    const left = await post(`reservations/${id}/check-out`, { note: 'Paid at the desk' });
+    expect(left.status).toBe(200);
+    expect(left.body).toMatchObject({ status: 'checked-out', checkedOutAt: NOW.toISOString() });
+    expect((await get(`room-board/${room101}`)).body.room).toMatchObject({
+      status: 'dirty',
+      guest: null,
+    });
+
+    const cleaned = await post(`rooms/${room101}/housekeeping-status`, { status: 'clean' });
+    expect(cleaned.status).toBe(200);
+    expect(cleaned.body).toMatchObject({
+      id: room101,
+      status: 'clean',
+      housekeepingStatus: 'clean',
+    });
+    expect((await get('front-desk')).body).toMatchObject({
+      inHouse: [],
+      checkedInToday: 1,
+      checkedOutToday: 1,
+      rooms: { total: 2, ready: 2, occupied: 0, outOfOrder: 0 },
+    });
+  });
+
+  it('refuses a check-in that cannot be, and says why in a shape a screen can use', async () => {
+    const tomorrow = await reservationId({ arrival: '2026-12-11', departure: '2026-12-12' });
+    const early = await post(`reservations/${tomorrow}/check-in`);
+    expect(early.status).toBe(409);
+    expect(early.body).toEqual({
+      error: 'TooEarlyForCheckIn',
+      kind: 'TooEarlyForCheckIn',
+      id: tomorrow,
+      arrival: '2026-12-11',
+      today: '2026-12-10',
+    });
+
+    const id = await reservationId({ roomId: room102 });
+    await post(`rooms/${room102}/housekeeping-status`, { status: 'dirty' });
+    const dirty = await post(`reservations/${id}/check-in`);
+    expect(dirty.status).toBe(409);
+    expect(dirty.body).toMatchObject({
+      error: 'RoomNotReady',
+      id: room102,
+      number: '102',
+      housekeepingStatus: 'dirty',
+    });
+    // Another room of the type, named at the desk.
+    const elsewhere = await post(`reservations/${id}/check-in`, { roomId: room101 });
+    expect(elsewhere.body).toMatchObject({ error: 'RoomNotFree', id: room101 });
+
+    const missing = await post(`reservations/${MISSING_UUID}/check-in`);
+    expect([missing.status, missing.body.error]).toEqual([404, 'reservation_not_found']);
+    expect((await post(`reservations/${id}/check-out`)).body).toMatchObject({
+      error: 'StatusChangeNotAllowed',
+      status: 'booked',
+    });
+
+    const malformed = async (rest: string, body: Json) => {
+      const res = await post(rest, body);
+      return [res.status, res.body.error];
+    };
+    expect(await malformed(`reservations/${id}/check-in`, { roomId: 5 })).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    expect(await malformed(`reservations/${id}/check-in`, { roomId: 'not-an-id' })).toEqual([
+      400,
+      'invalid_room_id',
+    ]);
+    expect(await malformed(`reservations/${id}/check-in`, { paid: true })).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    // "Occupied" is not something anyone sets.
+    expect(await malformed(`rooms/${room101}/housekeeping-status`, { status: 'occupied' })).toEqual(
+      [400, 'invalid_body'],
+    );
+    expect(await malformed(`rooms/${room101}/out-of-order`, { reason: '   ' })).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    expect(await malformed(`rooms/${MISSING_UUID}/out-of-order`, { reason: 'Leak' })).toEqual([
+      404,
+      'room_not_found',
+    ]);
+    expect((await get(`room-board/${MISSING_UUID}`)).status).toBe(404);
+  });
+
+  it('takes a room out of order by moving what holds it, or not at all', async () => {
+    const first = await reservationId({ arrival: '2026-12-12', departure: '2026-12-14' });
+    const out = await post(`rooms/${room101}/out-of-order`, { reason: '  Leak in the bathroom ' });
+    expect(out.status).toBe(200);
+    expect(out.body).toEqual({
+      room: expect.objectContaining({
+        id: room101,
+        status: 'out-of-order',
+        outOfOrder: { since: NOW.toISOString(), reason: 'Leak in the bathroom', by: USER_A },
+        next: null,
+      }),
+      moved: [{ reservationId: first, code: 'R-00001', toRoomNumber: '102' }],
+    });
+    expect((await get(`reservations/${first}`)).body.roomNumber).toBe('102');
+    expect((await get('front-desk')).body.rooms).toEqual({
+      total: 2,
+      ready: 1,
+      occupied: 0,
+      outOfOrder: 1,
+    });
+
+    // Now 102 holds a reservation and the only other double is out of order.
+    const stuck = await post(`rooms/${room102}/out-of-order`, { reason: 'Broken lock' });
+    expect(stuck.status).toBe(409);
+    expect(stuck.body).toEqual({
+      error: 'RoomHoldsCannotMove',
+      kind: 'RoomHoldsCannotMove',
+      id: room102,
+      number: '102',
+      // Which reservations, by code and dates. No guest's name is in a refusal.
+      reservations: [
+        {
+          id: first,
+          number: 1,
+          code: 'R-00001',
+          arrival: '2026-12-12',
+          departure: '2026-12-14',
+        },
+      ],
+    });
+    expect((await get(`room-board/${room102}`)).body.room).toMatchObject({ status: 'clean' });
+
+    const back = await post(`rooms/${room101}/return-to-service`);
+    expect(back.status).toBe(200);
+    expect(back.body).toMatchObject({ id: room101, status: 'dirty', outOfOrder: null });
+  });
+
+  it('is behind the switch like the rest', async () => {
+    for (const rest of ['front-desk', `room-board/${room101}`]) {
+      const off = await call('GET', tokenA, rooms(cafe, rest));
+      expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
+    }
+    const other = await call('GET', tokenB, rooms(hotel, 'front-desk'));
+    expect(other.status).toBe(404);
   });
 });
