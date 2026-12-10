@@ -49,3 +49,4 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0022 - Receipts of the till: numbering, tax, posting, fiscalization
 - 0023 - Table service: tabs, and how a tab becomes a receipt
 - 0024 - Accommodation: rooms, and reservations that hold a room
+- 0025 - Accommodation: the guest's bill, and who issues a hotel's invoice

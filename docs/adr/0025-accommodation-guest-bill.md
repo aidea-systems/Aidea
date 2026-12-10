@@ -1,0 +1,129 @@
+# ADR 0025: Accommodation: the guest's bill, and who issues a hotel's invoice
+
+**Status:** Accepted
+**Date:** 2026-12-10
+
+## Context
+
+ADR 0024 cut the hotel into four slices and left the third, the guest's bill, with one instruction: check the law first, as ADR 0022 did for the till. This ADR is that check, the decision that follows from it about who issues a hotel's invoice, and the rules of the first of four steps: the bill itself, with nothing issued, paid or posted.
+
+The frontend's guest bill (`GuestBill.tsx`, `getGuestBill` and its neighbours) lists charges by date and department, adds a charge, splits the bill in two, records payments as plain entries and previews an invoice that is never issued. Its own spec says why: that application runs no till and issues no fiscal document. Ours does (ADR 0017), so the frontend settles how the bill looks and not what a payment is.
+
+## What the law says
+
+Researched on 2026-12-10 from the acts and from opinions of the Tax Administration (Porezna uprava). **The articles were read by a research pass, not re-read one by one for this ADR.** Each rule below names its source so that it can be; the points under "Not verified" go to the customer's accountant before a real hotel is billed.
+
+**Tourist tax** (turistička pristojba; Zakon o turističkoj pristojbi, NN 52/19, 32/20, 42/20).
+
+- Owed by the guest, per person per night; collected by the hotel together with the charge for the room (čl. 9, čl. 16 st. 1).
+- Shown as its own amount on the invoice, with the reason for any exemption or reduction (čl. 16 st. 2). The hospitality act asks the same of the invoice and the price list (Zakon o ugostiteljskoj djelatnosti, čl. 10).
+- It is revenue of the tourist boards, not of the hotel (čl. 2), and no VAT is charged on it when it is shown separately, as a pass-through item (Zakon o PDV-u, čl. 33 st. 3).
+- Children under 12 are exempt, and so are some others (čl. 5); ages 12 to 18 pay half (čl. 6).
+- The county assembly sets the amount each year within bounds set by regulation, with one amount for 1 April to 30 September and one for the rest of the year (NN 71/19: for hotels 10 to 20 kuna and 7 to 14 kuna; in euro about 1.33 to 2.65 and 0.93 to 1.86).
+- The hotel pays it over on the 1st and the 15th of each month (čl. 17, 19).
+
+**VAT** (Zakon o PDV-u).
+
+- 13 % on accommodation, with or without breakfast, half board or full board (čl. 38 st. 3 t. a), and on preparing and serving meals (t. l).
+- 25 % on drinks, alcoholic or not. Wellness and similar services charged separately are 25 %; one price for a whole package is 13 %.
+- The obligation arises when the service is performed, which for a stay is when it ends, and on an advance when it is received (čl. 30 st. 1 and 5).
+
+**Fiscalization** (Zakon o fiskalizaciji, NN 89/25; Pravilnik, NN 153/25).
+
+- Every invoice to a consumer is fiscalized whatever the method of payment, a bank transfer included (čl. 3). It is the same act and the same message as a till's receipt: number in three parts, time, operator and the operator's OIB, method of payment, ZKI, JIR, QR code (čl. 7, 9).
+- A document that shows payment data and is not an invoice, a pre-bill for example, must say »OVO NIJE FISKALIZIRANI RAČUN« (čl. 29).
+- An issued invoice is not changed (čl. 14 st. 2); it is cancelled by a new one with negative amounts (čl. 24).
+
+**Advances** (predujam). A document issued for an advance is an invoice and is fiscalized. Opinions of the Tax Administration differ on the invoice at departure: one says the advance invoice is not cancelled and an invoice is issued for the remainder (8 April 2026), another allows either that or cancelling it and invoicing the whole (16 June 2026).
+
+**Business guests.** An invoice to a business is an e-invoice (eRačun). One paid by cash or card at the point of sale may instead be a fiscalized receipt that carries the buyer's OIB (čl. 39, čl. 15 st. 6); one paid by bank transfer may not.
+
+**Not verified.**
+
+- The VAT rate on a minibar, on laundry and on parking, and on a meal taken outside the board the guest booked.
+- How a refundable security deposit is treated.
+- The new Zakon o ugostiteljskoj djelatnosti (NN 142/26), in force from 1 January 2027: its text was not read.
+- What an invoice to a private person must contain beyond the VAT act (Opći porezni zakon, čl. 62).
+- Which element of the fiscalization message carries the tourist tax.
+- No hotel-specific opinion was found on the tourist tax being free of VAT; the statute and an opinion on travel agencies say so.
+
+One earlier note is corrected by this check: `CLAUDE.md` said that VAT on food service was the subject of a law proposal in April 2026. None was found; that month's VAT bill concerned energy.
+
+## Decision
+
+### 1. A private guest's invoice is a receipt of the till
+
+To the law a hotel's invoice to a private guest and a cafe's receipt are one thing: the same act, the same message, the same numbering, the same rule for cancelling. The till already does all of it (ADR 0022): numbers without gaps per register, fiscalization after the commit, a cancellation as a second receipt, the ledger entry in the same transaction.
+
+So accommodation does not issue invoices. It keeps the guest's bill, and when the guest pays, the till issues the receipt, at a register of the reception's own, through `@bi/till-api`, the way table service has a tab paid (ADR 0023).
+
+The till has to learn three things for it, in the step that does it:
+
+- a line that is not a catalog article: a description, a quantity, a price and a tax class given by the module that asks;
+- an amount that is neither revenue nor a base for VAT, posted to a liability: the tourist tax;
+- an operator who is a signed-in user. The reception works in the web app, not at a tablet with a PIN, and the Act still wants the operator's OIB. A user account will be linked to a staff member, who has one.
+
+**An invoice to a company paid by bank transfer is not a receipt** and does not go through the till. It is an e-invoice, issued unpaid, with a receivable until the transfer arrives. Its home is the Invoice, Payment and PaymentAllocation of the financial core (`docs/domain-model.md`), which are designed and not built. It waits for them.
+
+### 2. Four steps
+
+1. **The bill.** What the guest owes. Nothing is issued, paid or posted. This ADR.
+2. **Paying at departure.** The till issues the invoice, by cash or card; the ledger entry; the tourist tax as a liability; check-out refuses an open bill.
+3. **Advances.** After the customer's accountant has settled which of the two readings above the hotel follows.
+4. **Business guests.**
+
+Each is proposed and approved on its own.
+
+### 3. Step 1 records no payment
+
+The frontend's bill records a payment as a plain entry. Here an entry that says "paid in cash" with no fiscal receipt behind it would be a record of something the Act forbids. So the first step has charges and no payments, the bill shows what is owed and no balance, and check-out goes on not looking at it. The second step brings payment and the receipt together.
+
+### 4. Room nights and tourist tax are worked out, not posted
+
+The frontend posts a room night and its tourist tax to the bill each night, from an import. We have no nightly job and do not need one: the VAT on a stay arises when it ends, so nothing happens in law on the nights between.
+
+The bill is therefore worked out from the stay each time it is read: the reservation's price per night, fixed when it was made, for each night charged; and the tourist tax for each of those nights. Only what a person adds by hand is stored. When the invoice is issued, in the second step, the lines are copied onto it and stop moving.
+
+**The nights charged** (decided with the user: an early departure pays the nights stayed):
+
+- before check-in, none;
+- for a guest in the house, every night from the arrival date to tonight, also past the departure date: a guest who stays, pays;
+- after check-out, every night from the arrival date up to, not including, the venue's date of the check-out, and at least one;
+- for a cancelled reservation or a no-show, none. A fee for either is not built.
+
+A guest who arrives a day late is charged from the arrival date: the room was kept for them.
+
+### 5. Tourist tax: per adult per night, by season
+
+A venue's settings hold two amounts per person per night, one for 1 April to 30 September and one for the rest of the year, as the county's decision does. A night's tax is the adults of the reservation times the amount of that night's season. Zero means it is not charged.
+
+**Children are all treated as under 12, and pay nothing.** A reservation holds a count of children and no ages. The half amount for ages 12 to 18, and the other exemptions, need the guests' particulars, which arrive with guest registration. Until then a hotel with a guest of that age collects too little, and the bill's own page says how the tax was worked out.
+
+### 6. Charges added by hand: a department, an amount with VAT in it
+
+The frontend's departments are kept: minibar, restaurant, bar, laundry, other. A charge is a description and an amount. The amount includes VAT, like every price in this system (ADR 0020; ADR 0024, decision 5), where the frontend's hint says "net of VAT".
+
+Each department has a tax class in the venue's settings, and that is where a charge's rates come from: which rate applies is a fact about the hotel's services, set once with the accountant, not something a receptionist chooses per charge. A department with no tax class cannot be charged. The rates apply as they stand when the bill is read and, in the second step, when the invoice is issued, which is when the obligation arises.
+
+One department, one tax class: a restaurant charge with food and wine in it is entered as two, under Restaurant and under Bar. Charges that arrive from the restaurant's own till are not built.
+
+A charge is never changed or deleted. A wrong one is taken off by a second line with the amount negated and a reason, as on a tab (ADR 0023).
+
+### 7. Two bills
+
+A stay's bill can be split in two, A and B, by moving lines: the company pays the room, the guest pays the minibar. It is the frontend's. Each will get its own invoice.
+
+## Alternatives considered
+
+- **Invoices of accommodation's own.** Rejected. It would be a second copy of numbering, fiscalization, cancellation and posting, in a second place, for a document the law does not tell apart from a till's receipt.
+- **Build the financial core's Invoice first and issue every hotel invoice from it.** Rejected for now. It is the right home for invoices on credit and is needed for step 4. A guest who pays at the desk needs none of what it adds.
+- **Post a room night to the bill every night.** Rejected: a scheduled job, and stored lines to take back when a guest leaves early, for nothing the law asks.
+- **Record payments as plain entries, as the frontend does.** Rejected: see decision 3.
+- **Ask for the tax class with every charge.** Rejected: see decision 6.
+
+## Consequences
+
+- `accommodation` gains a dependency on `financial`, for tax classes, and a settings row per venue. A venue without settings has no bill to show.
+- The frontend's guest bill moves into `apps/web` without its payments, its balance and its bill review at check-out. They return with the second step.
+- Stays checked out before the second step exists will have a bill and no invoice. The second step decides what becomes of them.
+- The second step changes the till, which is the most carefully tested code in the repository. That is the reason it is a step of its own.
