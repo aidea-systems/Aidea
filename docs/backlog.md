@@ -1023,6 +1023,78 @@ adapter.
 
 ---
 
+### Accommodation: the dates, the room type and the guest of a reservation cannot be changed
+
+**Why it's here.** Decided for the first slice on 2026-12-10 (ADR 0024). After it is made a reservation changes only its status and its room; the database grants an update of nothing else. A guest who moves a stay by a day is cancelled and booked again, with a new code.
+
+**What it'd take.** A `changeReservationDates` operation under the venue's booking lock (the same search for a free room as a new reservation, the price worked out again, and a rule for what happens to the old price), and a correction of the guest's name or contact as a separate, smaller one. Both with their own grants and their line in the history.
+
+**Cost of not fixing.** Extra steps at the desk and two codes for one stay. Once reservations carry a bill (the third slice), cancel-and-rebook is no longer acceptable: charges would have to move.
+
+**Trigger.** The guest's bill; or the first day a real reception uses it.
+
+---
+
+### Accommodation: nothing says how long a guest's name and contact are kept
+
+**Why it's here.** Surfaced on 2026-12-10. A reservation holds a name and, when given, an e-mail and a phone number. They are never logged, but they are kept for good: nothing deletes or blanks them, and the application's roles cannot (no delete, and the guest columns cannot be updated).
+
+**What it'd take.** A decision on how long a stay's personal data is needed (the bill and guest registration will each bring a legal period of their own; **not checked**), and an audited erasure that blanks the guest of old reservations without removing the stay from the figures. CLAUDE.md already says erasure is a separate operation, not ordinary CRUD.
+
+**Cost of not fixing.** None on demo data. On real guests it is a GDPR question from the first reservation.
+
+**Trigger.** Before the first real guest is entered; at the latest with guest registration (the fourth slice).
+
+---
+
+### Accommodation: everything that books a room in a venue waits for one lock
+
+**Why it's here.** Chosen on 2026-12-10 (docs/modules/accommodation.md, "The venue's booking lock"). Making a reservation, moving one, and taking a room or a type out of use all take one advisory lock per business unit, which is also what hands out reservation numbers. With the lock removed, the test that books five stays into two rooms at once fails on the exclusion constraint, so the database stays right without it; the lock is what turns a constraint error into "no room free".
+
+**What it'd take.** A lock per room type, or no lock and a retry on the exclusion constraint, with the reservation number moved to its own sequence per venue.
+
+**Cost of not fixing.** None for a reception: a handful of reservations a minute.
+
+**Trigger.** A connection to a booking site, where many requests for one hotel can arrive at once.
+
+---
+
+### Web app: the hotel's two screens show less than the original's
+
+**Why it's here.** Moved on 2026-12-10 with the first slice of accommodation. Reservations has no check-in or check-out, no bill or balance, no guest profile and no out-of-order rooms; Rooms has no status (clean, dirty, out of order), no figures above the tiles and no drawer. Nothing on the server records any of it yet. `apps/web/README.md` lists each difference.
+
+**What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the slice that gives it data: check-in, check-out and room status with the second, the bill and balance with the third, the guest's profile and housekeeping with the fourth.
+
+**Cost of not fixing.** The hotel's reception can take and change reservations and see who holds which room, and nothing more.
+
+**Trigger.** Each later slice of accommodation.
+
+---
+
+### Web app: a reservation's history names only the person reading it
+
+**Why it's here.** Surfaced on 2026-12-10. The server stores the user id of whoever made each change. The web app can turn its own user's id into a name and the system's into "Sample data"; anyone else is "Another user", because no route gives a user's name for an id and the app has no list of users (Administration > Users has not moved).
+
+**What it'd take.** A read of the tenant's users (id and display name) on the server, which belongs with roles and Administration > Users, and the lookup in `src/apps/hotel/screens/Reservations.tsx`.
+
+**Cost of not fixing.** None while one account is used. With two receptionists the history says that someone else did it, not who.
+
+**Trigger.** Server-side roles and Administration > Users.
+
+---
+
+### Web app: a switched-off screen shows for a moment after a reload
+
+**Why it's here.** Found on 2026-12-10 by the browser check of the hotel's screens; it is as old as the first piece. `useDisabledModules` answers "nothing is off" until the switches have been read, so a screen opened by its address right after a full reload is drawn, asks the server, is refused (403) and shows its error for about 200 ms before the switches arrive and the screen and its links go away. Nothing is disclosed: the server refuses the read.
+
+**What it'd take.** The shell waiting for the switches before it draws a unit's screens and navigation, the way it already waits for the organization (`src/app/shell/AppShell.tsx`), with an error state for when they cannot be read.
+
+**Cost of not fixing.** A flicker and one 403 in the browser's console, only for a module that is off and only by its address.
+
+**Trigger.** Before the web app is hosted; or the first time someone reports it.
+
+---
+
 ## Decisions explicitly not tracked
 
 ### Separate receipts for the guests of one table (not built, by decision)
