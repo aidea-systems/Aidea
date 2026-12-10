@@ -123,5 +123,17 @@ export type { TabId } from './tab-id.js';
 export { parseTabLineId, unsafeTabLineId } from './tab-line-id.js';
 export type { TabLineId } from './tab-line-id.js';
 
+export { parseRoomTypeId, unsafeRoomTypeId } from './room-type-id.js';
+export type { RoomTypeId } from './room-type-id.js';
+
+export { parseRoomId, unsafeRoomId } from './room-id.js';
+export type { RoomId } from './room-id.js';
+
+export { parseRatePlanId, unsafeRatePlanId } from './rate-plan-id.js';
+export type { RatePlanId } from './rate-plan-id.js';
+
+export { parseRoomReservationId, unsafeRoomReservationId } from './room-reservation-id.js';
+export type { RoomReservationId } from './room-reservation-id.js';
+
 export { isValidUuid } from './uuid-id.js';
 export type { InvalidIdError } from './uuid-id.js';
