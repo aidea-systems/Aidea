@@ -7,8 +7,23 @@ import type {
   RoomTypeId,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { type SQL, and, asc, eq, gt, gte, inArray, lte, max, sql } from 'drizzle-orm';
 import {
+  type SQL,
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  lte,
+  max,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
+import {
+  EXPECTED_STATUSES,
   HOLDING_STATUSES,
   type Reservation,
   type ReservationStatus,
@@ -168,8 +183,71 @@ export async function writeReservationRoom(
 }
 
 /**
- * The reservations that hold a room of this business unit for a night
- * on or after `from`: `departure` is after `from`. For the room board,
+ * Check a guest in: the reservation is `in-house` in this room from
+ * this moment. **The caller holds the venue's booking lock.** Throws on
+ * `room_reservations_one_guest_per_room` if a guest is in the room, and
+ * on the exclusion constraint if the room is held.
+ */
+export async function writeCheckIn(
+  tx: TenantTx,
+  id: RoomReservationId,
+  data: { roomId: RoomId; at: Date; metadata: Record<string, unknown> },
+): Promise<void> {
+  await tx
+    .update(roomReservations)
+    .set({
+      status: 'in-house',
+      roomId: data.roomId,
+      checkedInAt: data.at,
+      metadata: data.metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(roomReservations.id, id));
+}
+
+/** Check a guest out: the reservation is `checked-out` from this moment. */
+export async function writeCheckOut(
+  tx: TenantTx,
+  id: RoomReservationId,
+  data: { at: Date; metadata: Record<string, unknown> },
+): Promise<void> {
+  await tx
+    .update(roomReservations)
+    .set({
+      status: 'checked-out',
+      checkedOutAt: data.at,
+      metadata: data.metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(roomReservations.id, id));
+}
+
+/** The reservation whose guest is in this room now, or `null`. At most one: a unique index says so. */
+export async function findGuestInRoom(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  roomId: RoomId,
+): Promise<Reservation | null> {
+  const rows = await tx
+    .select()
+    .from(roomReservations)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        eq(roomReservations.roomId, roomId),
+        eq(roomReservations.status, 'in-house'),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  return row ? rowToReservation(row) : null;
+}
+
+/**
+ * The reservations that hold a room of this business unit now or
+ * later: those with a night on or after `from` (`departure` is after
+ * `from`), **and every guest who is in the house**, also one whose
+ * departure date has passed. For the room board, for emptying a room,
  * and for refusing to take a room out of use that is still held.
  */
 export async function listHoldsFrom(
@@ -185,7 +263,7 @@ export async function listHoldsFrom(
       and(
         eq(roomReservations.businessUnitId, businessUnitId),
         inArray(roomReservations.status, [...HOLDING_STATUSES]),
-        gt(roomReservations.departure, from),
+        or(gt(roomReservations.departure, from), eq(roomReservations.status, 'in-house')),
         ...(roomId === undefined ? [] : [eq(roomReservations.roomId, roomId)]),
       ),
     )
@@ -198,6 +276,13 @@ export function isDoubleHoldViolation(e: unknown): boolean {
   if (typeof e !== 'object' || e === null) return false;
   const r = e as Record<string, unknown>;
   return r.code === '23P01' && r.constraint_name === 'room_reservations_no_double_hold';
+}
+
+/** The unique index that refuses a second guest in a room. */
+export function isOneGuestPerRoomViolation(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false;
+  const r = e as Record<string, unknown>;
+  return r.code === '23505' && r.constraint_name === 'room_reservations_one_guest_per_room';
 }
 
 /** The unique index that stops a racing copy of the same request. */
@@ -317,4 +402,90 @@ export async function listReservations(
         ? { arrival: last.reservation.arrival.toISOString().slice(0, 10), id: last.reservation.id }
         : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// The front desk, and one room's stays.
+// ---------------------------------------------------------------------------
+
+/**
+ * Everything the front desk lists for a day, in one read: the
+ * reservations whose guest is due (not come yet, `arrival` on or before
+ * `today`, a night still left), and everyone who is in the house. By
+ * room in door-number order, then by number.
+ */
+export async function listFrontDesk(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  today: Date,
+): Promise<ReservationDetails[]> {
+  const rows = await selectDetails(tx)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        or(
+          eq(roomReservations.status, 'in-house'),
+          and(
+            inArray(roomReservations.status, [...EXPECTED_STATUSES]),
+            lte(roomReservations.arrival, today),
+            gt(roomReservations.departure, today),
+          ),
+        ),
+      ),
+    )
+    .orderBy(sql`char_length(${rooms.number})`, rooms.number, asc(roomReservations.number));
+  return rows.map(toDetails);
+}
+
+/**
+ * The moments of every check-in and check-out of a business unit at or
+ * after `since`. The caller counts those that fall on the venue's day:
+ * which moment belongs to which calendar date is the time zone's
+ * business, and is not asked of the database.
+ */
+export async function listStayMomentsSince(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  since: Date,
+): Promise<{ checkedInAt: Date | null; checkedOutAt: Date | null }[]> {
+  return tx
+    .select({
+      checkedInAt: roomReservations.checkedInAt,
+      checkedOutAt: roomReservations.checkedOutAt,
+    })
+    .from(roomReservations)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        or(gte(roomReservations.checkedInAt, since), gte(roomReservations.checkedOutAt, since)),
+      ),
+    );
+}
+
+/**
+ * The stays of one room, newest arrival first: its reservations that
+ * arrive on or before `arrivalUpTo`, without those cancelled and the
+ * no-shows, which never were stays.
+ */
+export async function listStaysOfRoom(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  roomId: RoomId,
+  arrivalUpTo: Date,
+  limit: number,
+): Promise<Reservation[]> {
+  const rows = await tx
+    .select()
+    .from(roomReservations)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        eq(roomReservations.roomId, roomId),
+        notInArray(roomReservations.status, ['cancelled', 'no-show']),
+        lte(roomReservations.arrival, arrivalUpTo),
+      ),
+    )
+    .orderBy(desc(roomReservations.arrival), desc(roomReservations.number))
+    .limit(limit);
+  return rows.map(rowToReservation);
 }

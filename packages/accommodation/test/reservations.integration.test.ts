@@ -444,7 +444,7 @@ describe('the room a reservation holds', () => {
     const first = await booked(); // 101
     const id = first.reservation.id;
 
-    const choices = await read((tx) => readRoomChoices(tx, h.hotel, id));
+    const choices = await read((tx) => readRoomChoices(tx, deps(), h.hotel, id));
     expect(isOk(choices) && choices.value.map((c) => [c.room.number, c.held])).toEqual([
       ['101', true],
       ['102', false],
@@ -464,7 +464,7 @@ describe('the room a reservation holds', () => {
       kind: 'err',
       error: { kind: 'RoomNotFree', id: h.room101 },
     });
-    const none = await read((tx) => readRoomChoices(tx, h.hotel, id));
+    const none = await read((tx) => readRoomChoices(tx, deps(), h.hotel, id));
     expect(isOk(none) && none.value.map((c) => c.room.number)).toEqual(['102']);
 
     must('cancel', await setStatus(id, 'cancelled'));
@@ -472,7 +472,10 @@ describe('the room a reservation holds', () => {
       kind: 'err',
       error: { kind: 'ReservationHoldsNoRoom', id, status: 'cancelled' },
     });
-    expect(await read((tx) => readRoomChoices(tx, h.hotel, id))).toEqual({ kind: 'ok', value: [] });
+    expect(await read((tx) => readRoomChoices(tx, deps(), h.hotel, id))).toEqual({
+      kind: 'ok',
+      value: [],
+    });
   });
 
   it('cannot be taken out of use while it is held, nor its type while it has rooms', async () => {
@@ -538,7 +541,7 @@ describe('what the reception reads', () => {
     expect(rest.nextCursor).toBeNull();
   });
 
-  it('shows each room with who holds it tonight and who holds it next', async () => {
+  it('shows each room with its status and who is due into it next', async () => {
     await booked({
       guestName: 'Večeras',
       arrival: day('2026-12-10'),
@@ -563,22 +566,21 @@ describe('what the reception reads', () => {
       board?.rooms.map((r) => [
         r.room.number,
         r.roomTypeName,
-        r.tonight?.guestName ?? null,
+        r.status,
+        r.guest?.guestName ?? null,
         r.next?.guestName ?? null,
       ]),
     ).toEqual([
-      ['101', 'Double', 'Večeras', 'Sljedeći'],
-      ['102', 'Double', null, null],
-      ['201', 'Family', null, null],
+      // Nobody has been checked in: a reservation does not make a room occupied.
+      ['101', 'Double', 'clean', null, 'Večeras'],
+      ['102', 'Double', 'clean', null, null],
+      ['201', 'Family', 'clean', null, null],
     ]);
 
-    // On the day of departure the room is the next guest's.
+    // A guest who never came holds nothing once the stay is over.
     clock.now = new Date('2026-12-12T09:00:00Z');
     const later = await read((tx) => readRoomBoard(tx, deps(), h.hotel));
-    expect(later?.rooms[0]).toMatchObject({
-      tonight: { guestName: 'Sljedeći' },
-      next: { guestName: 'Kasnije' },
-    });
+    expect(later?.rooms[0]).toMatchObject({ guest: null, next: { guestName: 'Sljedeći' } });
 
     const options = await read((tx) => readBookingOptions(tx, h.hotel));
     expect(options.roomTypes.map((t) => [t.name, t.capacity, t.rate.amount])).toEqual([

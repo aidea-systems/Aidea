@@ -8,6 +8,13 @@
       "when": 1796892164914,
       "tag": "0000_rooms_and_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796980000000,
+      "tag": "0001_arrivals_and_departures",
+      "breakpoints": true
     }
   ]
 }

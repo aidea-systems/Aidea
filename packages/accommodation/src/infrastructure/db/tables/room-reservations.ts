@@ -11,14 +11,21 @@ import {
 
 /**
  * The statuses of a reservation, in the frontend's own strings. Paired
- * with the DB CHECK `room_reservations_status_check` in migration 0000
- * (ADR 0012).
+ * with the DB CHECK `room_reservations_status_check`, last written by
+ * migration 0001 (ADR 0012).
  */
-export const RESERVATION_STATUSES = ['booked', 'confirmed', 'cancelled', 'no-show'] as const;
+export const RESERVATION_STATUSES = [
+  'booked',
+  'confirmed',
+  'in-house',
+  'checked-out',
+  'cancelled',
+  'no-show',
+] as const;
 
 /**
  * `app.room_reservations` — a room held for a guest for some nights. See
- * migration 0000 for the constraints and docs/modules/accommodation.md
+ * migrations 0000 and 0001 for the constraints and docs/modules/accommodation.md
  * for the prose model.
  *
  * `arrival` and `departure` are calendar dates: `Date` values at UTC
@@ -47,6 +54,8 @@ export const roomReservations = appSchema.table('room_reservations', {
   channel: text('channel').notNull(),
   requests: text('requests'),
   status: text('status').notNull().default('booked'),
+  checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+  checkedOutAt: timestamp('checked_out_at', { withTimezone: true }),
   clientRequestId: uuid('client_request_id').notNull(),
   createdBy: uuid('created_by').notNull(),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),

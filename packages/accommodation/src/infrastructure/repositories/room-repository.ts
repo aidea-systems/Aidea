@@ -1,8 +1,26 @@
 import type { BusinessUnitId, RoomId, RoomReservationId, RoomTypeId } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { type SQL, and, count, eq, gt, inArray, lt, ne, notExists, sql } from 'drizzle-orm';
+import {
+  type SQL,
+  and,
+  count,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { HOLDING_STATUSES } from '../../domain/reservation.js';
-import { type Room, rowToRoom } from '../../domain/room.js';
+import {
+  type Room,
+  type RoomHousekeepingStatus,
+  type RoomOutOfOrder,
+  rowToRoom,
+} from '../../domain/room.js';
 import { roomReservations } from '../db/tables/room-reservations.js';
 import { rooms } from '../db/tables/rooms.js';
 import { MAX_LIST_LIMIT } from './room-type-repository.js';
@@ -155,10 +173,65 @@ export async function listActiveRooms(
 }
 
 /**
- * The active rooms of a type that no reservation holds for any night
- * from `arrival` up to, not including, `departure`, in door-number
- * order. `except` leaves one reservation out of the count: the one
- * being moved, whose own room is free as far as it is concerned.
+ * Set how clean a room is. **The caller holds the venue's booking
+ * lock**: whether a guest can go into a room is decided from this.
+ */
+export async function writeRoomHousekeepingStatus(
+  tx: TenantTx,
+  id: RoomId,
+  status: RoomHousekeepingStatus,
+): Promise<void> {
+  await tx
+    .update(rooms)
+    .set({ housekeepingStatus: status, updatedAt: sql`now()` })
+    .where(eq(rooms.id, id));
+}
+
+/**
+ * Take a room out of order, or with `null` put it back in service; a
+ * room that returns is `dirty`. **The caller holds the venue's booking
+ * lock.**
+ */
+export async function writeRoomOutOfOrder(
+  tx: TenantTx,
+  id: RoomId,
+  outOfOrder: RoomOutOfOrder | null,
+): Promise<void> {
+  await tx
+    .update(rooms)
+    .set(
+      outOfOrder === null
+        ? {
+            outOfOrderSince: null,
+            outOfOrderReason: null,
+            outOfOrderBy: null,
+            housekeepingStatus: 'dirty',
+            updatedAt: sql`now()`,
+          }
+        : {
+            outOfOrderSince: outOfOrder.since,
+            outOfOrderReason: outOfOrder.reason,
+            outOfOrderBy: outOfOrder.by,
+            updatedAt: sql`now()`,
+          },
+    )
+    .where(eq(rooms.id, id));
+}
+
+/**
+ * The rooms of a type that are free for a stay, in door-number order
+ * (docs/modules/accommodation.md, "Which room is free"): active, not
+ * out of order, and held by no reservation for any night from
+ * `arrival` up to, not including, `departure`.
+ *
+ * One more case, which dates alone would miss: **a room whose guest is
+ * still in it is not free for a stay that begins today or earlier**,
+ * whatever that guest's departure date says. `today` is the venue's
+ * calendar date. `blocksStay` in the domain is the same rule for a
+ * plan worked out in memory; keep them alike.
+ *
+ * `except` leaves one reservation out of the count: the one being
+ * moved, whose own room is free as far as it is concerned.
  *
  * **Meaningful only under the venue's booking lock** (`lockBooking`):
  * without it a room found free here can be taken before the caller has
@@ -169,8 +242,10 @@ export async function findFreeRooms(
   businessUnitId: BusinessUnitId,
   roomTypeId: RoomTypeId,
   stay: { arrival: Date; departure: Date },
+  today: Date,
   except?: RoomReservationId,
 ): Promise<Room[]> {
+  const beginsByToday = stay.arrival.getTime() <= today.getTime();
   const holdsANight = tx
     .select({ one: sql`1` })
     .from(roomReservations)
@@ -180,7 +255,11 @@ export async function findFreeRooms(
         inArray(roomReservations.status, [...HOLDING_STATUSES]),
         // Two stays share a night when each begins before the other ends.
         lt(roomReservations.arrival, stay.departure),
-        gt(roomReservations.departure, stay.arrival),
+        or(
+          gt(roomReservations.departure, stay.arrival),
+          // The guest who has overstayed: theirs through tonight.
+          ...(beginsByToday ? [eq(roomReservations.status, 'in-house')] : []),
+        ),
         ...(except === undefined ? [] : [ne(roomReservations.id, except)]),
       ),
     );
@@ -192,6 +271,7 @@ export async function findFreeRooms(
         eq(rooms.businessUnitId, businessUnitId),
         eq(rooms.roomTypeId, roomTypeId),
         eq(rooms.isActive, true),
+        isNull(rooms.outOfOrderSince),
         notExists(holdsANight),
       ),
     )

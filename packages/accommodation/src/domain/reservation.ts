@@ -18,17 +18,27 @@ export type ReservationStatus = (typeof RESERVATION_STATUSES)[number];
 
 /**
  * The statuses in which a reservation holds its room. Paired with the
- * `where` of the exclusion constraint `room_reservations_no_double_hold`
- * in migration 0000: a status added here is added there, in a new
- * migration.
+ * `where` of the exclusion constraint `room_reservations_no_double_hold`,
+ * last written by migration 0001: a status added here is added there,
+ * in a new migration.
  */
 export const HOLDING_STATUSES = [
   'booked',
   'confirmed',
+  'in-house',
 ] as const satisfies readonly ReservationStatus[];
 
 export const holdsRoom = (status: ReservationStatus): boolean =>
   HOLDING_STATUSES.some((holding) => holding === status);
+
+/** The statuses of a reservation whose guest has not come yet: it can be confirmed, cancelled, checked in. */
+export const EXPECTED_STATUSES = [
+  'booked',
+  'confirmed',
+] as const satisfies readonly ReservationStatus[];
+
+export const isExpected = (status: ReservationStatus): boolean =>
+  EXPECTED_STATUSES.some((expected) => expected === status);
 
 /** Closed-enum parser for a reservation's status. Throws on a value the DB CHECK should have refused. */
 export function parseReservationStatus(raw: string): ReservationStatus {
@@ -109,6 +119,10 @@ export type Reservation = {
   readonly channel: string;
   readonly requests: string | null;
   readonly status: ReservationStatus;
+  /** The moment of check-in: set from `in-house` on, `null` before. */
+  readonly checkedInAt: Date | null;
+  /** The moment of check-out: set once `checked-out`, `null` before. */
+  readonly checkedOutAt: Date | null;
   readonly clientRequestId: string;
   readonly createdBy: string;
   readonly statusHistory: readonly ReservationStatusEvent[];
@@ -174,6 +188,8 @@ export function rowToReservation(row: typeof roomReservations.$inferSelect): Res
     channel: row.channel,
     requests: row.requests,
     status: parseReservationStatus(row.status),
+    checkedInAt: row.checkedInAt,
+    checkedOutAt: row.checkedOutAt,
     clientRequestId: row.clientRequestId,
     createdBy: row.createdBy,
     statusHistory: statusHistoryOf(row.metadata),
@@ -204,8 +220,12 @@ export function formatReservationCode(number: number): string {
   return `R-${String(number).padStart(5, '0')}`;
 }
 
-/** The changes of status a person can ask for. A reservation is `booked` by being made. */
-export type ReservationStatusChange = Exclude<ReservationStatus, 'booked'>;
+/**
+ * The changes of status a person can ask for by name. A reservation is
+ * `booked` by being made; `in-house` and `checked-out` are check-in and
+ * check-out, which are operations of their own.
+ */
+export type ReservationStatusChange = 'confirmed' | 'cancelled' | 'no-show';
 
 /**
  * May a reservation go from one status to another (docs/modules/
@@ -213,8 +233,9 @@ export type ReservationStatusChange = Exclude<ReservationStatus, 'booked'>;
  *
  *   - `same`: it already has that status; nothing to do.
  *   - `too_early`: a guest who has not yet been due cannot be a no-show.
- *   - `not_allowed`: `cancelled` and `no-show` are final, and a
- *     confirmed reservation is not un-confirmed.
+ *   - `not_allowed`: `cancelled`, `no-show` and `checked-out` are
+ *     final, a guest in the house is neither cancelled nor a no-show,
+ *     and a confirmed reservation is not un-confirmed.
  */
 export function checkStatusChange(
   current: ReservationStatus,
@@ -222,8 +243,64 @@ export function checkStatusChange(
   dates: { arrival: Date; today: Date },
 ): 'ok' | 'same' | 'too_early' | 'not_allowed' {
   if (current === target) return 'same';
-  if (!holdsRoom(current)) return 'not_allowed';
+  if (!isExpected(current)) return 'not_allowed';
   if (target === 'confirmed') return current === 'booked' ? 'ok' : 'not_allowed';
   if (target === 'no-show' && dates.today.getTime() < dates.arrival.getTime()) return 'too_early';
   return 'ok';
+}
+
+/**
+ * May this reservation's guest be checked in today (docs/modules/
+ * accommodation.md, "Checking a guest in")? `today` is the venue's
+ * calendar date.
+ *
+ *   - `same`: the guest is in the house already.
+ *   - `not_allowed`: the reservation is cancelled, a no-show, or over.
+ *   - `too_early`: the stay has not begun.
+ *   - `stay_ended`: no night of it is left. A guest who never came is a
+ *     no-show, not a late arrival.
+ */
+export function checkCheckIn(
+  reservation: Pick<Reservation, 'status' | 'arrival' | 'departure'>,
+  today: Date,
+): 'ok' | 'same' | 'not_allowed' | 'too_early' | 'stay_ended' {
+  if (reservation.status === 'in-house') return 'same';
+  if (!isExpected(reservation.status)) return 'not_allowed';
+  if (today.getTime() < reservation.arrival.getTime()) return 'too_early';
+  if (today.getTime() >= reservation.departure.getTime()) return 'stay_ended';
+  return 'ok';
+}
+
+/**
+ * The date from which a reservation no longer keeps its room from
+ * others. Its departure; but **a guest who is still in the house has
+ * the room through tonight whatever the departure date says** (ADR
+ * 0024: an overstay). `today` is the venue's calendar date.
+ */
+export function heldUntil(
+  reservation: Pick<Reservation, 'status' | 'departure'>,
+  today: Date,
+): Date {
+  if (reservation.status !== 'in-house') return reservation.departure;
+  const tomorrow = new Date(today.getTime() + DAY_MS);
+  return reservation.departure.getTime() > tomorrow.getTime() ? reservation.departure : tomorrow;
+}
+
+/**
+ * Does this reservation keep its room from a stay of these nights?
+ * Two stays share a night when each begins before the other ends.
+ *
+ * The same rule as `findFreeRooms` asks the database; this one is for
+ * working a plan out in memory. Keep them alike.
+ */
+export function blocksStay(
+  reservation: Pick<Reservation, 'status' | 'arrival' | 'departure'>,
+  stay: { arrival: Date; departure: Date },
+  today: Date,
+): boolean {
+  return (
+    holdsRoom(reservation.status) &&
+    reservation.arrival.getTime() < stay.departure.getTime() &&
+    heldUntil(reservation, today).getTime() > stay.arrival.getTime()
+  );
 }

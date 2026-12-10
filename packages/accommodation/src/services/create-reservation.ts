@@ -206,7 +206,7 @@ export async function createReservation(
       return ok({ ...(await detailsOf(tx, unit.id, madeMeanwhile.id)), repeated: true });
     }
 
-    const free = await findFreeRooms(tx, unit.id, type.id, { arrival, departure });
+    const free = await findFreeRooms(tx, unit.id, type.id, { arrival, departure }, today);
     let roomId: RoomId;
     if (input.roomId !== undefined) {
       const asked = await findRoomById(tx, unit.id, input.roomId);

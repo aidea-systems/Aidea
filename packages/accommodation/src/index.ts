@@ -25,9 +25,17 @@ export {
 export {
   ROOM_FLOOR_MAX,
   ROOM_FLOOR_MIN,
+  ROOM_HOUSEKEEPING_STATUSES,
   ROOM_NUMBER_MAX_LENGTH,
+  ROOM_OUT_OF_ORDER_REASON_MAX_LENGTH,
+  ROOM_STATUSES,
   type Room,
+  type RoomHousekeepingStatus,
+  type RoomOutOfOrder,
+  type RoomStatus,
   type UpdatableRoomFields,
+  isRoomReady,
+  roomStatusOf,
 } from './domain/room.js';
 export {
   RATE_PLAN_ADJUSTMENT_BP_MAX,
@@ -40,6 +48,7 @@ export {
 } from './domain/rate-plan.js';
 export {
   DEFAULT_RESERVATION_CHANNEL,
+  EXPECTED_STATUSES,
   HOLDING_STATUSES,
   RESERVATION_CHANNELS,
   RESERVATION_CHANNEL_MAX_LENGTH,
@@ -58,6 +67,7 @@ export {
   type ReservationStatusEvent,
   formatReservationCode,
   holdsRoom,
+  isExpected,
   nightsOf,
 } from './domain/reservation.js';
 export type { RoomBoardEntry } from './domain/room-board.js';
@@ -97,9 +107,13 @@ export {
 } from './infrastructure/repositories/reservation-repository.js';
 export {
   type BookingOptions,
+  type FrontDesk,
   type RoomBoard,
   type RoomChoice,
+  type RoomWithStays,
   readBookingOptions,
+  readFrontDesk,
+  readRoom,
   readRoomBoard,
   readRoomChoices,
 } from './services/read-rooms.js';
@@ -151,3 +165,19 @@ export {
   changeReservationRoom,
   changeReservationStatus,
 } from './services/change-reservation.js';
+export {
+  type CheckInError,
+  type CheckOutError,
+  checkInGuest,
+  checkOutGuest,
+} from './services/check-in.js';
+export type { RoomNotReadyError } from './services/room-steps.js';
+export {
+  type RoomSetOutOfOrder,
+  type SetRoomHousekeepingStatusError,
+  type SetRoomOutOfOrderError,
+  type StuckReservation,
+  returnRoomToService,
+  setRoomHousekeepingStatus,
+  setRoomOutOfOrder,
+} from './services/room-state.js';

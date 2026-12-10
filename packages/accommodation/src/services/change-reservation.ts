@@ -26,21 +26,27 @@ import {
   writeReservationRoom,
   writeReservationStatus,
 } from '../infrastructure/repositories/reservation-repository.js';
-import { findFreeRooms, findRoomById } from '../infrastructure/repositories/room-repository.js';
+import {
+  findFreeRooms,
+  findRoomById,
+  writeRoomHousekeepingStatus,
+} from '../infrastructure/repositories/room-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
 } from './require-active-business-unit.js';
+import { type RoomNotReadyError, whyRoomIsNotReady } from './room-steps.js';
 
 export type ReservationNotFoundError = { kind: 'ReservationNotFound'; id: RoomReservationId };
 
 /**
  * Why a reservation's status was not changed.
  *
- *   - `StatusChangeNotAllowed`: `cancelled` and `no-show` are final, and
- *     a confirmed reservation is not confirmed again from another
- *     status. `status` is the one it has.
+ *   - `StatusChangeNotAllowed`: `cancelled`, `no-show` and `checked-out`
+ *     are final, a guest in the house is neither cancelled nor a
+ *     no-show, and a confirmed reservation is not confirmed again from
+ *     another status. `status` is the one it has.
  *   - `TooEarlyForNoShow`: the guest is not due before `arrival`;
  *     `today` is the venue's own calendar date.
  */
@@ -118,8 +124,11 @@ export async function changeReservationStatus(
 /**
  * Why a reservation was not moved to another room.
  *
- *   - `ReservationHoldsNoRoom`: it is cancelled or a no-show.
+ *   - `ReservationHoldsNoRoom`: it is cancelled, a no-show or over.
  *   - `RoomNotOfType`: a reservation is moved within its room type.
+ *   - `RoomOutOfOrder`: the room cannot be let.
+ *   - `RoomOccupied`, `RoomNotReady`: the guest is in the house, and
+ *     can only be moved into a room a guest can go into now.
  *   - `RoomNotFree`: the room is held for one of the nights.
  */
 export type ChangeReservationRoomError =
@@ -129,19 +138,24 @@ export type ChangeReservationRoomError =
   | { kind: 'RoomNotFound'; id: RoomId }
   | { kind: 'RoomNotOfType'; id: RoomId; roomTypeId: RoomTypeId }
   | { kind: 'RoomInactive'; id: RoomId }
+  | RoomNotReadyError
   | { kind: 'RoomNotFree'; id: RoomId };
 
 /**
- * Move a reservation to another room of its type that is active and
- * free for every night of the stay (docs/modules/accommodation.md,
- * "Changing the room"). Under the venue's booking lock, like making a
- * reservation. Moving it to the room it already holds changes nothing.
+ * Move a reservation to another room of its type that is active, in
+ * service and free for every night of the stay (docs/modules/
+ * accommodation.md, "Changing the room"). Under the venue's booking
+ * lock, like making a reservation. Moving it to the room it already
+ * holds changes nothing.
+ *
+ * **A guest who is in the house** is moved only into a room that is
+ * ready, and the room they leave becomes `dirty`.
  *
  * Tenant context required.
  */
 export async function changeReservationRoom(
   db: Database,
-  deps: Pick<AccommodationDeps, 'businessUnits'>,
+  deps: AccommodationDeps,
   input: { businessUnitId: BusinessUnitId; id: RoomReservationId; roomId: RoomId },
 ): Promise<Result<ReservationDetails, ChangeReservationRoomError>> {
   const { businessUnitId, id, roomId } = input;
@@ -164,11 +178,22 @@ export async function changeReservationRoom(
         return err({ kind: 'RoomNotOfType', id: roomId, roomTypeId: current.roomTypeId });
       }
       if (!room.isActive) return err({ kind: 'RoomInactive', id: roomId });
-      const free = await findFreeRooms(tx, businessUnitId, current.roomTypeId, current, id);
+      if (room.outOfOrder !== null) {
+        return err({ kind: 'RoomOutOfOrder', id: roomId, number: room.number });
+      }
+      const inHouse = current.status === 'in-house';
+      if (inHouse) {
+        const notReady = await whyRoomIsNotReady(tx, businessUnitId, room);
+        if (notReady !== null) return err(notReady);
+      }
+      const today = localCalendarDateOf(deps.clock(), gate.value.timeZone);
+      const free = await findFreeRooms(tx, businessUnitId, current.roomTypeId, current, today, id);
       if (!free.some((candidate) => candidate.id === roomId)) {
         return err({ kind: 'RoomNotFree', id: roomId });
       }
       await writeReservationRoom(tx, id, roomId);
+      // The room the guest was in needs a clean before the next one.
+      if (inHouse) await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
     }
 
     const details = await findReservationDetails(tx, businessUnitId, id);
