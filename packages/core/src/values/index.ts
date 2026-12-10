@@ -128,6 +128,8 @@ export type { RoomTypeId } from './room-type-id.js';
 
 export { parseRoomId, unsafeRoomId } from './room-id.js';
 export type { RoomId } from './room-id.js';
+export { parseStayChargeId, unsafeStayChargeId } from './stay-charge-id.js';
+export type { StayChargeId } from './stay-charge-id.js';
 
 export { parseRatePlanId, unsafeRatePlanId } from './rate-plan-id.js';
 export type { RatePlanId } from './rate-plan-id.js';
