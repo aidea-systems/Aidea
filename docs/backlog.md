@@ -1073,13 +1073,13 @@ adapter.
 
 ### Accommodation: a guest can be checked out owing anything
 
-**Why it's here.** Decided for the second slice on 2026-12-10. The frontend's check-out reviews the guest's bill and refuses an open balance. No bill exists yet, so `checkOutGuest` closes the stay and records nothing about money; the dialog says so.
+**Why it's here.** Decided for the second slice on 2026-12-10 and still true after the first step of the guest's bill. The frontend's check-out takes a payment and refuses an open balance. A bill now says what a stay comes to, but nothing can be paid on it (ADR 0025, decision 3), so `checkOutGuest` closes the stay whatever is owed; the dialog says so.
 
-**What it'd take.** The third slice. It must also decide what a stay that was checked out before it existed owes: nothing can be reconstructed for it.
+**What it'd take.** The second step of the guest's bill: the till issues the invoice, and check-out refuses a stay whose bill is not invoiced. It must also decide what becomes of stays checked out before it existed: each has a bill and no invoice.
 
-**Cost of not fixing.** The hotel's revenue is nowhere in the system: not on a bill, not in the ledger, not in the owner's overview.
+**Cost of not fixing.** The hotel's revenue is on bills and nowhere else: not on an invoice, not in the ledger, not in the owner's overview. Nothing stops a guest leaving without paying, or a receptionist taking cash that no document records.
 
-**Trigger.** The guest's bill (the third slice).
+**Trigger.** Paying a bill (ADR 0025, step 2). It should be the next thing built for the hotel.
 
 ---
 
@@ -1131,9 +1131,57 @@ adapter.
 
 ---
 
+### Accommodation: the tourist tax is charged for adults only, and nobody is exempt
+
+**Why it's here.** Decided for the first step of the guest's bill on 2026-12-10 (ADR 0025, decision 5). The law charges half the tourist tax for ages 12 to 18 and exempts children under 12 and some others (Zakon o turističkoj pristojbi, čl. 5 and 6). A reservation holds a count of adults and a count of children and no ages, so every child is treated as under 12 and every adult pays.
+
+**What it'd take.** The guests' particulars per stay, which guest registration brings, and the tax worked out per person from them, with the reason for an exemption shown on the invoice as the law asks (čl. 16 st. 2).
+
+**Cost of not fixing.** A hotel with a guest aged 12 to 18 collects less than it owes the tourist board, and one with an exempt adult collects too much. On demo data, nothing.
+
+**Trigger.** Guest registration (the fourth slice); before a real hotel issues an invoice.
+
+---
+
+### Accommodation: one department, one tax class; no price list for extras
+
+**Why it's here.** Decided on 2026-12-10 (ADR 0025, decision 6), following the frontend, where a charge is a department, words and an amount. A restaurant charge with food and wine in it has two VAT rates and must be typed as two charges. What a minibar item costs is typed each time. The VAT rate on a minibar, on laundry and on parking **was not verified**.
+
+**What it'd take.** Extras as articles of the catalog (a price and a tax class each), which the till's receipt already understands; or charges that arrive from the restaurant's and the bar's own tills as a way of paying there ("to the room").
+
+**Cost of not fixing.** Typing, and the chance of a charge under the wrong department carrying the wrong rate onto an invoice.
+
+**Trigger.** The first real hotel with a restaurant; or the step that issues the invoice, if the accountant asks for item-level lines.
+
+---
+
+### Accommodation: nobody is charged for not coming, or for leaving early
+
+**Why it's here.** Decided with the user on 2026-12-10: an early departure pays the nights stayed. A cancelled reservation and a no-show have an empty bill. Hotels commonly charge the first night of a no-show, a late cancellation, or the nights booked on an early departure.
+
+**What it'd take.** The user's rules for each, probably per rate plan ("Non-refundable" already promises one), and a fee line worked out like a room night; and a check of how such a fee is taxed, which **was not looked at**.
+
+**Cost of not fixing.** A fee can only be typed by hand under "Other", and only while the guest is in the house, so not at all for a no-show.
+
+**Trigger.** Advances (ADR 0025, step 3), where a non-refundable booking is paid before arrival; or the first hotel that asks.
+
+---
+
+### Accommodation: a venue's bill settings have no screen
+
+**Why it's here.** Built on 2026-12-10 as an API and a seed, like the till's settings. The original frontend has no screen for a hotel's tax classes or tourist tax, because it has no real bill.
+
+**What it'd take.** A settings screen, which is a new screen and needs the user's say, with the venue's tax classes to choose from.
+
+**Cost of not fixing.** A new hotel's settings are entered through the API. Each January someone has to enter the county's new tourist-tax amounts the same way.
+
+**Trigger.** The first hotel that is not the demo; at the latest before a January.
+
+---
+
 ### Web app: the hotel's three screens show less than the original's
 
-**Why it's here.** Moved on 2026-12-10 with the first two slices of accommodation. Front desk has no expected time of arrival and nothing about a bill; check-out does not review a bill; Reservations has no bill, balance or guest profile; a room's drawer has its stays and no maintenance or consumption. Nothing on the server records any of it yet. `apps/web/README.md` lists each difference.
+**Why it's here.** Moved on 2026-12-10 with accommodation. Front desk has no expected time of arrival and no balance; the guest bill has no payments, paid or balance; check-out takes no payment; Reservations has no balance or guest profile; a room's drawer has its stays and no maintenance or consumption. Nothing on the server records any of it yet. `apps/web/README.md` lists each difference.
 
 **What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the slice that gives it data: the bill, balance and the review at check-out with the third, the guest's profile and what a clean used with the fourth, maintenance with its own module.
 
