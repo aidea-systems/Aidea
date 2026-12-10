@@ -78,3 +78,49 @@ Making a reservation carries a client request id. The same request sent again re
 - A new module, `accommodation`, with its own migrations journal. The hotel preset gains it; a hotel created before does not by itself (ADR 0018), and the organization seed switches it on for the demo hotel.
 - The frontend's Reservations and Rooms screens can move into `apps/web`, showing what this slice has: no balance, no housekeeping status, no check-in.
 - Reservations made in this slice have no bill. The third slice must decide what a reservation made before it owes.
+
+## Arrivals and departures (2026-12-11)
+
+The second slice: checking a guest in and out, and the state of a room. Approved by the user on 2026-12-10. The rules are the frontend's (`checkInGuest`, `checkOutGuest`, `setRoomOutOfOrder` in its sample-data layer) except where marked as ours.
+
+### A guest in the house holds the room
+
+A reservation gains two statuses, in the frontend's strings: `in-house` from check-in, `checked-out` from check-out. `in-house` holds the room like `booked` and `confirmed` do, so the exclusion constraint is replaced to count it. `checked-out` is final and holds nothing: a guest who leaves early frees the room from that moment.
+
+The constraint knows dates, not the present. **A guest who stays past the departure date (ours)** still has the room, so two more things stand beside it: a unique index allows one `in-house` reservation per room, and the search for a free room treats a room with a guest in it as taken for any stay that begins today or earlier. Nobody is booked or checked into that room until the guest is checked out.
+
+### "Occupied" is not stored
+
+The frontend shows one status per room: occupied, clean, inspected, dirty, out of order. Stored as one column, "occupied" would be a second copy of "a reservation of this room is in-house", and two copies drift.
+
+So a room stores what only the room knows: its **cleaning state** (`clean`, `inspected`, `dirty`) and whether it is **out of order** (since when, why, set by whom). What a screen shows is worked out when it is read: out of order if it is, otherwise occupied if a guest is in it, otherwise its cleaning state. A room is **ready** when that is `clean` or `inspected`.
+
+### Check-in
+
+Only a reservation that is `booked` or `confirmed`; not before its arrival date; into a room that is ready. The room is the one it holds, or another room of its type that is ready and free for the stay, chosen at the desk; the hold moves with it.
+
+**A late guest (ours).** The frontend checks a reservation in on any day from its arrival on. We stop at the last night: from the departure date on there is no night left to stay, and the reservation is a no-show. Until then a guest who has not come stays among the arrivals unless someone marks the no-show.
+
+### Check-out
+
+Only a guest in the house, at any time. The stay becomes `checked-out` and the room `dirty`.
+
+**No bill is looked at.** The frontend's check-out reviews the guest's bill and refuses an open balance. The bill is the third slice; until then a check-out records that the guest left and nothing about money. The third slice puts the check back.
+
+**No guest is registered.** Check-in records no identity document and reports nothing to eVisitor. It is not a complete check-in in law; that is the fourth slice, and what the law asks **has not been checked**.
+
+### Out of order
+
+A room is set out of order with a reason, and not while a guest is in it. It then takes no new reservation, and returning it to service leaves it `dirty`.
+
+**Reservations that hold it (ours).** The frontend moves each to another room of the type where one is free and otherwise leaves it without a room. Decision 4 has no reservation without a room. So all of them are moved, or nothing happens: if one cannot be moved, the room stays in service and the answer names the reservations in the way. The reception then moves or cancels them and tries again.
+
+Only the present is kept: when a room returns to service, that it was out of order is not recorded anywhere. Occupancy figures will need the periods; they come with the screen that shows them.
+
+### A dirty room becomes clean by hand, for now
+
+In the frontend a room is made clean by housekeeping's tasks, the fourth slice. Without anything in between every room would end dirty and nobody could be checked in. Decided with the user: the server has one operation that sets a room's cleaning state, which housekeeping will use later, and the room's drawer gets a button the original does not have, "Mark as clean". `inspected` exists in the model and nothing sets it yet.
+
+### One lock, still
+
+Check-in, check-out, a move, the cleaning state and out of order all take the venue's booking lock. Each of them changes what "a room a guest can go into" means for the others, and a reception does a few of them a minute.

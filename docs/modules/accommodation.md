@@ -4,11 +4,11 @@ The prose model for the `accommodation` module. Code implements this document; w
 
 `accommodation` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and whose).
 
-**Status.** Written 2026-12-10, before the code, and built the same day. This is the first slice: rooms and reservations. Arrivals and departures, the guest's bill, guest registration and housekeeping are later slices and are listed under "Deferred".
+**Status.** The first slice, rooms and reservations, was written and built on 2026-12-10. The second, arrivals and departures and the state of a room, was written on 2026-12-11 before its code. The guest's bill, guest registration and housekeeping are later slices and are listed under "Deferred".
 
 ## Purpose
 
-`accommodation` is what the reception of a hotel works in. This slice holds the rooms a venue lets and the reservations made for them. A reservation holds a room for a guest from one date to another, at a price per night fixed when it is made.
+`accommodation` is what the reception of a hotel works in. It holds the rooms a venue lets and the reservations made for them. A reservation holds a room for a guest from one date to another, at a price per night fixed when it is made. The reception checks the guest in when they come and out when they leave, and each room says whether a guest can go into it.
 
 It is not a booking engine. No guest books through it; reservations are entered by the venue's staff, whoever they came from. It connects to no booking site.
 
@@ -73,7 +73,23 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 - A room is created with an active type only.
 - A room that a reservation holds for a night that has not passed cannot be deactivated.
 
-**Not stored yet.** Whether a room is clean, dirty or out of order. That comes with arrivals and departures.
+**The state of a room** (second slice).
+
+- `housekeeping_status` - `clean`, `inspected` or `dirty`. A new room is `clean`. Nothing sets `inspected` yet; it is housekeeping's.
+- `out_of_order_since`, `out_of_order_reason`, `out_of_order_by` - set together while the room is out of order, empty otherwise. The reason is 1 to 200 characters.
+
+**What a screen shows** is one status, worked out when the room is read and stored nowhere:
+
+- `out-of-order` if the room is out of order;
+- otherwise `occupied` if a reservation of the room is `in-house`;
+- otherwise its cleaning state.
+
+A room is **ready** when that status is `clean` or `inspected`: a guest can go in now.
+
+- A room is set out of order with a reason, and not while a guest is in it. Every reservation that holds it is moved to another room of the type that is free for its nights; if one cannot be moved, nothing is changed and the answer says which reservations are in the way.
+- A room out of order takes no reservation and no guest. Returning it to service leaves it `dirty`.
+- A room with a guest in it cannot be deactivated, like one that is held.
+- Only the present is kept. Earlier out-of-order periods and earlier cleaning states are not recorded.
 
 ## RatePlan
 
@@ -112,7 +128,8 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 - `rate` - the price per night, VAT included, as worked out when it was made: `Money`.
 - `channel` - where it came from, as a label: "Direct", "Phone", "Booking.com". 1 to 40 characters. A label only; nothing is connected.
 - `requests` - what the guest asked for, in words. Optional, at most 500 characters.
-- `status` - `booked`, `confirmed`, `cancelled` or `no-show`.
+- `status` - `booked`, `confirmed`, `in-house`, `checked-out`, `cancelled` or `no-show`.
+- `checked_in_at`, `checked_out_at` - the moments of check-in and check-out. Set exactly when the status says so.
 - `client_request_id` - the id the client gave the request that made it.
 - `created_by` - the signed-in user who made it.
 - `metadata` - hosts `status_history`: every status it had, when, set by whom, with a note if one was given.
@@ -126,8 +143,10 @@ There is no `is_active`: a reservation has a status, like a Period (ADR 0015). I
 - `booked` → `confirmed` when the guest has confirmed.
 - `booked` or `confirmed` → `cancelled`.
 - `booked` or `confirmed` → `no-show`, from the arrival date on: a guest who has not yet been due cannot have failed to come.
-- `cancelled` and `no-show` are final. A guest who comes after all gets a new reservation, if a room is free.
-- `booked` and `confirmed` **hold** the room. The other two do not.
+- `booked` or `confirmed` → `in-house` at check-in.
+- `in-house` → `checked-out` at check-out.
+- `cancelled`, `no-show` and `checked-out` are final. A guest who comes after all gets a new reservation, if a room is free.
+- `booked`, `confirmed` and `in-house` **hold** the room. The other three do not.
 
 Setting the status a reservation already has changes nothing.
 
@@ -136,6 +155,7 @@ Setting the status a reservation already has changes nothing.
 - `departure` is after `arrival`, and a stay is at most 365 nights.
 - The room held is of the type asked for, and both are of the reservation's business unit. The database enforces it with composite foreign keys.
 - **No room is held twice for one night.** Among reservations that hold their room, no two of the same room have a night in common. The database enforces it with an exclusion constraint; the services take the venue's booking lock before they look for a free room and write.
+- **One guest in a room.** At most one reservation of a room is `in-house`. The database enforces it with a unique index. This is what covers a guest who stays past the departure date, where the dates alone would call the room free.
 - A number is used once in a business unit. It is taken under the venue's booking lock.
 - A request is written once: a `client_request_id` is used once in a business unit.
 
@@ -160,13 +180,45 @@ Setting the status a reservation already has changes nothing.
 
 ## Changing the room
 
-`changeReservationRoom` moves a reservation that holds a room to another room of the same type, if that room is active and free for every night. Under the venue's booking lock, as when a reservation is made.
+`changeReservationRoom` moves a reservation that holds a room to another room of the same type, if that room is active, not out of order and free for every night. Under the venue's booking lock, as when a reservation is made.
+
+A guest in the house is moved only into a room that is ready, and the room they leave becomes `dirty`.
+
+## Which room is free
+
+A room is free for a stay when it is active, not out of order, and no reservation that holds it has a night in common with the stay. One more case: a room whose guest is still in it after the departure date is not free for a stay that begins today or earlier. The guest has the room until they are checked out.
+
+## Checking a guest in
+
+`checkInGuest` takes the reservation and optionally a room and a note.
+
+1. The reservation is `booked` or `confirmed`. One that is `in-house` already is returned as it is.
+2. Today, by the venue's calendar, is on or after `arrival` (`TooEarlyForCheckIn`) and before `departure` (`StayHasEnded`): a stay with no night left is a no-show.
+3. The room is the one held, or the one named: of the reservation's type, active, not out of order (`RoomOutOfOrder`), with no guest in it (`RoomOccupied`), ready (`RoomNotReady`), and, if it is another room than the one held, free for the stay (`RoomNotFree`).
+4. The reservation becomes `in-house` in that room, with the moment and the note in its history.
+
+No identity document is recorded and nothing is reported to anyone. Guest registration is a later slice.
+
+## Checking a guest out
+
+`checkOutGuest` takes the reservation and optionally a note. The reservation is `in-house`; one that is `checked-out` already is returned as it is. It becomes `checked-out`, and its room `dirty`.
+
+It can be done on any day: before the departure date the room is free again from that moment, after it the guest has overstayed. **No bill is looked at**; that returns with the guest's bill.
+
+## The front desk
+
+What the reception looks at through the day, for the venue's calendar date:
+
+- **Arrivals** - reservations that are `booked` or `confirmed` and due: `arrival` is today or earlier and `departure` is after today.
+- **In house** - every reservation that is `in-house`.
+- **Departures** - those in the house whose `departure` is today or earlier.
+- How many checked in and out today, how many rooms are ready, occupied and out of order.
 
 ## The venue's booking lock
 
-One lock per business unit, held to the end of the transaction. Everything that decides which room is free takes it first: making a reservation, moving one to another room, taking a room out of use, putting a room into a type, and taking a type out of use. Whoever holds it is the only one looking for a free room in that venue and the only one taking a reservation number.
+One lock per business unit, held to the end of the transaction. Everything that decides which room is free, or whether a guest can go into one, takes it first: making a reservation, moving one to another room, checking a guest in or out, setting a room's cleaning state, setting it out of order or back, taking a room out of use, putting a room into a type, and taking a type out of use. Whoever holds it is the only one looking for a free room in that venue and the only one taking a reservation number.
 
-A hotel's reception makes a handful of reservations a minute at most, so one lock per venue costs nothing and leaves one thing to reason about. A change of a reservation's status takes only that reservation's row: cancelling frees a room, which can make no rule false.
+A hotel's reception makes a handful of reservations a minute at most, so one lock per venue costs nothing and leaves one thing to reason about. Confirming, cancelling and marking a no-show take only the reservation's row: they free a room or change nothing about it, which can make no rule false.
 
 ## What can be read
 
@@ -174,7 +226,8 @@ A hotel's reception makes a handful of reservations a minute at most, so one loc
 - **Booking options:** the active room types and rate plans, and the channels on offer, for the form that makes a reservation.
 - **Reservations** that touch a range of dates, by arrival, with their room, type and plan by name.
 - **Free rooms** of a type for a range of dates, and the rooms a reservation could be moved to.
-- **The rooms as the reception sees them:** each room with its type, the reservation that holds it tonight, and the next one that will.
+- **The rooms as the reception sees them:** each room with its type, its status, the guest in it, and the next reservation that is due into it. One room the same way, with its recent and coming stays.
+- **The front desk**, as above.
 
 ## What switching the module off does
 
@@ -193,20 +246,24 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `GET`/`POST rooms`, `PATCH rooms/:id`, `POST rooms/:id/{deactivate,reactivate}`.
 - `GET`/`POST rate-plans`, `PATCH rate-plans/:id`, `POST rate-plans/:id/{deactivate,reactivate}`.
 - `GET booking-options`.
-- `GET room-board` - the rooms as the reception sees them.
+- `GET room-board` - the rooms as the reception sees them. `GET room-board/:roomId` - one room with its stays.
+- `POST rooms/:id/housekeeping-status` with `status`; `POST rooms/:id/out-of-order` with `reason`; `POST rooms/:id/return-to-service`.
+- `GET front-desk`.
 - `GET reservations?from=&to=&status=`, `GET reservations/:id`, `POST reservations`.
 - `POST reservations/:id/{confirm,cancel,no-show}` with an optional `note`.
+- `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
 - `GET reservations/:id/room-choices`, `POST reservations/:id/room` with `roomId`.
 
 A price is `{ "amount": 11800, "currency": "EUR" }`, in minor units. Dates are `YYYY-MM-DD`.
 
 ## Deferred
 
-- Arrivals and departures: checking a guest in and out, a room being clean, dirty or out of order, the front desk.
 - The guest's bill: nightly charges, tourist tax, extras, deposits and payments, the invoice and its fiscalization.
 - Guest registration (eVisitor) and identity documents.
 - Housekeeping, room standards, linen, lost property.
-- Changing the dates, the type or the guest of a reservation.
+- Changing the dates, the type or the guest of a reservation, and so also extending a stay.
+- A record of when a room was out of order, and of who cleaned it when.
+- A room move written into the reservation's history.
 - A register of guests across stays.
 - Prices by season, by day of the week or by length of stay; prices per person.
 - Any connection to a booking site.
