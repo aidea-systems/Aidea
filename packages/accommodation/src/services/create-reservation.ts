@@ -68,6 +68,12 @@ export type CreateReservationInput = {
   ratePlanId: RatePlanId;
   channel?: string;
   requests?: string | null;
+  /**
+   * `confirmed` when the guest has already confirmed, as when the
+   * reception takes the booking itself; `booked`, the default, when
+   * the confirmation is still to come.
+   */
+  status?: 'booked' | 'confirmed';
 };
 
 /**
@@ -221,6 +227,7 @@ export async function createReservation(
 
     // 7. The price, and 8. the reservation.
     const by = ctx.userId;
+    const status = input.status ?? 'booked';
     const reservation = await insertReservation(tx, {
       tenantId: ctx.tenantId,
       businessUnitId: unit.id,
@@ -238,12 +245,10 @@ export async function createReservation(
       rate: nightlyRate(type.rate, plan.adjustmentBp),
       channel: input.channel ?? DEFAULT_RESERVATION_CHANNEL,
       requests: input.requests ?? null,
+      status,
       clientRequestId,
       createdBy: by,
-      metadata: metadataWithStatusEvent(
-        {},
-        { status: 'booked', at: now.toISOString(), by, note: null },
-      ),
+      metadata: metadataWithStatusEvent({}, { status, at: now.toISOString(), by, note: null }),
     });
     return ok({ ...(await detailsOf(tx, unit.id, reservation.id)), repeated: false });
   };

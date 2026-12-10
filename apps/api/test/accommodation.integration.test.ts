@@ -355,6 +355,13 @@ describe('reservations', () => {
     const read = await get(`reservations/${made.body.id}`);
     expect([read.status, read.body.code]).toEqual([200, 'R-00001']);
     expect((await get(`reservations/${MISSING_UUID}`)).status).toBe(404);
+
+    // Taken with the guest's word already given.
+    const confirmed = await post('reservations', stay({ status: 'confirmed' }));
+    expect([confirmed.status, confirmed.body.status]).toEqual([201, 'confirmed']);
+    expect((await post('reservations', stay({ status: 'cancelled' }))).body.error).toBe(
+      'invalid_body',
+    );
   });
 
   it('refuses a request that is malformed, carries a price, or cannot be a stay', async () => {
@@ -416,8 +423,12 @@ describe('reservations', () => {
     );
     expect([later.status, later.body.roomNumber]).toEqual([201, '101']);
 
+    // Two of these arrive on the same day, and the list orders such a
+    // pair by id; the names are compared in alphabetical order.
     const names = async (query: string) =>
-      ((await get(`reservations${query}`)).body.reservations as Json[]).map((r) => r.guestName);
+      ((await get(`reservations${query}`)).body.reservations as Json[])
+        .map((r) => String(r.guestName))
+        .sort((a, b) => a.localeCompare(b, 'hr'));
     expect(await names('')).toEqual(['Ana Anić', 'Ivo Ivić', 'Kasniji']);
     expect(await names('?from=2026-12-15')).toEqual(['Kasniji']);
     expect(await names('?to=2026-12-13')).toEqual(['Ana Anić', 'Ivo Ivić']);

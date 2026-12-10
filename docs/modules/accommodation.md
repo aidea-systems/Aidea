@@ -122,7 +122,7 @@ There is no `is_active`: a reservation has a status, like a Period (ADR 0015). I
 
 **Lifecycle.**
 
-- `booked` when it is made.
+- `booked` when it is made, or `confirmed` at once when whoever takes it says the guest has confirmed already, as when the reception takes the booking itself.
 - `booked` → `confirmed` when the guest has confirmed.
 - `booked` or `confirmed` → `cancelled`.
 - `booked` or `confirmed` → `no-show`, from the arrival date on: a guest who has not yet been due cannot have failed to come.
@@ -152,7 +152,7 @@ Setting the status a reservation already has changes nothing.
 5. Who: at least one adult; adults and children together fit the type's capacity.
 6. The venue's booking lock is taken. The room: the one asked for, if it is an active room of the type and free for every night; otherwise the free active room of the type with the lowest number. No free room: `NoRoomFree`.
 7. The price per night is worked out from the type's price and the plan.
-8. The reservation is written as `booked`, with the next number of the unit.
+8. The reservation is written as `booked`, or as `confirmed` if that was asked for, with the next number of the unit.
 
 ## Changing a reservation's status
 

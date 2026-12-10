@@ -69,12 +69,14 @@ export type ReservationInsertData = {
   rate: Money;
   channel: string;
   requests: string | null;
+  /** The status it is made with: a reservation is made holding its room. */
+  status: 'booked' | 'confirmed';
   clientRequestId: string;
   createdBy: string;
   metadata: Record<string, unknown>;
 };
 
-/** Insert a reservation as `booked`. **The caller holds the venue's booking lock.** */
+/** Insert a reservation, `booked` or `confirmed`. **The caller holds the venue's booking lock.** */
 export async function insertReservation(
   tx: TenantTx,
   data: ReservationInsertData,

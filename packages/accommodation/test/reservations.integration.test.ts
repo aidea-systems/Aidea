@@ -149,6 +149,11 @@ describe('making a reservation', () => {
     expect(second.reservation.rate).toEqual(money(10384n, 'EUR'));
     expect(second.reservation.channel).toBe('Phone and email');
 
+    // Taken at the desk with the guest's word: confirmed from the start.
+    const atDesk = await booked({ roomTypeId: h.family, status: 'confirmed' });
+    expect(atDesk.reservation.status).toBe('confirmed');
+    expect(atDesk.reservation.statusHistory.map((e) => e.status)).toEqual(['confirmed']);
+
     // A later change of the price or of the plan touches neither.
     must(
       'new price',

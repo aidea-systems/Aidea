@@ -50,7 +50,7 @@ A stay is the nights from `arrival` up to, not including, `departure`. Both are 
 
 ### 7. Status, not deletion
 
-A reservation is `booked`, then possibly `confirmed`; either can become `cancelled` or, from the arrival date on, `no-show`. Those two are final and free the room. A reservation is never deleted and has no `is_active`, like a Period (ADR 0015). Its history of statuses is kept on it. `in-house` and `checked-out` are added with the second slice.
+A reservation is `booked`, then possibly `confirmed` (it can be made `confirmed` at once, which is what the frontend's dialog does when the reception takes a booking itself); either can become `cancelled` or, from the arrival date on, `no-show`. Those two are final and free the room. A reservation is never deleted and has no `is_active`, like a Period (ADR 0015). Its history of statuses is kept on it. `in-house` and `checked-out` are added with the second slice.
 
 The status values are the frontend's own strings, hyphens included, so that no layer has to translate them.
 

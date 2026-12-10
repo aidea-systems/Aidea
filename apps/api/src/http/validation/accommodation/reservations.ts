@@ -64,6 +64,9 @@ const createBodySchema = z
     ratePlanId: z.string(),
     channel: z.string().trim().min(1).max(RESERVATION_CHANNEL_MAX_LENGTH).optional(),
     requests: z.string().trim().min(1).max(RESERVATION_REQUESTS_MAX_LENGTH).optional(),
+    // `confirmed` when the guest has already confirmed. Nothing else can
+    // be asked for: a reservation is made holding its room.
+    status: z.enum(['booked', 'confirmed']).optional(),
   })
   .strict();
 
@@ -88,6 +91,7 @@ export type ParsedCreateReservationBody = {
   ratePlanId: RatePlanId;
   channel?: string;
   requests?: string;
+  status?: 'booked' | 'confirmed';
 };
 
 export function parseCreateReservationBody(
@@ -121,6 +125,7 @@ export function parseCreateReservationBody(
   if (b.children !== undefined) body.children = b.children;
   if (b.channel !== undefined) body.channel = b.channel;
   if (b.requests !== undefined) body.requests = b.requests;
+  if (b.status !== undefined) body.status = b.status;
   return ok(body);
 }
 
