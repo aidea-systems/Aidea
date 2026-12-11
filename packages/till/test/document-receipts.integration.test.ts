@@ -6,7 +6,12 @@ import {
   findTransactionLegsByTransactionId,
   summarizeRevenueAndExpenses,
 } from '@bi/financial';
-import type { IssueDocumentInTxInput, IssueDocumentLineInput, ReceiptIssuing } from '@bi/till-api';
+import type {
+  CancelDocumentInTxInput,
+  IssueDocumentInTxInput,
+  IssueDocumentLineInput,
+  ReceiptIssuing,
+} from '@bi/till-api';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -14,6 +19,7 @@ import {
   type FiscalizationRequest,
   type TillDeps,
   cancelReceipt,
+  closeTillShift,
   computeTillShiftTotals,
   createReceiptIssuing,
   findReceiptById,
@@ -88,6 +94,7 @@ beforeEach(async () => {
 
 const eur = (cents: bigint): Money => money(cents, 'EUR');
 const inA = <T>(fn: (tx: TenantTx) => Promise<T>) => asA(() => withTenantTx(userDb, fn));
+const raw0 = (statement: ReturnType<typeof sql>) => inA((tx) => tx.execute(statement));
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
 /** Two nights at 118.00 with 13 % VAT in them. */
@@ -418,6 +425,176 @@ describe('what the till does with such a receipt afterwards', () => {
       error: { kind: 'ReceiptOwnedByModule', receiptId: done.receiptId, module: 'accommodation' },
     });
     expect((await receiptOf(done.receiptId)).receipt.cancelledByReceiptId).toBeNull();
+  });
+
+  it('cancels it for the module it was issued for: a receipt that takes all of it back', async () => {
+    const sourceId = randomUUID();
+    const done = await issued(
+      bill([nights(), tax(), minibar()], { paymentMethod: 'cash', sourceId }),
+    );
+    // An hour and a half later, by a colleague's hand or the same: the cancellation has its own moment.
+    clock.now = new Date('2026-12-08T11:30:00.000Z');
+    const clientRequestId = randomUUID();
+    const cancel = (overrides: Partial<CancelDocumentInTxInput> = {}) =>
+      inA((tx) =>
+        issuing.cancelDocumentInTx(tx, {
+          businessUnitId: v.cafe,
+          staffSessionToken: v.token,
+          sourceModule: 'accommodation',
+          receiptId: done.receiptId,
+          reason: 'Pogrešan način plaćanja',
+          clientRequestId,
+          ...overrides,
+        }),
+      );
+
+    const cancelled = await cancel();
+    if (!isOk(cancelled)) throw new Error(`not cancelled: ${JSON.stringify(cancelled.error)}`);
+    expect(cancelled.value).toMatchObject({
+      repeated: false,
+      number: '2/POSL1/1',
+      issuedAt: clock.now,
+      total: eur(-25132n),
+    });
+
+    const { receipt, lines, taxes, cancels } = await receiptOf(cancelled.value.receiptId);
+    expect(receipt).toMatchObject({
+      kind: 'cancellation',
+      cancelsReceiptId: done.receiptId,
+      cancellationReason: 'Pogrešan način plaćanja',
+      paymentMethod: 'cash',
+      total: eur(-25132n),
+      totalNet: eur(-21667n),
+      totalVat: eur(-2910n),
+      totalConsumptionTax: eur(-23n),
+      totalPassThrough: eur(-532n),
+      // It names the receipt it cancels, not the document.
+      sourceModule: null,
+      sourceId: null,
+    });
+    expect(cancels?.id).toBe(done.receiptId);
+    expect(
+      lines.map((l) => [l.articleName, l.quantity, l.lineTotal.amount, l.passThroughAccountId]),
+    ).toEqual([
+      ['Noćenje, Standard Double', -2, -23600n, null],
+      ['Turistička pristojba', -4, -532n, touristTax],
+      ['Minibar', -1, -1000n, null],
+    ]);
+    expect(taxes.map((t) => t.gross.amount)).toEqual([-23600n, -1000n]);
+    expect((await receiptOf(done.receiptId)).receipt.cancelledByReceiptId).toBe(
+      cancelled.value.receiptId,
+    );
+
+    // The ledger gives every part back, the tourist tax to the account it was owed to.
+    expect(await legsOf(cancelled.value.receiptId)).toEqual([
+      ['credit', v.accounts.cash, 25132n, v.cashRegisterId],
+      ['debit', v.accounts.revenue, 21667n, null],
+      ['debit', v.accounts.vat, 2910n, null],
+      ['debit', v.accounts.consumptionTax, 23n, null],
+      ['debit', touristTax, 532n, null],
+    ]);
+    // And the drawer is expected to hold what it held before the guest paid.
+    if (!v.shift) throw new Error('no shift');
+    const shift = v.shift;
+    expect((await inA((tx) => computeTillShiftTotals(tx, shift))).expectedCash).toEqual(eur(5000n));
+
+    // Fiscalized after the commit, the amount passed through said apart and negative.
+    const after = await asA(() =>
+      issuing.fiscalizeAfterCommit(userDb, v.cafe, cancelled.value.receiptId),
+    );
+    expect(after.fault).toBeNull();
+    expect(seen.at(-1)).toMatchObject({ total: eur(-25132n), passThrough: eur(-532n) });
+
+    // Asked again, it is the same cancellation; asked anew, the receipt is cancelled already.
+    const again = await cancel();
+    expect(isOk(again) && [again.value.repeated, again.value.receiptId]).toEqual([
+      true,
+      cancelled.value.receiptId,
+    ]);
+    expect(await cancel({ clientRequestId: randomUUID() })).toEqual({
+      kind: 'err',
+      error: {
+        kind: 'ReceiptAlreadyCancelled',
+        receiptId: done.receiptId,
+        cancelledByReceiptId: cancelled.value.receiptId,
+      },
+    });
+    // The document had its receipt: a corrected bill is a new document.
+    expect(await refusal(bill([nights()], { sourceId }))).toMatchObject({
+      kind: 'DocumentAlreadyIssued',
+    });
+  });
+
+  it('cancels it for nobody else, and refuses what it refuses at the till', async () => {
+    const done = await issued(bill([nights(), tax()]));
+    const cancel = (overrides: Partial<CancelDocumentInTxInput> = {}) =>
+      inA((tx) =>
+        issuing.cancelDocumentInTx(tx, {
+          businessUnitId: v.cafe,
+          staffSessionToken: v.token,
+          sourceModule: 'accommodation',
+          receiptId: done.receiptId,
+          reason: 'Pogrešan gost',
+          clientRequestId: randomUUID(),
+          ...overrides,
+        }),
+      );
+    const answer = async (overrides: Partial<CancelDocumentInTxInput>) => {
+      const result = await cancel(overrides);
+      return isOk(result) ? 'ok' : result.error;
+    };
+
+    // Another module's key: the receipt is not its document.
+    expect(await answer({ sourceModule: 'table-service' })).toEqual({
+      kind: 'ReceiptOwnedByModule',
+      receiptId: done.receiptId,
+      module: 'accommodation',
+    });
+    expect(await answer({ reason: '' })).toEqual({ kind: 'InvalidCancellationReason' });
+    expect(await answer({ reason: ' padded ' })).toEqual({ kind: 'InvalidCancellationReason' });
+    expect(await answer({ staffSessionToken: 'not-a-session' })).toEqual({
+      kind: 'StaffSessionNotValid',
+    });
+    expect(await answer({ receiptId: UNKNOWN_ID as ReceiptId })).toEqual({
+      kind: 'ReceiptNotFound',
+      receiptId: UNKNOWN_ID,
+    });
+
+    // A module that names itself for a sale over the counter has a bug.
+    const sale = await asA(() =>
+      issueReceipt(userDb, deps, {
+        businessUnitId: v.cafe,
+        staffSessionToken: v.token,
+        tillRegisterId: v.register.id,
+        paymentMethod: 'cash',
+        clientRequestId: randomUUID(),
+        lines: [{ articleId: v.espresso, quantity: 1 }],
+      }),
+    );
+    if (!isOk(sale)) throw new Error('fixture: the sale was not issued');
+    await expect(cancel({ receiptId: sale.value.receipt.id })).rejects.toThrow(
+      /issued for no document/,
+    );
+    await expect(cancel({ clientRequestId: 'again' })).rejects.toThrow(/UUID/);
+    await expect(cancel({ sourceModule: 'Hotel' })).rejects.toThrow(/module key/);
+
+    // With the drawer counted out there is no shift to cancel in.
+    if (!v.shift) throw new Error('no shift');
+    const closed = await asA(() =>
+      closeTillShift(userDb, deps, {
+        businessUnitId: v.cafe,
+        staffSessionToken: v.token,
+        shiftId: v.shift?.id ?? (UNKNOWN_ID as never),
+        countedCash: 5000n + 180n,
+      }),
+    );
+    if (!isOk(closed)) throw new Error(`fixture: the shift was not closed: ${closed.error.kind}`);
+    expect(await answer({})).toEqual({ kind: 'NoOpenShift', tillRegisterId: v.register.id });
+
+    // Nothing of all that was written: the receipt stands, and no number was used.
+    expect((await receiptOf(done.receiptId)).receipt.cancelledByReceiptId).toBeNull();
+    const numbers = await raw0(sql`select max(number)::int as last from app.receipts`);
+    expect((numbers[0] as { last: number }).last).toBe(2);
   });
 
   it('counts its net as the day’s sales, and none of its lines as an article or the tax as an item', async () => {

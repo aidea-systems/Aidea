@@ -1,17 +1,17 @@
 import {
   type BusinessUnitId,
-  type PeriodId,
   type ReceiptId,
   type Result,
   err,
   getCurrentTenantContext,
+  isModuleKey,
   isOk,
   isValidUuid,
   negate,
   ok,
 } from '@bi/core';
 import type { Database, TenantTx } from '@bi/db';
-import type { ReverseTransactionError } from '@bi/financial-api';
+import type { CancelDocumentInTxInput, CancelReceiptError } from '@bi/till-api';
 import { CANCELLATION_REASON_MAX_LENGTH, type ReceiptWithDetails } from '../domain/receipt.js';
 import {
   findReceiptByClientRequestId,
@@ -25,19 +25,13 @@ import { TILL_MODULE_KEY } from '../module.js';
 import {
   type IssuedInTx,
   type IssuedReceipt,
-  type NoOpenShiftError,
-  type OperatorError,
-  type RegisterError,
   commitThenFiscalize,
   requireOpenShift,
   requireOperator,
   requireUsableRegister,
   takeNextNumber,
 } from './issuing-steps.js';
-import {
-  type BusinessUnitGateError,
-  requireActiveBusinessUnit,
-} from './require-active-business-unit.js';
+import { requireActiveBusinessUnit } from './require-active-business-unit.js';
 import type { TillDeps } from './till-deps.js';
 
 /**
@@ -56,38 +50,10 @@ export type CancelReceiptInput = {
   clientRequestId: string;
 };
 
-/**
- * Why a cancellation was refused.
- *
- *   - `ReceiptNotFound` also covers a receipt of another business unit.
- *   - `ClientRequestIdAlreadyUsed`: the id was used for some other
- *     receipt of this unit, so this is not a repeat of an earlier
- *     cancellation of this receipt. `receiptId` is that other receipt.
- *   - `TillRegisterNotUsable` and `NoOpenShift` are about the register
- *     that issued the receipt; a cancellation is issued on the same
- *     one, in the shift that is open there now.
- *   - `LedgerRefused` means the receipt's ledger entry is not in the
- *     state the till expects, which the ledger's own rule about module
- *     documents is there to prevent.
- *   - `ReceiptOwnedByModule`: the receipt was issued for another
- *     module's document, a hotel guest's bill for one. A cancellation
- *     rung up here would leave that module believing its document was
- *     invoiced, so only that module may ask for it (ADR 0022,
- *     "Receipts for another module's document").
- */
-export type CancelReceiptError =
-  | OperatorError
-  | BusinessUnitGateError
-  | { kind: 'InvalidCancellationReason' }
-  | { kind: 'ClientRequestIdAlreadyUsed'; receiptId: ReceiptId }
-  | { kind: 'ReceiptNotFound'; receiptId: ReceiptId }
-  | { kind: 'CannotCancelACancellation'; receiptId: ReceiptId }
-  | { kind: 'ReceiptAlreadyCancelled'; receiptId: ReceiptId; cancelledByReceiptId: ReceiptId }
-  | { kind: 'ReceiptOwnedByModule'; receiptId: ReceiptId; module: string }
-  | RegisterError
-  | NoOpenShiftError
-  | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
-  | { kind: 'LedgerRefused'; error: ReverseTransactionError };
+// Why a cancellation is refused is defined in `@bi/till-api`, because a
+// module that has a receipt of its own document cancelled gets the same
+// refusals. Re-exported for the till's own callers.
+export type { CancelReceiptError } from '@bi/till-api';
 
 /**
  * What a repeat of this request must have produced: a cancellation of
@@ -107,11 +73,17 @@ function asRepeat(
 /**
  * Steps 1 to 7 of "Cancelling a receipt" in docs/modules/till.md, in
  * one database transaction.
+ *
+ * `onBehalfOfModule` is the key of the module that asks, or `null` for
+ * the till's own cancellation. A receipt is cancelled for the module
+ * whose document it was issued for, and a receipt issued for no
+ * document for the till alone.
  */
 async function cancelInTx(
   tx: TenantTx,
   deps: Omit<TillDeps, 'accounts' | 'legalEntities'>,
   input: CancelReceiptInput,
+  onBehalfOfModule: string | null,
 ): Promise<Result<IssuedInTx, CancelReceiptError>> {
   const ctx = getCurrentTenantContext();
   const { businessUnitId, clientRequestId, receiptId, reason } = input;
@@ -139,7 +111,13 @@ async function cancelInTx(
   if (sale.kind !== 'sale') {
     return err({ kind: 'CannotCancelACancellation', receiptId });
   }
-  if (sale.sourceModule !== null) {
+  if (sale.sourceModule !== onBehalfOfModule) {
+    if (sale.sourceModule === null) {
+      // A module can only know of receipts issued for its documents.
+      throw new Error(
+        `cancelReceipt: module "${onBehalfOfModule}" asked to cancel receipt ${receiptId}, which was issued for no document`,
+      );
+    }
     return err({ kind: 'ReceiptOwnedByModule', receiptId, module: sale.sourceModule });
   }
   if (sale.cancelledByReceiptId !== null) {
@@ -309,13 +287,44 @@ export async function cancelReceipt(
   if (!isValidUuid(input.clientRequestId)) {
     throw new Error('cancelReceipt: clientRequestId must be a UUID');
   }
-  const reason = input.reason;
-  if (
-    reason.length === 0 ||
-    reason.length > CANCELLATION_REASON_MAX_LENGTH ||
-    reason !== reason.trim()
-  ) {
-    return err({ kind: 'InvalidCancellationReason' });
+  if (!isValidReason(input.reason)) return err({ kind: 'InvalidCancellationReason' });
+  return commitThenFiscalize(db, deps, input.businessUnitId, (tx) =>
+    cancelInTx(tx, deps, input, null),
+  );
+}
+
+/** A reason is 1 to `CANCELLATION_REASON_MAX_LENGTH` characters, already trimmed. */
+function isValidReason(reason: string): boolean {
+  return (
+    reason.length > 0 && reason.length <= CANCELLATION_REASON_MAX_LENGTH && reason === reason.trim()
+  );
+}
+
+/**
+ * Cancel the receipt of another module's document, in that module's
+ * open transaction (ADR 0022, "Receipts for another module's document",
+ * as amended; reached through `ReceiptIssuing` in `@bi/till-api`).
+ *
+ * Every step and every guarantee of `cancelReceipt`, with two
+ * differences: the receipt must have been issued for a document of
+ * `sourceModule`, and nothing is committed or fiscalized here. Under
+ * the ledger's contract: `err` means nothing was written and no number
+ * was used. It takes the register's numbering lock, which is held until
+ * the caller's transaction ends, so the caller calls it last and
+ * fiscalizes after its own commit.
+ */
+export async function cancelDocumentInTx(
+  tx: TenantTx,
+  deps: Omit<TillDeps, 'accounts' | 'legalEntities'>,
+  input: CancelDocumentInTxInput,
+): Promise<Result<IssuedInTx, CancelReceiptError>> {
+  if (!isValidUuid(input.clientRequestId)) {
+    throw new Error('cancelDocumentInTx: clientRequestId must be a UUID');
   }
-  return commitThenFiscalize(db, deps, input.businessUnitId, (tx) => cancelInTx(tx, deps, input));
+  if (!isModuleKey(input.sourceModule)) {
+    throw new Error('cancelDocumentInTx: sourceModule must be a module key');
+  }
+  if (!isValidReason(input.reason)) return err({ kind: 'InvalidCancellationReason' });
+  const { sourceModule, ...cancellation } = input;
+  return cancelInTx(tx, deps, cancellation, sourceModule);
 }

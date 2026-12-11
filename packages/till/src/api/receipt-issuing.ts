@@ -1,6 +1,7 @@
 import { isOk, ok } from '@bi/core';
 import type { ReceiptIssuing } from '@bi/till-api';
 import { formatReceiptNumber } from '../domain/receipt.js';
+import { cancelDocumentInTx } from '../services/cancel-receipt.js';
 import { fiscalizeReceipt } from '../services/fiscalize-receipt.js';
 import { issueDocumentInTx } from '../services/issue-document-receipt.js';
 import { issueSaleInTx } from '../services/issue-receipt.js';
@@ -11,7 +12,8 @@ import type { TillDeps } from '../services/till-deps.js';
  * how a module that depends on the till has a receipt issued, for a
  * sale it has kept until it was paid (a tab; ADR 0023, decision 6) or
  * for a document of its own (a guest's bill; ADR 0022, "Receipts for
- * another module's document").
+ * another module's document"), and how it has such a receipt
+ * cancelled.
  *
  * It is the till's own sale step, run in the caller's transaction, and
  * the till's own fiscalization, run after the caller's commit. Built by
@@ -41,6 +43,20 @@ export function createReceiptIssuing(deps: TillDeps): ReceiptIssuing {
         paymentMethod: receipt.paymentMethod,
       });
     },
+
+    async cancelDocumentInTx(tx, input) {
+      const cancelled = await cancelDocumentInTx(tx, deps, input);
+      if (!isOk(cancelled)) return cancelled;
+      const { receipt } = cancelled.value.details;
+      return ok({
+        receiptId: receipt.id,
+        repeated: cancelled.value.repeated,
+        number: formatReceiptNumber(receipt),
+        issuedAt: receipt.issuedAt,
+        total: receipt.total,
+      });
+    },
+
     async fiscalizeAfterCommit(db, businessUnitId, receiptId) {
       try {
         const fiscalized = await fiscalizeReceipt(db, deps, businessUnitId, receiptId);

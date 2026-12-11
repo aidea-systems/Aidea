@@ -12,7 +12,7 @@ import type {
   TillRegisterId,
 } from '@bi/core';
 import type { Database, TenantTx } from '@bi/db';
-import type { PostTransactionError } from '@bi/financial-api';
+import type { PostTransactionError, ReverseTransactionError } from '@bi/financial-api';
 
 /**
  * How a sale is paid. One method per receipt (ADR 0022, decision 5).
@@ -233,6 +233,78 @@ export type IssuedDocumentRef = IssuedSaleRef & {
 };
 
 /**
+ * Why a cancellation was refused.
+ *
+ *   - `ReceiptNotFound` also covers a receipt of another business unit.
+ *   - `ClientRequestIdAlreadyUsed`: the id was used for some other
+ *     receipt of this unit, so this is not a repeat of an earlier
+ *     cancellation of this receipt. `receiptId` is that other receipt.
+ *   - `TillRegisterNotUsable` and `NoOpenShift` are about the register
+ *     that issued the receipt; a cancellation is issued on the same
+ *     one, in the shift that is open there now.
+ *   - `LedgerRefused` means the receipt's ledger entry is not in the
+ *     state the till expects, which the ledger's own rule about module
+ *     documents is there to prevent.
+ *   - `ReceiptOwnedByModule`: the receipt was issued for a module's
+ *     document, a hotel guest's bill for one, and somebody else asks.
+ *     A cancellation rung up at the till would leave that module
+ *     believing its document was invoiced, so only that module may ask
+ *     for it (ADR 0022, "Receipts for another module's document").
+ */
+export type CancelReceiptError =
+  | OperatorError
+  | BusinessUnitGateError
+  | { kind: 'InvalidCancellationReason' }
+  | { kind: 'ClientRequestIdAlreadyUsed'; receiptId: ReceiptId }
+  | { kind: 'ReceiptNotFound'; receiptId: ReceiptId }
+  | { kind: 'CannotCancelACancellation'; receiptId: ReceiptId }
+  | { kind: 'ReceiptAlreadyCancelled'; receiptId: ReceiptId; cancelledByReceiptId: ReceiptId }
+  | { kind: 'ReceiptOwnedByModule'; receiptId: ReceiptId; module: string }
+  | RegisterError
+  | NoOpenShiftError
+  | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
+  | { kind: 'LedgerRefused'; error: ReverseTransactionError };
+
+/**
+ * A receipt issued for a module's document, to be cancelled for that
+ * module (ADR 0022, "Receipts for another module's document", as
+ * amended).
+ *
+ * `sourceModule` is the key of the module that asks; the receipt must
+ * have been issued for a document of that very module. `reason` is 1 to
+ * 500 characters, already trimmed; anything else is refused with
+ * `InvalidCancellationReason`.
+ */
+export type CancelDocumentInTxInput = {
+  businessUnitId: BusinessUnitId;
+  /** Who cancels. Never log it. */
+  staffSessionToken: string;
+  sourceModule: string;
+  /** The receipt to cancel: the one issued for the module's document. */
+  receiptId: ReceiptId;
+  reason: string;
+  /** A UUID. Anything else is a programming error and throws. */
+  clientRequestId: string;
+};
+
+/**
+ * The cancellation a document's receipt got. `receiptId` is the
+ * cancellation's own, `number` its number as printed, `total` what it
+ * takes back: the original's total, negated.
+ *
+ * `repeated` is true when this request had been answered before: the
+ * cancellation existed, and nothing was issued by this call.
+ */
+export type CancelledDocumentRef = {
+  readonly receiptId: ReceiptId;
+  readonly repeated: boolean;
+  /** `1235/POSL1/2`. */
+  readonly number: string;
+  readonly issuedAt: Date;
+  readonly total: Money;
+};
+
+/**
  * `repeated` is true when a receipt already existed in the business
  * unit for this client request id. Nothing was issued by this call, and
  * **the receipt may be of another sale altogether**: the till does not
@@ -289,9 +361,25 @@ export type ReceiptIssuing = {
   ): Promise<Result<IssuedDocumentRef, IssueDocumentError>>;
 
   /**
-   * Fiscalize a receipt issued by `issueSaleInTx` or
-   * `issueDocumentInTx`, after the caller's transaction has committed. Calling it before the commit finds no
-   * receipt.
+   * Cancel the receipt of the caller's own document in the caller's
+   * open tenant transaction: the till's cancellation in every step
+   * (the same register, its open shift, the next number, the lines
+   * negated, the ledger entry reversed), for the module the receipt
+   * was issued for and for nobody else. Under the same contract as
+   * `issueSaleInTx`. **Call it last.**
+   *
+   * A module that names itself for a receipt that was issued for no
+   * document has a bug, and this throws.
+   */
+  cancelDocumentInTx(
+    tx: TenantTx,
+    input: CancelDocumentInTxInput,
+  ): Promise<Result<CancelledDocumentRef, CancelReceiptError>>;
+
+  /**
+   * Fiscalize a receipt issued by `issueSaleInTx`, `issueDocumentInTx`
+   * or `cancelDocumentInTx`, after the caller's transaction has
+   * committed. Calling it before the commit finds no receipt.
    *
    * Never throws and never undoes the sale. `fault` is set when the
    * attempt could not even be recorded on the receipt, which then
