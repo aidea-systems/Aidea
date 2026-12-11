@@ -254,7 +254,12 @@ function replyWithPeriodClosed(
   });
 }
 
-function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): FastifyReply {
+/**
+ * Exported for a module that has the receipt of its own document
+ * cancelled (a hotel guest's invoice): the till refuses it for the same
+ * reasons and they are answered the same way.
+ */
+export function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): FastifyReply {
   switch (e.kind) {
     case 'StaffSessionNotValid':
     case 'StaffMemberHasNoOib':

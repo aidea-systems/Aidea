@@ -174,6 +174,10 @@ export function serializeBoardEntry(entry: RoomBoardEntry): Record<string, unkno
  * is its invoice, with what stood on that receipt when it was issued.
  * The receipt itself is read from the till
  * (`GET .../till/receipts/:receiptId`).
+ *
+ * `cancellation` is null while the invoice stands. Once it is
+ * cancelled it says when, by which signed-in user, why, and which
+ * receipt of the till takes it back.
  */
 export function serializeStayInvoice(invoice: StayInvoice): Record<string, unknown> {
   return {
@@ -187,6 +191,16 @@ export function serializeStayInvoice(invoice: StayInvoice): Record<string, unkno
     total: bigintToSafeNumber(invoice.total.amount, 'total'),
     currency: invoice.total.currency,
     paymentMethod: invoice.paymentMethod,
+    cancellation:
+      invoice.cancellation === null
+        ? null
+        : {
+            at: invoice.cancellation.at.toISOString(),
+            by: invoice.cancellation.by,
+            reason: invoice.cancellation.reason,
+            receiptId: invoice.cancellation.receiptId,
+            receiptNumber: invoice.cancellation.receiptNumber,
+          },
   };
 }
 
@@ -197,9 +211,11 @@ export function serializeStayInvoice(invoice: StayInvoice): Record<string, unkno
  * the rest by pair of rates: gross, and the net, VAT and consumption
  * tax it splits into.
  *
- * `paid` is what the invoices come to and `balance` what is still to
- * pay, for each bill and for the stay. A bill with an invoice is
- * settled: its balance is zero and nothing on it moves any more.
+ * `paid` is what the standing invoices come to and `balance` what is
+ * still to pay, for each bill and for the stay. A bill with a standing
+ * invoice is settled: its balance is zero and nothing on it moves any
+ * more. `invoices` are the standing ones; `cancelledInvoices` are those
+ * that were cancelled, whose bills are open again or paid anew.
  *
  * It carries the reservation, so the guest's name is in it: never log
  * it. **The bill is not an invoice**: an invoice is a receipt of the
@@ -240,6 +256,7 @@ export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknow
     paid: bigintToSafeNumber(paid, 'paid'),
     balance: bigintToSafeNumber(balance, 'balance'),
     invoices: stay.invoices.map(serializeStayInvoice),
+    cancelledInvoices: stay.cancelledInvoices.map(serializeStayInvoice),
     bills: bill.bills.map((part) => {
       const invoice = invoiceOf(part.bill);
       return {
@@ -270,8 +287,10 @@ export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknow
 
 /**
  * A stay that has ended with something still to invoice. `reason` is
- * what the reception said when the guest left without paying, or null
- * when one of two bills was paid and the other was not. Carries the
+ * what the reception said when the guest left without paying or when
+ * an invoice was cancelled (`cancelledInvoice` is then that invoice's
+ * number), or null when one of two bills was paid and the other was
+ * not, or a charge was added after the stay had ended. Carries the
  * guest's name: never log it.
  */
 export function serializeUnpaidStay(stay: UnpaidStay): Record<string, unknown> {
@@ -284,6 +303,7 @@ export function serializeUnpaidStay(stay: UnpaidStay): Record<string, unknown> {
     leftAt: stay.left.at,
     leftBy: stay.left.by,
     reason: stay.left.reason,
+    cancelledInvoice: stay.left.cancelledInvoice,
   };
 }
 

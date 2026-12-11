@@ -3,6 +3,7 @@ import {
   type BillNumber,
   CHARGE_DEPARTMENTS,
   type ChargeDepartment,
+  INVOICE_CANCELLATION_REASON_MAX_LENGTH,
   INVOICE_PAYMENT_METHODS,
   type InvoicePaymentMethod,
   STAY_CHARGE_DESCRIPTION_MAX_LENGTH,
@@ -17,6 +18,7 @@ import {
   type Result,
   type RoomReservationId,
   type StayChargeId,
+  type StayInvoiceId,
   type TaxClassId,
   type TillRegisterId,
   err,
@@ -28,6 +30,7 @@ import {
   parseCurrency,
   parseRoomReservationId,
   parseStayChargeId,
+  parseStayInvoiceId,
   parseTaxClassId,
   parseTillRegisterId,
 } from '@bi/core';
@@ -184,6 +187,49 @@ export function parsePayBody(
     paymentMethod: b.paymentMethod,
     tillRegisterId: register.value,
   });
+}
+
+// -----------------------------------------------------------------------------
+// POST .../reservations/:id/bill/invoices/:invoiceId/cancel
+// -----------------------------------------------------------------------------
+
+const cancelInvoiceBodySchema = z
+  .object({
+    // The client's own id for this cancellation: a UUID.
+    clientRequestId: z.string(),
+    // Why. It goes onto the cancellation receipt, so the bound is the till's.
+    reason: z.string().trim().min(1).max(INVOICE_CANCELLATION_REASON_MAX_LENGTH),
+  })
+  .strict();
+
+export function parseCancelInvoiceBody(
+  raw: unknown,
+): Result<
+  { clientRequestId: string; reason: string },
+  InvalidBody | { kind: 'InvalidClientRequestId' }
+> {
+  const shape = cancelInvoiceBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  if (!isValidUuid(shape.data.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
+  return ok({ clientRequestId: shape.data.clientRequestId, reason: shape.data.reason });
+}
+
+export type ParsedInvoicePath =
+  | { kind: 'ok'; id: RoomReservationId; invoiceId: StayInvoiceId }
+  | { kind: 'invalid_path_param' }
+  | { kind: 'invalid_id'; entity: 'reservation' | 'stay_invoice'; details: InvalidIdError };
+
+/** The `:id` and `:invoiceId` of an invoice's path. */
+export function parseInvoicePath(raw: unknown): ParsedInvoicePath {
+  const shape = z.object({ id: z.string(), invoiceId: z.string() }).safeParse(raw);
+  if (!shape.success) return { kind: 'invalid_path_param' };
+  const id = parseRoomReservationId(shape.data.id);
+  if (!isOk(id)) return { kind: 'invalid_id', entity: 'reservation', details: id.error };
+  const invoiceId = parseStayInvoiceId(shape.data.invoiceId);
+  if (!isOk(invoiceId)) {
+    return { kind: 'invalid_id', entity: 'stay_invoice', details: invoiceId.error };
+  }
+  return { kind: 'ok', id: id.value, invoiceId: invoiceId.value };
 }
 
 // -----------------------------------------------------------------------------

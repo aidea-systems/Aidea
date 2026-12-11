@@ -1,5 +1,6 @@
 import {
   addStayCharge,
+  cancelStayInvoice,
   getBillSettings,
   moveBillLines,
   payStayBill,
@@ -15,14 +16,16 @@ import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import { readStaffSessionToken } from '../../lib/staff-session-header.js';
 import {
   parseBillSettingsBody,
+  parseCancelInvoiceBody,
   parseChargeBody,
   parseChargePath,
+  parseInvoicePath,
   parsePayBody,
   parseRemoveChargeBody,
   parseSplitBody,
 } from '../../validation/accommodation/bill.js';
 import { parseIdParam } from '../../validation/accommodation/lists.js';
-import { replyWithIssueDocumentError } from '../till/receipts.js';
+import { replyWithCancelError, replyWithIssueDocumentError } from '../till/receipts.js';
 import {
   ACCOMMODATION_BASE_PATH,
   type AccommodationRouteContext,
@@ -48,6 +51,8 @@ import {
  *   POST .../accommodation/reservations/:id/bill/pay
  *          { clientRequestId, bill, paymentMethod, tillRegisterId }
  *          header x-staff-session
+ *   POST .../accommodation/reservations/:id/bill/invoices/:invoiceId/cancel
+ *          { clientRequestId, reason }    header x-staff-session
  *   GET  .../accommodation/unpaid-stays
  *   GET  .../accommodation/bill-settings                 404 until they are set
  *   PUT  .../accommodation/bill-settings
@@ -71,6 +76,19 @@ import {
  * nothing was written: the guest is still in the house. A bill with
  * its invoice no longer moves: no charge comes off it and no line goes
  * to or from it.
+ *
+ * `cancel` takes an invoice back: the till issues the cancellation on
+ * the register that issued the invoice, by whoever is logged in under
+ * `x-staff-session`, and the invoice is marked. The bill is then open
+ * again, to be corrected and paid anew; the stay stays checked out and
+ * is among the unpaid stays meanwhile. It answers with the bill as it
+ * then is and the `invoice` with its `cancellation`; 201 for a new
+ * cancellation, 200 with `"repeated": true` for a request sent again.
+ * A refusal by the till is answered as the till's own routes answer
+ * it, and nothing was written.
+ *
+ * A charge can be added after check-out too, onto a bill with no
+ * standing invoice.
  *
  * `unpaid-stays` are the stays that ended with something still to
  * invoice, the one that left first at the top.
@@ -97,17 +115,20 @@ import {
  *
  * Status codes, after the guard's own 400 / 404 / 403:
  *   400 - malformed body or id; an amount that is not more than zero
- *   403 - `staff_session_not_valid` (pay): nobody is logged in under
- *         that token. Never 401, which would mean the sign-in itself.
- *   404 - no such reservation, charge, tax class or till register in
- *         this unit; no bill settings yet (GET bill-settings)
+ *   403 - `staff_session_not_valid` (pay, cancel): nobody is logged in
+ *         under that token. Never 401, which would mean the sign-in
+ *         itself.
+ *   404 - no such reservation, charge, invoice, tax class or till
+ *         register in this unit; no bill settings yet (GET
+ *         bill-settings)
  *   409 - the venue has no bill settings, or in another currency; the
  *         guest is not in the house; the department has no tax class;
  *         the charge was taken off already, or is itself a removal; a
  *         line that is not on the bill; a tax class that is inactive;
  *         the bill has its invoice, has nothing on it, or is of a stay
- *         that has not begun; the tourist tax has no account; the till
- *         refuses the receipt
+ *         that has not begun; the tourist tax has no account; the
+ *         invoice is cancelled already; the till refuses the receipt
+ *         or the cancellation
  */
 const BILL = `${ACCOMMODATION_BASE_PATH}/reservations/:id/bill`;
 const SETTINGS = `${ACCOMMODATION_BASE_PATH}/bill-settings`;
@@ -237,6 +258,59 @@ export function registerBillRoutes(app: FastifyInstance, ctx: AccommodationRoute
       ...serializeGuestBill(paid),
       invoice: serializeStayInvoice(paid.invoice),
       repeated: paid.repeated,
+    });
+  });
+
+  app.post(`${BILL}/invoices/:invoiceId/cancel`, { preHandler }, async (request, reply) => {
+    const token = readStaffSessionToken(request);
+    if (token === null) {
+      return reply.code(403).send({ error: 'staff_session_not_valid' });
+    }
+    const path = parseInvoicePath(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_id') {
+      return reply.code(400).send({ error: `invalid_${path.entity}_id`, details: path.details });
+    }
+    const body = parseCancelInvoiceBody(request.body);
+    if (!isOk(body)) {
+      const e = body.error;
+      return e.kind === 'InvalidBody'
+        ? reply.code(400).send({ error: 'invalid_body', issues: e.issues })
+        : reply.code(400).send({ error: 'invalid_client_request_id' });
+    }
+    const unit = guardedBusinessUnit(request);
+    const result = await cancelStayInvoice(db, deps, {
+      businessUnitId: unit.id,
+      reservationId: path.id,
+      invoiceId: path.invoiceId,
+      staffSessionToken: token,
+      ...body.value,
+    });
+    if (!isOk(result)) {
+      // The till's refusal, answered as the till's own routes would.
+      return result.error.kind === 'CancellationRefused'
+        ? replyWithCancelError(reply, result.error.error)
+        : replyWithAccommodationError(reply, result.error);
+    }
+    const cancelled = result.value;
+    if (cancelled.fiscalizationFault !== null) {
+      // The cancellation is committed and `pending`. Say so in the log;
+      // the answer below is still the cancellation.
+      request.log.error(
+        {
+          err: cancelled.fiscalizationFault.error,
+          receiptId: cancelled.invoice.cancellation?.receiptId,
+          reservationId: path.id,
+        },
+        'Stay invoice cancelled, but the fiscalization of the cancellation could not be attempted or recorded',
+      );
+    }
+    return reply.code(cancelled.repeated ? 200 : 201).send({
+      ...serializeGuestBill(cancelled),
+      invoice: serializeStayInvoice(cancelled.invoice),
+      repeated: cancelled.repeated,
     });
   });
 

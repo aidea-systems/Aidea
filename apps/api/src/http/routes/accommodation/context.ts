@@ -1,6 +1,7 @@
 import type {
   AccommodationDeps,
   AddStayChargeError,
+  CancelStayInvoiceError,
   ChangeReservationRoomError,
   ChangeReservationStatusError,
   CheckInError,
@@ -67,7 +68,8 @@ export type AccommodationError =
   | RemoveStayChargeError
   | MoveBillLinesError
   | SetBillSettingsError
-  | PayStayBillError;
+  | PayStayBillError
+  | CancelStayInvoiceError;
 
 /**
  * The status each error answers with, and for "not found" its
@@ -90,6 +92,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   RatePlanNotFound: { status: 404, error: 'rate_plan_not_found' },
   ReservationNotFound: { status: 404, error: 'reservation_not_found' },
   StayChargeNotFound: { status: 404, error: 'stay_charge_not_found' },
+  StayInvoiceNotFound: { status: 404, error: 'stay_invoice_not_found' },
   TaxClassNotFound: { status: 404, error: 'tax_class_not_found' },
 
   NegativeRate: { status: 400 },
@@ -98,6 +101,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   InvalidGuests: { status: 400 },
   InvalidAmount: { status: 400 },
   InvalidTouristTax: { status: 400 },
+  InvalidCancellationReason: { status: 400 },
 
   RoomTypeNameAlreadyExists: { status: 409 },
   CannotUpdateInactiveRoomType: { status: 409 },
@@ -139,9 +143,11 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   BillNotPayable: { status: 409 },
   NothingToPay: { status: 409 },
   TouristTaxAccountNotSet: { status: 409 },
-  // The till's refusal is answered by the route, as the till's own
-  // routes answer it; this line is for the table's completeness.
+  InvoiceAlreadyCancelled: { status: 409 },
+  // The till's refusals are answered by the routes, as the till's own
+  // routes answer them; these lines are for the table's completeness.
   ReceiptRefused: { status: 409 },
+  CancellationRefused: { status: 409 },
 };
 
 /**

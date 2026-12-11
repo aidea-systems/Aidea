@@ -1290,6 +1290,150 @@ describe('the guest’s bill', () => {
       expect((await call('GET', tokenA, till('receipts'))).body.receipts).toEqual([]);
     });
 
+    it('cancels an invoice through the till, opens the bill again, and lets it be corrected and paid anew', async () => {
+      await countIn();
+      const id = await guestInHouse();
+      const paid = await pay(id);
+      const invoice = paid.body.invoice as Json;
+      const cancelUrl = (invoiceId: unknown) =>
+        rooms(hotel, `reservations/${id}/bill/invoices/${String(invoiceId)}/cancel`);
+      const cancel = (body: Json, staffSession: string | null = session, invoiceId = invoice.id) =>
+        call('POST', tokenA, cancelUrl(invoiceId), body, staffSession ?? undefined);
+      const answer = async (res: Promise<Answer>) => {
+        const { status, body } = await res;
+        return [status, body.error];
+      };
+      const request = { clientRequestId: randomUUID(), reason: '  Paid by card, rung up as cash ' };
+
+      // Who cancels is said as at the till; a malformed request cancels nothing.
+      expect(await answer(cancel(request, null))).toEqual([403, 'staff_session_not_valid']);
+      expect(await answer(cancel(request, 'not-a-session'))).toEqual([
+        403,
+        'staff_session_not_valid',
+      ]);
+      expect(await answer(cancel({ ...request, reason: ' ' }))).toEqual([400, 'invalid_body']);
+      expect(await answer(cancel({ clientRequestId: request.clientRequestId }))).toEqual([
+        400,
+        'invalid_body',
+      ]);
+      expect(await answer(cancel({ ...request, clientRequestId: 'again' }))).toEqual([
+        400,
+        'invalid_client_request_id',
+      ]);
+      expect(await answer(cancel(request, session, 'nope'))).toEqual([
+        400,
+        'invalid_stay_invoice_id',
+      ]);
+      expect(await answer(cancel(request, session, MISSING_UUID))).toEqual([
+        404,
+        'stay_invoice_not_found',
+      ]);
+      expect((await get(`reservations/${id}/bill`)).body).toMatchObject({
+        paid: 12066,
+        balance: 0,
+      });
+
+      const cancelled = await cancel(request);
+      expect(cancelled.status).toBe(201);
+      expect(cancelled.body).toMatchObject({
+        repeated: false,
+        reservation: { id, status: 'checked-out' },
+        total: 12066,
+        paid: 0,
+        balance: 12066,
+        invoices: [],
+        invoice: {
+          id: invoice.id,
+          receiptNumber: '1/POSL1/1',
+          cancellation: {
+            at: NOW.toISOString(),
+            by: USER_A,
+            reason: 'Paid by card, rung up as cash',
+            receiptNumber: '2/POSL1/1',
+          },
+        },
+      });
+      expect(cancelled.body.cancelledInvoices).toEqual([cancelled.body.invoice]);
+      expect(cancelled.body.bills).toMatchObject([
+        { bill: 1, paid: 0, balance: 12066, invoice: null },
+      ]);
+
+      // The cancellation is a receipt of the till that takes the invoice back.
+      const cancellation = (cancelled.body.invoice as Json).cancellation as Json;
+      const receipt = await call('GET', tokenA, till(`receipts/${String(cancellation.receiptId)}`));
+      expect(receipt.body).toMatchObject({
+        kind: 'cancellation',
+        cancelsReceiptId: invoice.receiptId,
+        total: -12066,
+        totalPassThrough: -266,
+        cancellationReason: 'Paid by card, rung up as cash',
+      });
+
+      const again = await cancel(request);
+      expect([again.status, again.body.repeated]).toEqual([200, true]);
+      const anew = await cancel({ ...request, clientRequestId: randomUUID() });
+      expect(anew.status).toBe(409);
+      expect(anew.body).toMatchObject({
+        error: 'InvoiceAlreadyCancelled',
+        cancellationReceiptNumber: '2/POSL1/1',
+      });
+
+      // The stay is in sight, with why and which invoice.
+      expect((await get('unpaid-stays')).body.stays).toMatchObject([
+        {
+          reservation: { id },
+          owed: 12066,
+          reason: 'Paid by card, rung up as cash',
+          cancelledInvoice: '1/POSL1/1',
+        },
+      ]);
+
+      // After check-out a forgotten charge can go on the open bill; then it is paid again, by card.
+      const late = await post(`reservations/${id}/bill/charges`, {
+        clientRequestId: randomUUID(),
+        department: 'minibar',
+        description: 'Found after departure',
+        amount: 650,
+      });
+      expect([late.status, late.body.balance]).toEqual([201, 12716]);
+      const repaid = await pay(id, payment({ paymentMethod: 'card' }));
+      expect(repaid.status).toBe(201);
+      expect(repaid.body).toMatchObject({
+        paid: 12716,
+        balance: 0,
+        invoice: {
+          receiptNumber: '3/POSL1/1',
+          total: 12716,
+          paymentMethod: 'card',
+          cancellation: null,
+        },
+      });
+      expect((repaid.body.cancelledInvoices as Json[]).map((i) => i.receiptNumber)).toEqual([
+        '1/POSL1/1',
+      ]);
+      expect((await get('unpaid-stays')).body).toEqual({ stays: [] });
+      // Closed again: a charge now goes on the other bill or nowhere.
+      const closed = await post(`reservations/${id}/bill/charges`, {
+        clientRequestId: randomUUID(),
+        department: 'minibar',
+        description: 'Too late for this bill',
+        amount: 100,
+      });
+      expect([closed.status, closed.body.error]).toEqual([409, 'BillAlreadyInvoiced']);
+
+      // The day's revenue is the invoice that stands: the first and its cancellation are nothing.
+      const overview = await call(
+        'GET',
+        tokenA,
+        '/v1/overview?from=2026-12-10&to=2026-12-10&granularity=day',
+      );
+      const ofHotel = (overview.body.businessUnits as Json[]).find(
+        (line) => (line.businessUnit as Json).id === hotel,
+      );
+      // 118.00 at 13 %: 104.42 net. 6.50 at 25 % and 3 %: 5.08 net.
+      expect(ofHotel?.totals).toMatchObject([{ currency: 'EUR', revenue: 10442 + 508 }]);
+    });
+
     it('lets a guest leave without paying for a reason, and keeps the stay in sight until it is paid', async () => {
       await countIn();
       const id = await guestInHouse();
