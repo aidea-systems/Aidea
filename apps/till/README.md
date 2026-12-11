@@ -22,6 +22,8 @@ One working day at one register:
 
 One person is logged in at a tablet at a time. A colleague logs in after the first logs out; the shift belongs to the register and carries on.
 
+**A hotel's reception uses this app for its drawer and nothing else.** A hotel has the till switched on because a guest's invoice is a receipt of the till (ADR 0025), so the hotel and its reception register are offered when the tablet is set up. The reception counts its drawer in here in the morning, records cash to the safe, and counts out in the evening; the payments themselves are taken in the web app, at check-out or on a guest's bill, and need that shift to be open. A hotel has no price list, so the sale screen is empty. Its invoices are in the list of receipts and can be opened; they cannot be cancelled here, because only the module they were issued for may ask for that.
+
 Not here yet: printing, working without a connection, installing to the home screen, searching receipts by number or date, and changing a receipt's payment method without cancelling it (the server cannot do that yet either).
 
 ## Running it

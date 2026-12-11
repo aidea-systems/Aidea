@@ -1071,15 +1071,75 @@ adapter.
 
 ---
 
-### Accommodation: a guest can be checked out owing anything
+### Accommodation: a hotel invoice cannot be cancelled
 
-**Why it's here.** Decided for the second slice on 2026-12-10 and still true after the first step of the guest's bill. The frontend's check-out takes a payment and refuses an open balance. A bill now says what a stay comes to, but nothing can be paid on it (ADR 0025, decision 3), so `checkOutGuest` closes the stay whatever is owed; the dialog says so.
+**Why it's here.** Left out of paying at departure on purpose (2026-12-11; ADR 0025, "Paying at departure"). A stay's invoice is a receipt of the till issued for accommodation's document, and the till refuses to cancel such a receipt for anyone but the module it belongs to (`ReceiptOwnedByModule`). Accommodation has no operation that asks. So a bill paid by card that should have been cash, an invoice for the wrong guest, or a charge found wrong after payment cannot be put right.
 
-**What it'd take.** The second step of the guest's bill: the till issues the invoice, and check-out refuses a stay whose bill is not invoiced. It must also decide what becomes of stays checked out before it existed: each has a bill and no invoice.
+**What it'd take.** `cancelStayInvoice` in accommodation: the till issues the cancellation (its `cancelReceipt` step, in the caller's transaction, named as accommodation's), the `stay_invoices` row is marked cancelled by a second row or a column, and the bill opens again so that it can be corrected and paid anew. It must decide whether the stay becomes in-house again (no) and what the unpaid list shows meanwhile. A reason is required, as at the till.
 
-**Cost of not fixing.** The hotel's revenue is on bills and nowhere else: not on an invoice, not in the ledger, not in the owner's overview. Nothing stops a guest leaving without paying, or a receptionist taking cash that no document records.
+**Cost of not fixing.** A wrong invoice stays wrong, in the ledger and in what would be sent to the tax authority.
 
-**Trigger.** Paying a bill (ADR 0025, step 2). It should be the next thing built for the hotel.
+**Trigger.** Next for the hotel. **Must be closed before a real hotel issues an invoice with this.**
+
+---
+
+### Accommodation: a bill is paid when the stay ends, never before
+
+**Why it's here.** Decided for paying at departure on 2026-12-11: paying a bill of a guest in the house checks them out in the same transaction, so that the nights on the invoice are the nights stayed. A guest who wants to settle the evening before an early taxi cannot; neither can one who pays the extras as they go.
+
+**What it'd take.** An invoice for nights not yet slept is an advance in law, which is step 3 of the bill (ADR 0025) and waits for the accountant's answer on how an advance is netted. Paying extras as they go would be a third bill, or a sale at the till that never touches the stay.
+
+**Cost of not fixing.** The reception takes the payment at the moment of departure, or lets the guest leave "without paying" with a reason and takes it afterwards from the bill's page.
+
+**Trigger.** Advances (ADR 0025, step 3).
+
+---
+
+### Accommodation: a paid bill is still worked out from today's settings
+
+**Why it's here.** Surfaced on 2026-12-11. A bill has no row: it is worked out from the reservation, the charges and the venue's settings each time it is read, also after it is paid. Nights and charges of a paid bill cannot change, but the tourist tax is read from the settings as they stand, so entering next year's amounts changes what an old stay's bill adds up to. The invoice is a receipt and does not change; the bill beside it then shows another total. A paid bill's balance is zero whatever it adds up to (`serializeGuestBill`).
+
+**What it'd take.** Show a paid bill from its receipt's lines and not from the calculation; or keep the tourist-tax amounts by date (a table of amounts with a "from" date), which the yearly change needs anyway.
+
+**Cost of not fixing.** After a change of the tourist tax, the "Charges" figure of older paid stays differs from "Paid" by the difference in tax. Nothing in the ledger or on an invoice is wrong.
+
+**Trigger.** The first January a hotel is live; or the settings screen.
+
+---
+
+### Accommodation: a stay that left unpaid stays listed until it is invoiced
+
+**Why it's here.** Built on 2026-12-11. A guest may leave without paying at the desk, for a reason; the stay is then on the front desk's Unpaid tab until its bill has an invoice or nothing on it. There is no way to write a debt off, to send the bill to a company (an e-invoice, ADR 0025 step 4), or to take a transfer. Anyone at the reception may let a guest leave unpaid: there are no permissions yet.
+
+**What it'd take.** Invoices to companies (step 4); a write-off with an owner's approval, which is an accounting decision for the user's accountant; a permission for leaving unpaid, with roles.
+
+**Cost of not fixing.** A company's stay can only be settled by card or cash at the desk. A debt nobody will pay stays on the list.
+
+**Trigger.** Business guests (ADR 0025, step 4); roles.
+
+---
+
+### Web app: a payment at the reception asks for a name and a PIN, and its shift is opened elsewhere
+
+**Why it's here.** Decided with the user on 2026-12-11. An invoice must carry the OIB of the person who issues it, and the web app's signed-in user is not a staff member, so the reception says who they are with the name and PIN they use at a till (ADR 0025, "Who issues it", revised). The web app keeps that log-in in memory until the page is reloaded. The reception's drawer is counted in and out in the till app, on the reception's register; the web app has no screen for it and says "has not been counted in" when no shift is open.
+
+**What it'd take.** Linking a sign-in account to a staff member, so that a receptionist signed in as themselves needs no PIN: it belongs with roles. A way to open and close the reception's shift from the hotel's own screens, if hotels ask; it would be a new screen.
+
+**Cost of not fixing.** Two apps at a reception: the till app in the morning and the evening, the web app all day. A page reload asks for the PIN again.
+
+**Trigger.** Server-side roles; or the first hotel that finds the second app a nuisance.
+
+---
+
+### The demo hotel's reception shift is left open by the seed
+
+**Why it's here.** Built on 2026-12-11. `pnpm db:seed:organization` with the staff PIN set pays the demo hotel's past stays at the reception and leaves a shift open for today, so that a payment can be tried from the web app at once. A shift it finds open it uses and never closes, also one it opened on an earlier day: that drawer may be somebody's. So on a database seeded day after day the reception has one shift that runs for days, until it is closed in the till app.
+
+**What it'd take.** Nothing, or closing in the seed a shift that the seed itself opened on an earlier day, which needs a way to know it was the seed's.
+
+**Cost of not fixing.** Demo data only: the closing screen of that shift shows several days of cash.
+
+**Trigger.** If it confuses someone looking at the demo.
 
 ---
 
@@ -1169,7 +1229,7 @@ adapter.
 
 ### Accommodation: a venue's bill settings have no screen
 
-**Why it's here.** Built on 2026-12-10 as an API and a seed, like the till's settings. The original frontend has no screen for a hotel's tax classes or tourist tax, because it has no real bill.
+**Why it's here.** Built on 2026-12-10 as an API and a seed, like the till's settings. The original frontend has no screen for a hotel's tax classes or tourist tax, because it has no real bill. Since 2026-12-11 the settings also name the account the tourist tax is owed to, without which a bill with tourist tax cannot be invoiced.
 
 **What it'd take.** A settings screen, which is a new screen and needs the user's say, with the venue's tax classes to choose from.
 
@@ -1181,13 +1241,13 @@ adapter.
 
 ### Web app: the hotel's three screens show less than the original's
 
-**Why it's here.** Moved on 2026-12-10 with accommodation. Front desk has no expected time of arrival and no balance; the guest bill has no payments, paid or balance; check-out takes no payment; Reservations has no balance or guest profile; a room's drawer has its stays and no maintenance or consumption. Nothing on the server records any of it yet. `apps/web/README.md` lists each difference.
+**Why it's here.** Moved on 2026-12-10 with accommodation, and brought closer on 2026-12-11 with paying at departure: the guest bill has its payments, paid and balance back, and check-out takes the payment. Still less than the original: Front desk has no expected time of arrival and no balance column; a bill is paid whole, by card or cash, with no deposit and no bank transfer; Reservations has no balance or guest profile; a room's drawer has its stays and no maintenance or consumption. `apps/web/README.md` lists each difference.
 
-**What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the slice that gives it data: the bill, balance and the review at check-out with the third, the guest's profile and what a clean used with the fourth, maintenance with its own module.
+**What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the step that gives it data: deposits with advances, bank transfers with invoices to companies, the guest's profile and what a clean used with guest registration and housekeeping, maintenance with its own module.
 
-**Cost of not fixing.** The reception can take reservations, check guests in and out and keep the rooms' status, and nothing about money.
+**Cost of not fixing.** None for a private guest who pays at departure. A deposit or a company's stay is handled outside the system.
 
-**Trigger.** Each later slice of accommodation.
+**Trigger.** Each later step of accommodation.
 
 ---
 
@@ -1262,6 +1322,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Accommodation: a guest can be checked out owing anything` — closed 2026-12-11 by paying at departure (ADR 0025, "Paying at departure"; accommodation migration 0003, till migration 0004). Paying a stay's bill has the till issue the invoice, at the reception's register, and ends the stay in the same transaction; `checkOutGuest` refuses a stay with something to pay unless a reason is given, and such a stay is listed until it is invoiced. Stays checked out before this existed keep a bill with no invoice and are not on that list; they can be paid from the bill's page. What stayed open has its own entries: cancelling an invoice, paying before the stay ends, and stays that left unpaid.
 
 - `Cash taken out of or put into a drawer during a shift is not recorded` — closed 2026-12-08 by till migration 0003 and `recordCashMovement` / `reverseCashMovement`. Three kinds (to the safe, from the safe, paid out), each a record on the open shift and a ledger entry, each counted in the cash the shift expects. Booking cash out of a register also ends the drift in which a register's ledger balance only grew. What stayed open has its own entries: one expense account for every payout, and the 700 EUR limit.
 
