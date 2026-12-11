@@ -14,9 +14,10 @@ import { Checkbox } from '@/design/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/design/ui/dialog'
 import { Input } from '@/design/ui/input'
 import { Textarea } from '@/design/ui/textarea'
-import { addBillCharge, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayPaymentView } from '@/data/repositories'
+import { addBillCharge, cancelStayInvoice, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayPaymentView } from '@/data/repositories'
 import { BarList, Field, FormDialog, Panel, SelectField, actionMessage, countOf, decimalNumber, define, loadError, statusOf, toNumber, useUnit } from '@/modules/shared'
 
+import { useDeskLogIn } from '../components/DeskOperator'
 import { TakePayment } from '../components/TakePayment'
 import { NOT_FISCAL, NOT_FISCAL_EN, PAYMENT_METHOD, PAYMENT_NOTE, RESERVATION_STATUS, guestsOf } from '../lib/labels'
 
@@ -33,7 +34,9 @@ type Line = GuestBillView['lines'][number]
  * issued at the reception's register (ADR 0025; see TakePayment). A bill is
  * paid whole, so there are no deposits and no part payments, and its balance
  * is all of it or nothing. A paid bill opens as its invoice, and no longer
- * changes.
+ * changes, unless the invoice is cancelled: that is a button the original
+ * does not have, added with the user's say. The till takes the invoice back
+ * with a second receipt and the bill is open again.
  *
  * Every amount has its VAT in it and says so; the original reads "net of
  * VAT".
@@ -41,7 +44,8 @@ type Line = GuestBillView['lines'][number]
  * A charge added by hand can be taken off again, with a reason, until its
  * bill is paid. The original has no way to correct a wrong charge; here a
  * line is never changed or deleted, so a second line cancels it and both
- * stay on the bill.
+ * stay on the bill. And a charge can be added after the guest has left, onto
+ * a bill that is still open: what was found in the minibar afterwards.
  */
 export function GuestBill() {
   const { reservationId = '' } = useParams()
@@ -53,14 +57,15 @@ export function GuestBill() {
   const bill = query.data
   const reservation = bill?.reservation
   const canEdit = may('edit', 'reservations')
-  const inHouse = reservation?.status === 'in-house'
   const correctable = reservation?.status === 'in-house' || reservation?.status === 'checked-out'
   const closed = reservation?.status === 'cancelled' || reservation?.status === 'no-show'
   const split = (bill?.bills.length ?? 0) > 1
   const back = linkTo('reservations', reservation ? { record: reservation.id } : undefined)
   const kpi = { status: statusOf(query), error: { title: 'The bill could not be shown', message: query.error instanceof Error ? actionMessage(query.error) : 'The reservation may belong to another property.', onRetry: () => void query.refetch() } }
-  const canCharge = canEdit && inHouse && (bill?.chargeableDepartments.length ?? 0) > 0
-  const invoicedBills = new Set((bill?.payments ?? []).map((payment) => payment.bill))
+  const invoicedBills = new Set((bill?.bills ?? []).filter((entry) => entry.invoiced).map((entry) => entry.bill))
+  // While the guest is in the house, and afterwards onto a bill that has no invoice.
+  const canCharge = canEdit && correctable && (bill?.chargeableDepartments.length ?? 0) > 0 && invoicedBills.size < 2
+  const standing = (bill?.payments ?? []).filter((payment) => !payment.cancelled)
   // A bill is paid when the stay ends: by the guest in the house, who leaves with it, or afterwards.
   const canPay = canEdit && correctable && (bill?.balance ?? 0) > 0.004
 
@@ -102,7 +107,7 @@ export function GuestBill() {
           bill
             ? [
                 // Once a bill is paid nothing moves to it or from it.
-                ...(canEdit && !closed && bill.lines.length > 0 && bill.payments.length === 0 ? [{ label: 'Split bill', icon: Split, onSelect: () => setDialog('split') }] : []),
+                ...(canEdit && !closed && bill.lines.length > 0 && invoicedBills.size === 0 ? [{ label: 'Split bill', icon: Split, onSelect: () => setDialog('split') }] : []),
                 { label: 'Bill preview', icon: FileText, onSelect: () => setDialog('preview') },
               ]
             : undefined
@@ -126,14 +131,18 @@ export function GuestBill() {
           value={bill ? formatMoney(bill.paid) : undefined}
           {...kpi}
           definition={define('What the invoices of this stay come to. Each payment is an invoice issued at the reception\'s register.', SOURCE, undefined, 'Card and cash. A bill is paid whole.')}
-          footer={bill ? <p className="text-sm text-muted-foreground">{countOf(bill.payments.length, 'invoice')}</p> : undefined}
+          footer={
+            bill ? (
+              <p className="text-sm text-muted-foreground">{`${countOf(standing.length, 'invoice')}${bill.payments.length > standing.length ? ` · ${bill.payments.length - standing.length} cancelled` : ''}`}</p>
+            ) : undefined
+          }
         />
         <KpiCard
           label="Balance"
           value={bill ? formatMoney(bill.balance) : undefined}
           {...kpi}
           definition={define('What is on the bills that have no invoice yet. It is paid when the stay ends; a guest can leave without paying only for a reason that is kept.', SOURCE, undefined, 'With VAT.')}
-          footer={bill ? bill.balance > 0.004 ? <StatusChip tone="warn" label="Open" /> : bill.payments.length > 0 ? <StatusChip tone="good" label="Settled" /> : <StatusChip tone="neutral" label="Nothing to pay" /> : undefined}
+          footer={bill ? bill.balance > 0.004 ? <StatusChip tone="warn" label="Open" /> : standing.length > 0 ? <StatusChip tone="good" label="Settled" /> : <StatusChip tone="neutral" label="Nothing to pay" /> : undefined}
         />
       </div>
 
@@ -175,10 +184,10 @@ export function GuestBill() {
                 <li key={payment.id}>
                   <button type="button" onClick={() => setInvoice(payment)} className="flex w-full items-center justify-between gap-3 py-2 text-left hover:bg-muted/50 max-md:min-h-11">
                     <span className="min-w-0">
-                      <span className="block truncate text-base font-medium text-foreground">{`${PAYMENT_METHOD[payment.method]} · invoice ${payment.receiptNumber}${split ? ` · ${payment.bill === 2 ? 'Bill B' : 'Bill A'}` : ''}`}</span>
-                      <span className="block text-sm text-muted-foreground">{formatDateTime(payment.at)}</span>
+                      <span className={`block truncate text-base font-medium ${payment.cancelled ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{`${PAYMENT_METHOD[payment.method]} · invoice ${payment.receiptNumber}${split ? ` · ${payment.bill === 2 ? 'Bill B' : 'Bill A'}` : ''}`}</span>
+                      <span className="block text-sm text-muted-foreground">{payment.cancelled ? `Cancelled by ${payment.cancelled.receiptNumber}, ${formatDateTime(payment.cancelled.at)}` : formatDateTime(payment.at)}</span>
                     </span>
-                    <span className="shrink-0 text-base text-foreground">{formatMoney(payment.amount)}</span>
+                    <span className={`shrink-0 text-base ${payment.cancelled ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{formatMoney(payment.amount)}</span>
                   </button>
                 </li>
               ))}
@@ -211,7 +220,7 @@ export function GuestBill() {
       {bill && dialog === 'preview' ? <BillPreview bill={bill} onClose={() => setDialog(null)} /> : null}
       {bill && removing ? <RemoveCharge key={removing.id} bill={bill} line={removing} onClose={() => setRemoving(null)} /> : null}
       {bill && canPay && dialog === 'payment' ? <PayBill bill={bill} onClose={() => setDialog(null)} /> : null}
-      {invoice ? <InvoiceDialog payment={invoice} guestName={reservation?.guestName ?? ''} onClose={() => setInvoice(null)} /> : null}
+      {invoice && reservation ? <InvoiceDialog key={invoice.id} payment={invoice} reservationId={reservation.id} guestName={reservation.guestName} canCancel={canEdit} onClose={() => setInvoice(null)} /> : null}
     </div>
   )
 }
@@ -247,17 +256,47 @@ function PayBill({ bill, onClose }: { bill: GuestBillView; onClose: () => void }
   )
 }
 
+const cancelSchema = z.object({ reason: z.string().trim().min(3, 'Say why the invoice is cancelled.').max(500, 'Keep it under 500 characters.') })
+
 /**
  * An invoice of the stay: the receipt of the till a bill was paid with, read
  * from the till. A receipt no tax authority has seen says so, in the words
  * the server gives for it.
+ *
+ * "Cancel invoice" is not in the original, which has no invoices. Nothing is
+ * edited: the till issues a second receipt that takes this one back, in the
+ * name of whoever is at the desk, and the bill is open again.
  */
-function InvoiceDialog({ payment, guestName, onClose }: { payment: StayPaymentView; guestName: string; onClose: () => void }) {
+function InvoiceDialog({ payment, reservationId, guestName, canCancel, onClose }: { payment: StayPaymentView; reservationId: string; guestName: string; canCancel: boolean; onClose: () => void }) {
   const { unitId, unitName } = useUnit()
+  const queryClient = useQueryClient()
   const query = useQuery({ queryKey: ['unit', unitId, 'stay-invoice', payment.receiptId], queryFn: () => getStayInvoice(unitId, payment.receiptId), retry: false })
   const invoice = query.data
+  const [cancelling, setCancelling] = useState(false)
+  // One id for this cancellation: a second tap, or a retry after a dropped connection, cancels once.
+  const [clientRequestId] = useState(() => crypto.randomUUID())
+  const form = useForm<z.infer<typeof cancelSchema>>({ resolver: zodResolver(cancelSchema), defaultValues: { reason: '' } })
+  const cancel = useMutation({
+    mutationFn: async (reason: string) => {
+      await desk.ensure()
+      const done = await cancelStayInvoice(unitId, reservationId, payment.id, { clientRequestId, reason })
+      await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
+      return done
+    },
+    onSuccess: (done) => {
+      toast.success(`Invoice ${payment.receiptNumber} cancelled by receipt ${done.payment.cancelled?.receiptNumber ?? ''}. The bill is open again.`)
+      onClose()
+    },
+    onError: (error) => {
+      desk.clearPin()
+      toast.error(actionMessage(error))
+    },
+  })
+  const desk = useDeskLogIn({ verb: 'Cancelled', busy: cancel.isPending })
+  const busy = cancel.isPending
+
   return (
-    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
+    <Dialog open onOpenChange={(next) => (next || busy ? undefined : onClose())}>
       <DialogContent data-slot="stay-invoice" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{`Invoice ${payment.receiptNumber}`}</DialogTitle>
@@ -266,6 +305,12 @@ function InvoiceDialog({ payment, guestName, onClose }: { payment: StayPaymentVi
         {query.isError ? (
           <p role="alert" className="text-sm text-bad">
             The invoice could not be read from the till. It was issued: its number and amount are on the bill.
+          </p>
+        ) : null}
+        {payment.cancelled ? (
+          <p data-slot="invoice-cancelled" className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-foreground">
+            <span className="font-semibold">{`Cancelled by receipt ${payment.cancelled.receiptNumber}, ${formatDateTime(payment.cancelled.at)}.`}</span>
+            {` ${payment.cancelled.reason}`}
           </p>
         ) : null}
         {invoice?.notice ? (
@@ -330,18 +375,53 @@ function InvoiceDialog({ payment, guestName, onClose }: { payment: StayPaymentVi
             </p>
           </div>
         ) : null}
+
+        {cancelling ? (
+          <form id="cancel-invoice" data-slot="cancel-invoice" className="grid gap-3" onSubmit={(event) => void form.handleSubmit((values) => cancel.mutate(values.reason))(event)}>
+            <Field label="Why is the invoice cancelled?" error={form.formState.errors.reason?.message} hint="It is printed on the receipt that takes the invoice back. Paid by card and rung up as cash, a wrong charge, the wrong guest.">
+              {(control) => <Textarea {...control} rows={2} {...form.register('reason')} />}
+            </Field>
+            {desk.fields}
+            <p className="text-sm text-muted-foreground">
+              {`The till issues a second receipt for ${formatMoney(-payment.amount)}, at the register that issued this one, which must have its shift open. The bill is then open again: correct it and take the payment anew. ${payment.method === 'cash' ? 'Give the cash back from the drawer.' : 'Refund the card on the terminal.'} ${guestName} stays checked out.`}
+            </p>
+          </form>
+        ) : null}
+
         <DialogFooter>
-          <Button onClick={onClose} className="max-md:h-11">
-            Close
-          </Button>
+          {canCancel && !payment.cancelled && !cancelling ? (
+            <Button variant="ghost" onClick={() => setCancelling(true)} className="max-md:h-11 sm:mr-auto">
+              Cancel invoice
+            </Button>
+          ) : null}
+          {cancelling ? (
+            <>
+              <Button variant="outline" onClick={() => setCancelling(false)} disabled={busy} className="max-md:h-11">
+                Keep the invoice
+              </Button>
+              <Button type="submit" form="cancel-invoice" variant="destructive" disabled={busy || !desk.ready} className="max-md:h-11">
+                {`Cancel invoice ${payment.receiptNumber}`}
+              </Button>
+            </>
+          ) : (
+            <Button onClick={onClose} className="max-md:h-11">
+              Close
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
-// A charge goes on a bill that is still open.
-const billOptions = (bill: GuestBillView) => bill.bills.filter((entry) => !entry.invoiced).map((entry) => ({ value: String(entry.bill), label: `${entry.label} · ${formatMoney(entry.balance)} open` }))
+/**
+ * Where a charge can go: a bill that has no invoice. When Bill A is paid and
+ * the bill was never split, that is a Bill B that begins with this charge.
+ */
+function billOptions(bill: GuestBillView): { value: string; label: string }[] {
+  const open = bill.bills.filter((entry) => !entry.invoiced).map((entry) => ({ value: String(entry.bill), label: `${entry.label} · ${formatMoney(entry.balance)} open` }))
+  return open.length === 0 && bill.bills.length === 1 ? [{ value: '2', label: 'Bill B · new' }] : open
+}
 
 const chargeSchema = z.object({
   department: z.string().min(1, 'Choose a department.'),
@@ -356,7 +436,9 @@ function AddCharge({ bill, open, onOpenChange }: { bill: GuestBillView; open: bo
   const queryClient = useQueryClient()
   // One id for this form: a second tap, or a retry after a dropped connection, is the same charge.
   const [clientRequestId] = useState(() => crypto.randomUUID())
-  const form = useForm<ChargeValues>({ resolver: zodResolver(chargeSchema), defaultValues: { department: bill.chargeableDepartments[0]?.value ?? '', description: '', amount: '', bill: '1' } })
+  const targets = billOptions(bill)
+  const left = bill.reservation.status === 'checked-out'
+  const form = useForm<ChargeValues>({ resolver: zodResolver(chargeSchema), defaultValues: { department: bill.chargeableDepartments[0]?.value ?? '', description: '', amount: '', bill: targets[0]?.value ?? '1' } })
   const errors = form.formState.errors
   const [department, target] = useWatch({ control: form.control, name: ['department', 'bill'] })
   return (
@@ -364,7 +446,11 @@ function AddCharge({ bill, open, onOpenChange }: { bill: GuestBillView; open: bo
       open={open}
       onOpenChange={onOpenChange}
       title="Add charge"
-      description="The charge goes on the guest bill with today's date and raises the balance. It is invoiced when the bill is paid."
+      description={
+        left
+          ? `${bill.reservation.guestName} has left. The charge goes on ${targets[0]?.value === '2' && targets.length === 1 ? 'Bill B, because Bill A is paid' : 'the bill'} with today's date, and the stay is listed under Unpaid until it is invoiced.`
+          : "The charge goes on the guest bill with today's date and raises the balance. It is invoiced when the bill is paid."
+      }
       submitLabel="Add charge"
       form={form}
       onSubmit={async (values) => {
@@ -382,7 +468,7 @@ function AddCharge({ bill, open, onOpenChange }: { bill: GuestBillView; open: bo
       <Field label="Amount, EUR" error={errors.amount?.message} hint="What the guest pays, with VAT. The tax it carries is the department's.">
         {(control) => <Input {...control} inputMode="decimal" className="max-md:h-11" {...form.register('amount')} />}
       </Field>
-      {bill.bills.length > 1 ? <SelectField label="On" value={target} onChange={(value) => form.setValue('bill', value)} options={billOptions(bill)} /> : null}
+      {targets.length > 1 ? <SelectField label="On" value={target} onChange={(value) => form.setValue('bill', value)} options={targets} /> : null}
     </FormDialog>
   )
 }

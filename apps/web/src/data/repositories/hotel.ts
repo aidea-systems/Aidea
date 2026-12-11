@@ -82,7 +82,7 @@ const REFUSALS = {
   },
   room_not_found: 'The room was not found. It may belong to another property.',
   BillNotSetUp: 'This property has no bill settings yet: the tourist tax and the tax class of each department. Nothing can be shown or added until they are set.',
-  ChargeNotAllowed: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')}: its bill cannot be changed.`,
+  ChargeNotAllowed: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')}: nothing can be charged to it.`,
   DepartmentNotSetUp: 'This department has no tax class at this property, so nothing can be charged under it.',
   ChargeAlreadyRemoved: 'That charge was taken off the bill already.',
   NotACharge: 'That line took a charge off. It cannot be taken off itself.',
@@ -95,9 +95,13 @@ const REFUSALS = {
   BillAlreadyInvoiced: (answer: Record<string, unknown>) => `${answer.bill === 2 ? 'Bill B' : 'Bill A'} has been paid and has its invoice. Nothing on it can be changed.`,
   BillNotPayable: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')}: a bill is paid when the stay ends.`,
   NothingToPay: 'There is nothing on that bill to pay.',
+  InvoiceAlreadyCancelled: (answer: Record<string, unknown>) => `That invoice was cancelled already, by receipt ${String(answer.cancellationReceiptNumber)}.`,
+  ReceiptAlreadyCancelled: 'The till has cancelled that receipt already.',
+  InvalidCancellationReason: 'Say why the invoice is cancelled, in at most 500 characters.',
+  stay_invoice_not_found: 'The invoice was not found on this bill.',
   TouristTaxAccountNotSet: 'This property has not said which account the tourist tax is owed to, so a bill with tourist tax on it cannot be invoiced. It is set with the bill settings.',
   // The till's own refusals: a guest's invoice is a receipt of the till.
-  NoOpenShift: 'The reception\'s drawer has not been counted in. Open the shift at the reception\'s register in the till app, then take the payment.',
+  NoOpenShift: 'The reception\'s drawer has not been counted in. Open the shift at the reception\'s register in the till app, then try again.',
   StaffMemberHasNoOib: 'An invoice must carry the OIB of whoever issues it, and this person has none on record. Add it under staff, or let a colleague take the payment.',
   TillNotSetUp: 'The till of this property is not set up: it has no ledger accounts yet.',
   TillRegisterNotUsable: 'That register cannot issue a receipt now: it, its cash register or its premises is out of use, or it has no cash account.',
@@ -500,9 +504,10 @@ export type PaymentMethod = 'card' | 'cash'
  * currency units **with VAT in them**, where the original's were net.
  *
  * The bill is not an invoice. **A payment is one**: `payments` are the
- * receipts of the till the bills of this stay were paid with, one per bill
- * (ADR 0025). There are no deposits and no part payments, so a bill's
- * balance is all of it or nothing.
+ * receipts of the till the bills of this stay were paid with (ADR 0025).
+ * There are no deposits and no part payments, so a bill's balance is all of
+ * it or nothing. A payment that was cancelled stays in the list, marked: its
+ * bill is open again, or has a newer payment.
  */
 export interface GuestBillView {
   reservation: HotelReservationView
@@ -532,7 +537,7 @@ export interface GuestBillView {
   /** What the invoices come to, and what is still to pay. */
   paid: number
   balance: number
-  /** One for each bill that was paid: its invoice. */
+  /** Every invoice of the stay, oldest first: one that stands for each bill that is paid, and those that were cancelled. */
   payments: StayPaymentView[]
   /** One entry while the bill is whole, two once it has been split. */
   bills: {
@@ -561,6 +566,8 @@ export interface StayPaymentView {
   receiptId: string
   /** As printed: number/premises/register. */
   receiptNumber: string
+  /** Set when the invoice was cancelled: when, why, and the receipt that took it back. */
+  cancelled?: { at: Date; reason: string; receiptId: string; receiptNumber: string }
 }
 
 const paymentViewOf = (invoice: StayInvoiceResponse): StayPaymentView => ({
@@ -571,6 +578,9 @@ const paymentViewOf = (invoice: StayInvoiceResponse): StayPaymentView => ({
   at: new Date(invoice.issuedAt),
   receiptId: invoice.receiptId,
   receiptNumber: invoice.receiptNumber,
+  ...(invoice.cancellation === null
+    ? {}
+    : { cancelled: { at: new Date(invoice.cancellation.at), reason: invoice.cancellation.reason, receiptId: invoice.cancellation.receiptId, receiptNumber: invoice.cancellation.receiptNumber } }),
 })
 
 /** From the API's bill to the view the screen reads. Exported for its test. */
@@ -601,7 +611,7 @@ export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
     touristTax: cents(bill.touristTax),
     paid: cents(bill.paid),
     balance: cents(bill.balance),
-    payments: bill.invoices.map(paymentViewOf),
+    payments: [...bill.invoices, ...bill.cancelledInvoices].map(paymentViewOf).sort((a, b) => a.at.getTime() - b.at.getTime()),
     bills: bill.bills.map((part) => ({
       bill: part.bill,
       label: BILL_LABELS[part.bill],
@@ -682,6 +692,28 @@ export async function payGuestBill(
   return { bill: guestBillViewOf(answer), payment: paymentViewOf(answer.invoice) }
 }
 
+/**
+ * Cancels an invoice of a stay. The till issues the receipt that takes it
+ * back, on the register that issued it, by the person logged in at the desk;
+ * the invoice itself is never changed. The bill is then open again, to be
+ * corrected and paid anew, and the stay is listed as unpaid meanwhile.
+ * `clientRequestId` is one id for every attempt to send this cancellation.
+ */
+export async function cancelStayInvoice(
+  unitId: string,
+  reservationId: string,
+  invoiceId: string,
+  cancellation: { clientRequestId: string; reason: string },
+): Promise<{ bill: GuestBillView; payment: StayPaymentView }> {
+  const body = { clientRequestId: cancellation.clientRequestId, reason: cancellation.reason.trim() }
+  const answer = await withSentences(
+    () => asDeskOperator(unitId, (headers) => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/invoices/${encodeURIComponent(invoiceId)}/cancel`, body, headers)),
+    REFUSALS,
+  )
+  if (!answer.invoice) throw new Error('The server cancelled the invoice and did not say which.')
+  return { bill: guestBillViewOf(answer), payment: paymentViewOf(answer.invoice) }
+}
+
 /** A stay that has ended with something still to invoice. */
 export interface UnpaidStayView {
   reservation: HotelReservationView
@@ -690,8 +722,10 @@ export interface UnpaidStayView {
   /** "Bill A", "Bill B": the ones still to pay. */
   bills: string[]
   leftAt: Date
-  /** What the reception said when the guest left without paying. Absent when one of two bills was paid and the other was not. */
+  /** What the reception said when the guest left without paying, or when an invoice was cancelled. Absent when one of two bills was paid and the other was not, or a charge came after the stay. */
   reason?: string
+  /** The number of the invoice whose cancellation opened the bill again. */
+  cancelledInvoice?: string
 }
 
 /** The stays that ended with something still to invoice, the first to leave at the top. */
@@ -702,6 +736,7 @@ export const listUnpaidStays = async (unitId: string): Promise<UnpaidStayView[]>
     bills: stay.bills.map((bill) => BILL_LABELS[bill]),
     leftAt: new Date(stay.leftAt),
     ...(stay.reason === null ? {} : { reason: stay.reason }),
+    ...(stay.cancelledInvoice === null ? {} : { cancelledInvoice: stay.cancelledInvoice }),
   }))
 
 /** An invoice as the till holds it: the receipt a bill was paid with. */

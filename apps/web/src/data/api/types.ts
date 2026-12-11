@@ -290,8 +290,10 @@ export interface GuestBillResponse {
   /** What the invoices come to, and what is still to pay. */
   paid: number
   balance: number
-  /** The invoices of its bills: receipts of the till. Bill 1 before bill 2. */
+  /** The standing invoices of its bills: receipts of the till. Bill 1 before bill 2. */
   invoices: StayInvoiceResponse[]
+  /** Invoices that were cancelled. The bills they paid are open again, or paid anew. */
+  cancelledInvoices: StayInvoiceResponse[]
   bills: {
     bill: 1 | 2
     total: number
@@ -307,7 +309,7 @@ export interface GuestBillResponse {
   /** The departments a charge can be added under at this venue. */
   chargeableDepartments: BillDepartmentResponse[]
   repeated?: boolean
-  /** On the answer to a payment: the invoice it made. */
+  /** On the answer to a payment: the invoice it made. On the answer to a cancellation: the invoice, cancelled. */
   invoice?: StayInvoiceResponse
 }
 
@@ -323,6 +325,8 @@ export interface StayInvoiceResponse {
   total: number
   currency: string
   paymentMethod: 'cash' | 'card'
+  /** Null while the invoice stands. Once cancelled: when, why, and the receipt of the till that takes it back. */
+  cancellation: { at: string; by: string; reason: string; receiptId: string; receiptNumber: string } | null
 }
 
 /** GET .../accommodation/unpaid-stays: stays that ended with something still to invoice, the first to leave at the top. */
@@ -334,7 +338,9 @@ export interface UnpaidStaysResponse {
     bills: (1 | 2)[]
     leftAt: string
     leftBy: string
-    /** What the reception said when the guest left without paying; null when one of two bills was paid. */
+    /** What the reception said when the guest left without paying or when an invoice was cancelled; null when one of two bills was paid, or a charge came after the stay. */
     reason: string | null
+    /** The number of the invoice whose cancellation opened the bill again, or null. */
+    cancelledInvoice: string | null
   }[]
 }

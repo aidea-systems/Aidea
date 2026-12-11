@@ -502,6 +502,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       paid: 0,
       balance: 15562,
       invoices: [],
+      cancelledInvoices: [],
       bills: [
         { bill: 1, total: 15562, paid: 0, balance: 15562, invoice: null, touristTax: 266, taxes: [{ vatRateBp: 1300, consumptionTaxRateBp: 0, gross: 14396, net: 12740, vat: 1656, consumptionTax: 0 }, { vatRateBp: 2500, consumptionTaxRateBp: 300, gross: 900, net: 703, vat: 176, consumptionTax: 21 }] },
         { bill: 2, total: 0, paid: 0, balance: 0, invoice: null, touristTax: 0, taxes: [] },
@@ -540,7 +541,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     expect(bill.bills.map((part) => [part.paid, part.balance, part.invoiced])).toEqual([[0, 155.62, false], [0, 0, false]])
 
     // Paid: the invoice is a receipt of the till, and the bill it paid is closed.
-    const invoice = { id: 'inv-1', reservationId: reservation.id, bill: 1 as const, receiptId: 'rec-1', receiptNumber: '7/POSL3/1', issuedAt: '2026-12-13T09:05:00.000Z', total: 15562, currency: 'EUR', paymentMethod: 'card' as const }
+    const invoice = { id: 'inv-1', reservationId: reservation.id, bill: 1 as const, receiptId: 'rec-1', receiptNumber: '7/POSL3/1', issuedAt: '2026-12-13T09:05:00.000Z', total: 15562, currency: 'EUR', paymentMethod: 'card' as const, cancellation: null }
     const paid = guestBillViewOf({
       ...answer,
       reservation: { ...answer.reservation, status: 'checked-out', checkedOutAt: '2026-12-13T09:05:00.000Z' },
@@ -552,6 +553,17 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     expect([paid.paid, paid.balance]).toEqual([155.62, 0])
     expect(paid.payments).toEqual([{ id: 'inv-1', bill: 1, method: 'card', amount: 155.62, at: new Date('2026-12-13T09:05:00.000Z'), receiptId: 'rec-1', receiptNumber: '7/POSL3/1' }])
     expect(paid.bills.map((part) => [part.label, part.invoiced, part.balance])).toEqual([['Bill A', true, 0], ['Bill B', false, 0]])
+
+    // Cancelled: the bill is open again, and the invoice stays in the list with what took it back.
+    const cancelled = guestBillViewOf({
+      ...answer,
+      reservation: { ...answer.reservation, status: 'checked-out', checkedOutAt: '2026-12-13T09:05:00.000Z' },
+      cancelledInvoices: [{ ...invoice, cancellation: { at: '2026-12-13T09:40:00.000Z', by: 'user-1', reason: 'Rung up as card, paid in cash', receiptId: 'rec-2', receiptNumber: '8/POSL3/1' } }],
+    })
+    expect([cancelled.paid, cancelled.balance, cancelled.bills[0]?.invoiced]).toEqual([0, 155.62, false])
+    expect(cancelled.payments.map((payment) => [payment.receiptNumber, payment.cancelled])).toEqual([
+      ['7/POSL3/1', { at: new Date('2026-12-13T09:40:00.000Z'), reason: 'Rung up as card, paid in cash', receiptId: 'rec-2', receiptNumber: '8/POSL3/1' }],
+    ])
   })
 
   it('reads an invoice from the till\'s receipt: lines as issued, the tourist tax apart, and the notice in the server\'s words', () => {

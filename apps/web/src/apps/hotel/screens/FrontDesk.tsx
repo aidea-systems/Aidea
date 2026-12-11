@@ -27,9 +27,10 @@ const ROOMS_SOURCE = 'Room status kept by the front desk'
  * and not here for every guest at once.
  *
  * Added: the Unpaid tab. A guest can leave without paying at the desk, for a
- * reason (a company's stay, a dispute), and one of two bills can be paid and
- * the other not. Such a stay is listed here until it is invoiced, so that it
- * is not forgotten.
+ * reason (a company's stay, a dispute); one of two bills can be paid and the
+ * other not; a charge can be added after the guest has left; and an invoice
+ * can be cancelled. Such a stay is listed here until it is invoiced, so that
+ * it is not forgotten.
  *
  * A guest who was due on an earlier day and has not come stays among the
  * arrivals, and one who has stayed past the departure date stays among the
@@ -160,12 +161,17 @@ export function FrontDesk() {
 
   const unpaidColumns: DataTableColumn<UnpaidStayView>[] = [
     { id: 'guest', header: 'Guest', sortValue: (entry) => entry.reservation.guestName, cell: (entry) => guest(entry.reservation) },
-    { id: 'left', header: 'Left', hideOnPhone: true, sortValue: (entry) => entry.leftAt, cell: (entry) => formatDateTime(entry.leftAt) },
+    // When the guest left; a stay marked before that was recorded has only the moment it was marked.
+    { id: 'left', header: 'Left', hideOnPhone: true, sortValue: (entry) => entry.reservation.checkedOutAt ?? entry.leftAt, cell: (entry) => formatDateTime(entry.reservation.checkedOutAt ?? entry.leftAt) },
     {
       id: 'reason',
       header: 'Why',
       hideOnPhone: true,
-      cell: (entry) => <span className="text-muted-foreground">{entry.reason ?? `${entry.bills.join(' and ')} was not paid with the rest`}</span>,
+      cell: (entry) => (
+        <span className="text-muted-foreground">
+          {entry.cancelledInvoice ? `Invoice ${entry.cancelledInvoice} cancelled${entry.reason ? `: ${entry.reason}` : ''}` : (entry.reason ?? `${entry.bills.join(' and ')} is still to pay`)}
+        </span>
+      ),
     },
     { id: 'owed', header: 'To invoice', align: 'right', sortValue: (entry) => entry.owed, cell: (entry) => formatMoney(entry.owed) },
     {
