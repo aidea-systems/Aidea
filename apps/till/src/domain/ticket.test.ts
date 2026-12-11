@@ -128,6 +128,12 @@ describe('ringing a receipt up again', () => {
     expect(leftOut).toEqual(['Sendvič'])
   })
 
+  it('leaves out a line that is no article at all, a hotel bill\'s room night', () => {
+    const { ticket, leftOut } = ticketFromReceiptLines('req-5', [{ articleId: null, articleName: 'Noćenje', quantity: 2 }, sold('a1', 'Espresso', 1)], [espresso])
+    expect(ticket.lines.map((line) => [line.id, line.quantity])).toEqual([['a1', 1]])
+    expect(leftOut).toEqual(['Noćenje'])
+  })
+
   it('gives an empty ticket when nothing on the receipt is on sale', () => {
     const { ticket, leftOut } = ticketFromReceiptLines('req-2', [sold('gone', 'Sendvič', 1)], [espresso])
     expect(ticket.lines).toEqual([])

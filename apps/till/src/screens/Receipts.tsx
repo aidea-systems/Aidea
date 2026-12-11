@@ -184,7 +184,8 @@ export function ReceiptDetail({
     )
   }
 
-  const stands = receipt.data.kind === 'sale' && receipt.data.cancelledByReceiptId === null
+  // A receipt issued for another part of the system, a hotel guest's bill, is cancelled there, not here.
+  const stands = receipt.data.kind === 'sale' && receipt.data.cancelledByReceiptId === null && receipt.data.sourceModule === null
   return (
     <ReceiptScreen receipt={receipt.data}>
       {stands ? (

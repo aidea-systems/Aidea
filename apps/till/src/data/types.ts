@@ -116,7 +116,8 @@ export interface Shift {
 
 export interface ReceiptLine {
   lineNumber: number
-  articleId: string
+  /** Null on a line that is no article: a receipt issued for another part of the system, a hotel guest's bill. */
+  articleId: string | null
   articleName: string
   /** Negative on a cancellation. */
   quantity: number
@@ -164,6 +165,11 @@ export interface ReceiptSummary {
   cancelledByReceiptId: string | null
   /** The till shift it was issued in. */
   shiftId: string
+  /**
+   * Set when the receipt was issued for another part of the system (a hotel
+   * guest's bill): only there can it be cancelled, never at the till.
+   */
+  sourceModule: string | null
 }
 export interface ReceiptsPage {
   receipts: ReceiptSummary[]

@@ -81,7 +81,7 @@ export const toSaleLines = (ticket: Ticket): { articleId: string; quantity: numb
  */
 export function ticketFromReceiptLines(
   clientRequestId: string,
-  lines: readonly { articleId: string; articleName: string; quantity: number }[],
+  lines: readonly { articleId: string | null; articleName: string; quantity: number }[],
   onSale: readonly TicketArticle[],
 ): { ticket: Ticket; leftOut: string[] } {
   const byId = new Map(onSale.map((article) => [article.id, article]))
@@ -89,7 +89,8 @@ export function ticketFromReceiptLines(
   const leftOut: string[] = []
   for (const line of lines) {
     if (!Number.isInteger(line.quantity) || line.quantity <= 0) continue
-    const article = byId.get(line.articleId)
+    // A line that is no article is not on sale at the till: it is named among what was left out.
+    const article = line.articleId === null ? undefined : byId.get(line.articleId)
     if (!article) {
       if (!leftOut.includes(line.articleName)) leftOut.push(line.articleName)
       continue

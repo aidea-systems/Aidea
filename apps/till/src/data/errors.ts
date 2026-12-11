@@ -55,6 +55,8 @@ export function describeProblem(error: unknown): string {
       return p.receiptAlreadyCancelled
     case 'CannotCancelACancellation':
       return p.cannotCancelCancellation
+    case 'ReceiptOwnedByModule':
+      return p.receiptOfAnotherPart
     case 'CashMovementAccountNotSet':
       return p.movementAccountNotSet
     case 'description_required':

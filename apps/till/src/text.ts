@@ -283,6 +283,7 @@ export const text = {
     receiptNotFound: 'Ovaj račun nije pronađen.',
     receiptAlreadyCancelled: 'Ovaj račun je već storniran.',
     cannotCancelCancellation: 'Ovo je storno. Storno se ne može stornirati; umjesto toga ponovno naplatite prodaju.',
+    receiptOfAnotherPart: 'Ovaj račun nije izdan na blagajni, nego na recepciji. Na blagajni se ne može stornirati.',
     movementAccountNotSet: 'Ova vrsta ulaza ili izlaza gotovine nije postavljena za ovaj objekt. Obratite se vlasniku.',
     movementDescriptionRequired: 'Napišite što je plaćeno.',
     movementNotFound: 'Ovaj unos gotovine nije pronađen.',
