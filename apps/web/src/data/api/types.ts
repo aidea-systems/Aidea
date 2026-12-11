@@ -36,8 +36,53 @@ export interface ModuleStatesResponse {
 
 /** GET /v1/staff. Only what this app reads of each staff member. */
 export interface StaffPageResponse {
-  staff: { id: string }[]
+  staff: { id: string; name: string }[]
   nextCursor: string | null
+}
+
+/** POST /v1/business-units/:unitId/staff/:id/sessions: a person logged in with their PIN. The token is sent this once. */
+export interface StartedStaffSessionResponse {
+  token: string
+  expiresAt: string
+  staffMember: { id: string; name: string }
+}
+
+/** GET /v1/business-units/:unitId/till/registers. Only what this app reads of each register. */
+export interface TillRegistersResponse {
+  registers: {
+    id: string
+    cashRegister: { code: string; name: string; premisesCode: string }
+    /** Would a receipt from this register be accepted right now? An open shift is asked separately. */
+    canSell: boolean
+    isActive: boolean
+  }[]
+}
+
+/**
+ * GET /v1/business-units/:unitId/till/receipts/:id. Only what this app reads
+ * of a receipt: a hotel guest's invoice is one. Amounts are whole minor units
+ * in `currency`.
+ */
+export interface TillReceiptResponse {
+  id: string
+  /** As printed: number/premises/register. */
+  receiptNumber: string
+  issuedAt: string
+  operatorName: string
+  paymentMethod: 'cash' | 'card'
+  currency: string
+  total: number
+  /** What on it is neither revenue nor a base for VAT: a guest's tourist tax. */
+  totalPassThrough: number
+  lines: { lineNumber: number; articleName: string; articleGroupName: string | null; quantity: number; unitPrice: number; lineTotal: number; passThrough: boolean }[]
+  taxes: { vatRateBp: number; consumptionTaxRateBp: number; gross: number; net: number; vat: number; consumptionTax: number }[]
+  fiscal: {
+    status: 'pending' | 'fiscalized'
+    zki: string | null
+    jir: string | null
+    /** The sentence that must be shown with a receipt no tax authority has seen. Null otherwise. */
+    notice: string | null
+  }
 }
 
 /** GET /v1/business-units/:unitId/till/trading-day. Sales are whole minor units, without tax. */
@@ -242,9 +287,18 @@ export interface GuestBillResponse {
   }[]
   total: number
   touristTax: number
+  /** What the invoices come to, and what is still to pay. */
+  paid: number
+  balance: number
+  /** The invoices of its bills: receipts of the till. Bill 1 before bill 2. */
+  invoices: StayInvoiceResponse[]
   bills: {
     bill: 1 | 2
     total: number
+    paid: number
+    balance: number
+    /** Set once the bill is paid. From then on nothing on it moves. */
+    invoice: StayInvoiceResponse | null
     touristTax: number
     /** Everything but the tourist tax, by pair of rates in basis points. */
     taxes: { vatRateBp: number; consumptionTaxRateBp: number; gross: number; net: number; vat: number; consumptionTax: number }[]
@@ -253,4 +307,34 @@ export interface GuestBillResponse {
   /** The departments a charge can be added under at this venue. */
   chargeableDepartments: BillDepartmentResponse[]
   repeated?: boolean
+  /** On the answer to a payment: the invoice it made. */
+  invoice?: StayInvoiceResponse
+}
+
+/** The record that a bill of a stay was paid: which receipt of the till is its invoice. */
+export interface StayInvoiceResponse {
+  id: string
+  reservationId: string
+  bill: 1 | 2
+  receiptId: string
+  /** As printed: number/premises/register. */
+  receiptNumber: string
+  issuedAt: string
+  total: number
+  currency: string
+  paymentMethod: 'cash' | 'card'
+}
+
+/** GET .../accommodation/unpaid-stays: stays that ended with something still to invoice, the first to leave at the top. */
+export interface UnpaidStaysResponse {
+  stays: {
+    reservation: ReservationResponse
+    owed: number
+    currency: string
+    bills: (1 | 2)[]
+    leftAt: string
+    leftBy: string
+    /** What the reception said when the guest left without paying; null when one of two bills was paid. */
+    reason: string | null
+  }[]
 }

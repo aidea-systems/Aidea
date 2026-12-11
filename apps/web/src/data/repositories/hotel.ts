@@ -15,8 +15,12 @@ import type {
   RoomDetailResponse,
   RoomOutOfOrderResponse,
   RoomStatusResponse,
+  StayInvoiceResponse,
+  TillReceiptResponse,
+  UnpaidStaysResponse,
 } from '../api/types'
 
+import { asDeskOperator } from './desk'
 import { withSentences } from './errors'
 
 /**
@@ -84,6 +88,25 @@ const REFUSALS = {
   NotACharge: 'That line took a charge off. It cannot be taken off itself.',
   UnknownBillLine: 'One of those lines is no longer on the bill. Nothing was moved.',
   BillLinesNotMovable: 'This reservation is closed.',
+  BillNotSettled: (answer: Record<string, unknown>) => {
+    const owed = typeof answer.owed === 'object' && answer.owed !== null ? (answer.owed as { amount?: unknown }).amount : undefined
+    return `${typeof owed === 'number' ? `${(owed / 100).toFixed(2)} EUR is` : 'Something is'} still to pay on this stay. Take the payment, or say why the guest leaves without paying.`
+  },
+  BillAlreadyInvoiced: (answer: Record<string, unknown>) => `${answer.bill === 2 ? 'Bill B' : 'Bill A'} has been paid and has its invoice. Nothing on it can be changed.`,
+  BillNotPayable: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')}: a bill is paid when the stay ends.`,
+  NothingToPay: 'There is nothing on that bill to pay.',
+  TouristTaxAccountNotSet: 'This property has not said which account the tourist tax is owed to, so a bill with tourist tax on it cannot be invoiced. It is set with the bill settings.',
+  // The till's own refusals: a guest's invoice is a receipt of the till.
+  NoOpenShift: 'The reception\'s drawer has not been counted in. Open the shift at the reception\'s register in the till app, then take the payment.',
+  StaffMemberHasNoOib: 'An invoice must carry the OIB of whoever issues it, and this person has none on record. Add it under staff, or let a colleague take the payment.',
+  TillNotSetUp: 'The till of this property is not set up: it has no ledger accounts yet.',
+  TillRegisterNotUsable: 'That register cannot issue a receipt now: it, its cash register or its premises is out of use, or it has no cash account.',
+  till_register_not_found: 'That register does not belong to this property.',
+  AccountingPeriodClosed: 'The accounting period of today is closed, so no invoice can be issued. Ask whoever keeps the books.',
+  LedgerRefused: 'The ledger refused the invoice, so nothing was issued. The accounts in the till\'s or the bill\'s settings need looking at.',
+  PassThroughAccountNotUsable: 'The account the tourist tax is owed to can no longer be posted to. It is set with the bill settings.',
+  TaxClassNotFound: 'A tax class on this bill no longer exists, so no invoice can be issued.',
+  ClientRequestIdAlreadyUsed: 'That payment was sent before for something else. Close this window and try again.',
   stay_charge_not_found: 'The charge was not found on this bill.',
   reservation_not_found: 'The reservation was not found. It may belong to another property.',
   BusinessUnitInactive: 'This property is closed, so nothing can be changed.',
@@ -416,10 +439,19 @@ export async function checkInGuest(unitId: string, reservationId: string, option
   return reservationViewOf(await reservationAction<ReservationResponse>(unitId, reservationId, 'check-in', { ...(options.roomId ? { roomId: options.roomId } : {}), ...(note ? { note } : {}) }))
 }
 
-/** Checks a guest out: the stay is closed and the room is dirty. No bill is looked at; the guest's bill is not built yet. */
-export async function checkOutGuest(unitId: string, reservationId: string, options: { note?: string } = {}): Promise<HotelReservationView> {
+/**
+ * Checks a guest out without taking a payment: the stay is closed and the
+ * room is dirty. A stay with something to pay is refused unless
+ * `unpaidReason` says why the guest leaves without paying (a company's stay,
+ * a dispute); it then stays listed among the unpaid stays. A stay that is
+ * paid at the desk ends with `payGuestBill`.
+ */
+export async function checkOutGuest(unitId: string, reservationId: string, options: { note?: string; unpaidReason?: string } = {}): Promise<HotelReservationView> {
   const note = options.note?.trim()
-  return reservationViewOf(await reservationAction<ReservationResponse>(unitId, reservationId, 'check-out', note ? { note } : {}))
+  const unpaidReason = options.unpaidReason?.trim()
+  return reservationViewOf(
+    await reservationAction<ReservationResponse>(unitId, reservationId, 'check-out', { ...(note ? { note } : {}), ...(unpaidReason ? { unpaidReason } : {}) }),
+  )
 }
 
 /**
@@ -460,11 +492,17 @@ export type BillNumber = 1 | 2
 /** A department a charge can be added under: what is sent, and what is shown. */
 export type ChargeDepartmentOption = { value: string; label: string }
 
+/** How a bill can be paid at the desk. A payment by bank transfer is an e-invoice to a company, which is not built. */
+export type PaymentMethod = 'card' | 'cash'
+
 /**
- * A stay's bill, in the shape the screen was built for, without what nothing
- * records yet: no payments, so no "paid" and no balance (ADR 0025). Amounts
- * are in whole currency units **with VAT in them**, where the original's were
- * net. It is not an invoice.
+ * A stay's bill, in the shape the screen was built for. Amounts are in whole
+ * currency units **with VAT in them**, where the original's were net.
+ *
+ * The bill is not an invoice. **A payment is one**: `payments` are the
+ * receipts of the till the bills of this stay were paid with, one per bill
+ * (ADR 0025). There are no deposits and no part payments, so a bill's
+ * balance is all of it or nothing.
  */
 export interface GuestBillView {
   reservation: HotelReservationView
@@ -491,11 +529,20 @@ export interface GuestBillView {
   charges: number
   /** Of that, the tourist tax: not revenue of the hotel, and no VAT on it. */
   touristTax: number
+  /** What the invoices come to, and what is still to pay. */
+  paid: number
+  balance: number
+  /** One for each bill that was paid: its invoice. */
+  payments: StayPaymentView[]
   /** One entry while the bill is whole, two once it has been split. */
   bills: {
     bill: BillNumber
     label: string
     charges: number
+    paid: number
+    balance: number
+    /** Paid: it has its invoice, and nothing on it can be changed any more. */
+    invoiced: boolean
     touristTax: number
     /** The rest by rate, in percent: what it comes to, and the VAT and consumption tax in it. */
     taxes: { vatPct: number; consumptionTaxPct: number; gross: number; net: number; vat: number; consumptionTax: number }[]
@@ -503,6 +550,28 @@ export interface GuestBillView {
   byDepartment: { department: string; amount: number }[]
   chargeableDepartments: ChargeDepartmentOption[]
 }
+
+/** A bill that was paid: the receipt of the till that is its invoice. */
+export interface StayPaymentView {
+  id: string
+  bill: BillNumber
+  method: PaymentMethod
+  amount: number
+  at: Date
+  receiptId: string
+  /** As printed: number/premises/register. */
+  receiptNumber: string
+}
+
+const paymentViewOf = (invoice: StayInvoiceResponse): StayPaymentView => ({
+  id: invoice.id,
+  bill: invoice.bill,
+  method: invoice.paymentMethod,
+  amount: cents(invoice.total),
+  at: new Date(invoice.issuedAt),
+  receiptId: invoice.receiptId,
+  receiptNumber: invoice.receiptNumber,
+})
 
 /** From the API's bill to the view the screen reads. Exported for its test. */
 export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
@@ -530,10 +599,16 @@ export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
     })),
     charges: cents(bill.total),
     touristTax: cents(bill.touristTax),
+    paid: cents(bill.paid),
+    balance: cents(bill.balance),
+    payments: bill.invoices.map(paymentViewOf),
     bills: bill.bills.map((part) => ({
       bill: part.bill,
       label: BILL_LABELS[part.bill],
       charges: cents(part.total),
+      paid: cents(part.paid),
+      balance: cents(part.balance),
+      invoiced: part.invoice !== null,
       touristTax: cents(part.touristTax),
       taxes: part.taxes.map((tax) => ({
         vatPct: tax.vatRateBp / 100,
@@ -584,3 +659,94 @@ export const removeBillCharge = async (unitId: string, reservationId: string, ch
 /** Splits a bill: moves lines to the second bill of the stay, or back to the first. All of them or none. */
 export const moveBillLines = async (unitId: string, reservationId: string, lineIds: string[], bill: BillNumber): Promise<GuestBillView> =>
   guestBillViewOf(await withSentences(() => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/split`, { lines: lineIds, bill }), REFUSALS))
+
+/**
+ * Takes the payment of one of a stay's bills, whole, in cash or by card. The
+ * till issues the invoice at the reception's register, a guest who is still
+ * in the house is checked out, and the invoice is recorded: together or not
+ * at all. **No amount is sent**: what is paid is what the server works the
+ * bill out to.
+ *
+ * Who takes it is the person logged in at the desk (`logInAtDesk`); the
+ * invoice carries their name. `clientRequestId` is one id for every attempt
+ * to send this payment, so that a second tap takes no second payment.
+ */
+export async function payGuestBill(
+  unitId: string,
+  reservationId: string,
+  payment: { clientRequestId: string; bill: BillNumber; method: PaymentMethod; registerId: string },
+): Promise<{ bill: GuestBillView; payment: StayPaymentView }> {
+  const body = { clientRequestId: payment.clientRequestId, bill: payment.bill, paymentMethod: payment.method, tillRegisterId: payment.registerId }
+  const answer = await withSentences(() => asDeskOperator(unitId, (headers) => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/pay`, body, headers)), REFUSALS)
+  if (!answer.invoice) throw new Error('The server took the payment and did not say which invoice it made.')
+  return { bill: guestBillViewOf(answer), payment: paymentViewOf(answer.invoice) }
+}
+
+/** A stay that has ended with something still to invoice. */
+export interface UnpaidStayView {
+  reservation: HotelReservationView
+  /** What its unpaid bills come to, with VAT. */
+  owed: number
+  /** "Bill A", "Bill B": the ones still to pay. */
+  bills: string[]
+  leftAt: Date
+  /** What the reception said when the guest left without paying. Absent when one of two bills was paid and the other was not. */
+  reason?: string
+}
+
+/** The stays that ended with something still to invoice, the first to leave at the top. */
+export const listUnpaidStays = async (unitId: string): Promise<UnpaidStayView[]> =>
+  (await apiGet<UnpaidStaysResponse>(`${accommodation(unitId)}/unpaid-stays`)).stays.map((stay) => ({
+    reservation: reservationViewOf(stay.reservation),
+    owed: cents(stay.owed),
+    bills: stay.bills.map((bill) => BILL_LABELS[bill]),
+    leftAt: new Date(stay.leftAt),
+    ...(stay.reason === null ? {} : { reason: stay.reason }),
+  }))
+
+/** An invoice as the till holds it: the receipt a bill was paid with. */
+export interface StayInvoiceView {
+  receiptNumber: string
+  issuedAt: Date
+  /** Who issued it. */
+  operatorName: string
+  method: PaymentMethod
+  lines: { id: number; description: string; quantity: number; unitPrice: number; amount: number }[]
+  total: number
+  /** By rate, in percent: what it comes to, and the VAT and consumption tax in it. */
+  taxes: { vatPct: number; consumptionTaxPct: number; gross: number; vat: number; consumptionTax: number }[]
+  /** Of the total: the tourist tax, which is not the hotel's revenue and carries no VAT. */
+  touristTax: number
+  /** The tax authority's identifier of the receipt, and the issuer's code. */
+  jir?: string
+  zki?: string
+  /** The sentence that must be shown with a receipt no tax authority has seen, in the server's words. */
+  notice?: string
+}
+
+/** From the till's receipt to the view the invoice dialog reads. Exported for its test. */
+export function stayInvoiceViewOf(receipt: TillReceiptResponse): StayInvoiceView {
+  return {
+    receiptNumber: receipt.receiptNumber,
+    issuedAt: new Date(receipt.issuedAt),
+    operatorName: receipt.operatorName,
+    method: receipt.paymentMethod,
+    lines: receipt.lines.map((line) => ({ id: line.lineNumber, description: line.articleName, quantity: line.quantity, unitPrice: cents(line.unitPrice), amount: cents(line.lineTotal) })),
+    total: cents(receipt.total),
+    taxes: receipt.taxes.map((tax) => ({
+      vatPct: tax.vatRateBp / 100,
+      consumptionTaxPct: tax.consumptionTaxRateBp / 100,
+      gross: cents(tax.gross),
+      vat: cents(tax.vat),
+      consumptionTax: cents(tax.consumptionTax),
+    })),
+    touristTax: cents(receipt.totalPassThrough),
+    ...(receipt.fiscal.jir === null ? {} : { jir: receipt.fiscal.jir }),
+    ...(receipt.fiscal.zki === null ? {} : { zki: receipt.fiscal.zki }),
+    ...(receipt.fiscal.notice === null ? {} : { notice: receipt.fiscal.notice }),
+  }
+}
+
+/** The invoice a bill was paid with, read from the till that issued it. */
+export const getStayInvoice = async (unitId: string, receiptId: string): Promise<StayInvoiceView> =>
+  stayInvoiceViewOf(await apiGet<TillReceiptResponse>(`/v1/business-units/${encodeURIComponent(unitId)}/till/receipts/${encodeURIComponent(receiptId)}`))

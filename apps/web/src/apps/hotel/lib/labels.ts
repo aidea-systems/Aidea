@@ -2,15 +2,15 @@ import { addDays, format } from 'date-fns'
 
 import { formatDate } from '@/core/format'
 import type { FlowStatus, FlowTransition, Tone } from '@/design/patterns'
-import type { HotelReservationView, RoomView } from '@/data/repositories'
+import type { HotelReservationView, PaymentMethod, RoomView } from '@/data/repositories'
 
 /**
  * The words of a hotel reservation and a room (Hotel PRD 4 and 5). The shared
  * patterns draw whatever they are given: the statuses, the steps between them
  * and their tones are data, and this is it.
  *
- * The original also has the words of a room to clean and of a payment. They
- * come back with housekeeping and with paying a bill.
+ * The original also has the words of a room to clean. They come back with
+ * housekeeping.
  */
 
 type ReservationStatus = HotelReservationView['status']
@@ -52,6 +52,12 @@ export const ROOM_STATUS: Record<RoomStatus, { label: string; tone: Tone; hint: 
 }
 
 export const ROOM_STATUSES = Object.keys(ROOM_STATUS) as RoomStatus[]
+
+/** How a bill is paid at the desk. The original also lists a bank transfer: that is an e-invoice to a company, which is not built. */
+export const PAYMENT_METHOD: Record<PaymentMethod, string> = { card: 'Card', cash: 'Cash' }
+
+/** What every payment form of the hotel says. In the original a payment is a plain entry; here it is an invoice. */
+export const PAYMENT_NOTE = 'A payment is an invoice: a receipt of the till, issued at the reception\'s register. No card is charged from here.'
 
 /**
  * What a document that shows what a guest owes and is not an invoice must say,

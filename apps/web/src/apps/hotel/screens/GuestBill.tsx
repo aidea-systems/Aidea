@@ -7,41 +7,48 @@ import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { formatDate, formatDayMonth, formatMoney } from '@/core/format'
+import { formatDate, formatDateTime, formatDayMonth, formatMoney } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Checkbox } from '@/design/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/design/ui/dialog'
 import { Input } from '@/design/ui/input'
 import { Textarea } from '@/design/ui/textarea'
-import { addBillCharge, getGuestBill, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView } from '@/data/repositories'
+import { addBillCharge, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayPaymentView } from '@/data/repositories'
 import { BarList, Field, FormDialog, Panel, SelectField, actionMessage, countOf, decimalNumber, define, loadError, statusOf, toNumber, useUnit } from '@/modules/shared'
 
-import { NOT_FISCAL, NOT_FISCAL_EN, RESERVATION_STATUS, guestsOf } from '../lib/labels'
+import { TakePayment } from '../components/TakePayment'
+import { NOT_FISCAL, NOT_FISCAL_EN, PAYMENT_METHOD, PAYMENT_NOTE, RESERVATION_STATUS, guestsOf } from '../lib/labels'
 
-const SOURCE = 'Guest bill: room nights and tourist tax worked out from the stay, extras entered here'
+const SOURCE = 'Guest bill: room nights and tourist tax worked out from the stay, extras entered here, payments taken at the reception\'s register'
 type Line = GuestBillView['lines'][number]
 
 /**
  * Guest bill (spec 8.4): charges by date and department, add a charge, split
- * the bill and preview it.
+ * the bill, take a payment and preview the bill.
  *
- * The original also records payments, shows what was paid and the balance,
- * and reads "net of VAT". Here nothing is paid on this screen: a payment is a
- * fiscal receipt in this system, and that is the next step (ADR 0025). So
- * there is no Payments panel and no Paid or Balance figure, and every amount
- * has its VAT in it and says so. They return with paying.
+ * Three things differ from the original.
  *
- * One thing here is not in the original: a charge added by hand can be taken
- * off again, with a reason. The original has no way to correct a wrong
- * charge; here a line is never changed or deleted, so a second line cancels
- * it and both stay on the bill.
+ * A payment is not a plain entry. It is an invoice: a receipt of the till,
+ * issued at the reception's register (ADR 0025; see TakePayment). A bill is
+ * paid whole, so there are no deposits and no part payments, and its balance
+ * is all of it or nothing. A paid bill opens as its invoice, and no longer
+ * changes.
+ *
+ * Every amount has its VAT in it and says so; the original reads "net of
+ * VAT".
+ *
+ * A charge added by hand can be taken off again, with a reason, until its
+ * bill is paid. The original has no way to correct a wrong charge; here a
+ * line is never changed or deleted, so a second line cancels it and both
+ * stay on the bill.
  */
 export function GuestBill() {
   const { reservationId = '' } = useParams()
   const { unitId, unitName, linkTo, may } = useUnit()
-  const [dialog, setDialog] = useState<'charge' | 'split' | 'preview' | null>(null)
+  const [dialog, setDialog] = useState<'charge' | 'payment' | 'split' | 'preview' | null>(null)
   const [removing, setRemoving] = useState<Line | null>(null)
+  const [invoice, setInvoice] = useState<StayPaymentView | null>(null)
   const query = useQuery({ queryKey: ['unit', unitId, 'guest-bill', reservationId], queryFn: () => getGuestBill(unitId, reservationId), retry: false })
   const bill = query.data
   const reservation = bill?.reservation
@@ -53,6 +60,9 @@ export function GuestBill() {
   const back = linkTo('reservations', reservation ? { record: reservation.id } : undefined)
   const kpi = { status: statusOf(query), error: { title: 'The bill could not be shown', message: query.error instanceof Error ? actionMessage(query.error) : 'The reservation may belong to another property.', onRetry: () => void query.refetch() } }
   const canCharge = canEdit && inHouse && (bill?.chargeableDepartments.length ?? 0) > 0
+  const invoicedBills = new Set((bill?.payments ?? []).map((payment) => payment.bill))
+  // A bill is paid when the stay ends: by the guest in the house, who leaves with it, or afterwards.
+  const canPay = canEdit && correctable && (bill?.balance ?? 0) > 0.004
 
   const columns: DataTableColumn<Line>[] = [
     { id: 'date', header: 'Date', sortValue: (line) => line.date, cell: (line) => formatDate(line.date) },
@@ -91,7 +101,8 @@ export function GuestBill() {
         menu={
           bill
             ? [
-                ...(canEdit && !closed && bill.lines.length > 0 ? [{ label: 'Split bill', icon: Split, onSelect: () => setDialog('split') }] : []),
+                // Once a bill is paid nothing moves to it or from it.
+                ...(canEdit && !closed && bill.lines.length > 0 && bill.payments.length === 0 ? [{ label: 'Split bill', icon: Split, onSelect: () => setDialog('split') }] : []),
                 { label: 'Bill preview', icon: FileText, onSelect: () => setDialog('preview') },
               ]
             : undefined
@@ -103,12 +114,26 @@ export function GuestBill() {
           label="Charges"
           value={bill ? formatMoney(bill.charges) : undefined}
           {...kpi}
-          definition={define('Everything on the bill of this stay: room nights, tourist tax and extras.', SOURCE, undefined, 'With VAT. Tourist tax is on the bill but is not revenue of the hotel. Nothing has been invoiced or paid here.')}
+          definition={define('Everything on the bill of this stay: room nights, tourist tax and extras.', SOURCE, undefined, 'With VAT. Tourist tax is on the bill but is not revenue of the hotel.')}
           footer={
             bill && reservation ? (
               <p className="text-sm text-muted-foreground">{`${countOf(bill.nights, 'night')} charged · ${guestsOf(reservation)}${bill.touristTax > 0 ? ` · ${formatMoney(bill.touristTax)} tourist tax` : ''}`}</p>
             ) : undefined
           }
+        />
+        <KpiCard
+          label="Paid"
+          value={bill ? formatMoney(bill.paid) : undefined}
+          {...kpi}
+          definition={define('What the invoices of this stay come to. Each payment is an invoice issued at the reception\'s register.', SOURCE, undefined, 'Card and cash. A bill is paid whole.')}
+          footer={bill ? <p className="text-sm text-muted-foreground">{countOf(bill.payments.length, 'invoice')}</p> : undefined}
+        />
+        <KpiCard
+          label="Balance"
+          value={bill ? formatMoney(bill.balance) : undefined}
+          {...kpi}
+          definition={define('What is on the bills that have no invoice yet. It is paid when the stay ends; a guest can leave without paying only for a reason that is kept.', SOURCE, undefined, 'With VAT.')}
+          footer={bill ? bill.balance > 0.004 ? <StatusChip tone="warn" label="Open" /> : bill.payments.length > 0 ? <StatusChip tone="good" label="Settled" /> : <StatusChip tone="neutral" label="Nothing to pay" /> : undefined}
         />
       </div>
 
@@ -122,7 +147,7 @@ export function GuestBill() {
             filters={[{ id: 'department', label: 'Department', options: (bill?.byDepartment ?? []).map((row) => ({ value: row.department, label: row.department })), matches: (line, value) => line.department === value }]}
             pageSize={10}
             initialSort={{ columnId: 'date', direction: 'desc' }}
-            onRowClick={canEdit && correctable ? (line) => (line.chargeId ? setRemoving(line) : undefined) : undefined}
+            onRowClick={canEdit && correctable ? (line) => (line.chargeId && !invoicedBills.has(line.bill) ? setRemoving(line) : undefined) : undefined}
             status={statusOf(query)}
             error={loadError('The charges', query)}
             empty={{ title: 'No charges yet', description: 'A room night and its tourist tax appear with each night of the stay, from check-in. Extras are added here.' }}
@@ -131,16 +156,45 @@ export function GuestBill() {
         </Panel>
 
         <div className="min-w-0 space-y-4">
+          <Panel
+            title="Payments"
+            description={PAYMENT_NOTE}
+            status={statusOf(query) ?? (bill?.payments.length === 0 ? 'empty' : undefined)}
+            empty={{ title: 'No payment taken', description: 'The invoice appears here once the bill is paid, at check-out or afterwards.' }}
+            error={loadError('The payments', query)}
+            aside={
+              canPay ? (
+                <Button variant="outline" size="sm" onClick={() => setDialog('payment')} className="max-md:h-11">
+                  Take payment
+                </Button>
+              ) : undefined
+            }
+          >
+            <ul className="divide-y divide-border">
+              {(bill?.payments ?? []).map((payment) => (
+                <li key={payment.id}>
+                  <button type="button" onClick={() => setInvoice(payment)} className="flex w-full items-center justify-between gap-3 py-2 text-left hover:bg-muted/50 max-md:min-h-11">
+                    <span className="min-w-0">
+                      <span className="block truncate text-base font-medium text-foreground">{`${PAYMENT_METHOD[payment.method]} · invoice ${payment.receiptNumber}${split ? ` · ${payment.bill === 2 ? 'Bill B' : 'Bill A'}` : ''}`}</span>
+                      <span className="block text-sm text-muted-foreground">{formatDateTime(payment.at)}</span>
+                    </span>
+                    <span className="shrink-0 text-base text-foreground">{formatMoney(payment.amount)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+
           {split && bill ? (
-            <Panel title="Split bill" description="Each bill with its own total">
+            <Panel title="Split bill" description="Each bill with its own balance">
               <ul className="divide-y divide-border">
                 {bill.bills.map((entry) => (
                   <li key={entry.bill} className="flex items-center justify-between gap-3 py-2">
                     <span className="min-w-0">
                       <span className="block text-base font-medium text-foreground">{entry.label}</span>
-                      {entry.touristTax > 0 ? <span className="block text-sm text-muted-foreground">{`${formatMoney(entry.touristTax)} of it tourist tax`}</span> : null}
+                      <span className="block text-sm text-muted-foreground">{`${formatMoney(entry.charges)} charged · ${formatMoney(entry.paid)} paid${entry.touristTax > 0 ? ` · ${formatMoney(entry.touristTax)} tourist tax` : ''}`}</span>
                     </span>
-                    <span className="shrink-0 text-base text-foreground">{formatMoney(entry.charges)}</span>
+                    <span className="shrink-0 text-base text-foreground">{formatMoney(entry.balance)}</span>
                   </li>
                 ))}
               </ul>
@@ -156,11 +210,138 @@ export function GuestBill() {
       {bill && canEdit && dialog === 'split' ? <SplitBill bill={bill} onClose={() => setDialog(null)} /> : null}
       {bill && dialog === 'preview' ? <BillPreview bill={bill} onClose={() => setDialog(null)} /> : null}
       {bill && removing ? <RemoveCharge key={removing.id} bill={bill} line={removing} onClose={() => setRemoving(null)} /> : null}
+      {bill && canPay && dialog === 'payment' ? <PayBill bill={bill} onClose={() => setDialog(null)} /> : null}
+      {invoice ? <InvoiceDialog payment={invoice} guestName={reservation?.guestName ?? ''} onClose={() => setInvoice(null)} /> : null}
     </div>
   )
 }
 
-const billOptions = (bill: GuestBillView) => bill.bills.map((entry) => ({ value: String(entry.bill), label: `${entry.label} · ${formatMoney(entry.charges)}` }))
+/** Take the payment of a bill from its page: at check-out for a guest in the house, or afterwards for a stay that left with the bill open. */
+function PayBill({ bill, onClose }: { bill: GuestBillView; onClose: () => void }) {
+  const inHouse = bill.reservation.status === 'in-house'
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent data-slot="pay-bill" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Take payment</DialogTitle>
+          <DialogDescription>
+            {inHouse
+              ? `A bill is paid when the stay ends: taking the payment checks ${bill.reservation.guestName} out, and the nights on the invoice are the nights stayed.`
+              : `${bill.reservation.guestName} has left. The invoice is issued now, for what is on the bill.`}
+          </DialogDescription>
+        </DialogHeader>
+        <TakePayment
+          bill={bill}
+          onPaid={(done) => {
+            toast.success(`Invoice ${done.payment.receiptNumber} issued for ${formatMoney(done.payment.amount)}${inHouse ? `. ${bill.reservation.guestName} is checked out` : ''}`)
+            onClose()
+          }}
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} className="max-md:h-11">
+            Cancel
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/**
+ * An invoice of the stay: the receipt of the till a bill was paid with, read
+ * from the till. A receipt no tax authority has seen says so, in the words
+ * the server gives for it.
+ */
+function InvoiceDialog({ payment, guestName, onClose }: { payment: StayPaymentView; guestName: string; onClose: () => void }) {
+  const { unitId, unitName } = useUnit()
+  const query = useQuery({ queryKey: ['unit', unitId, 'stay-invoice', payment.receiptId], queryFn: () => getStayInvoice(unitId, payment.receiptId), retry: false })
+  const invoice = query.data
+  return (
+    <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent data-slot="stay-invoice" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{`Invoice ${payment.receiptNumber}`}</DialogTitle>
+          <DialogDescription>{`${PAYMENT_METHOD[payment.method]} · ${formatDateTime(payment.at)} · ${guestName}`}</DialogDescription>
+        </DialogHeader>
+        {query.isError ? (
+          <p role="alert" className="text-sm text-bad">
+            The invoice could not be read from the till. It was issued: its number and amount are on the bill.
+          </p>
+        ) : null}
+        {invoice?.notice ? (
+          <p data-slot="not-fiscal" className="rounded-md border border-warn bg-warn-soft px-3 py-2 text-center text-base font-semibold text-foreground">
+            {invoice.notice}
+            <span className="block text-sm font-normal">{NOT_FISCAL_EN}</span>
+          </p>
+        ) : null}
+        {invoice ? (
+          <div className="space-y-4 rounded-md border border-border bg-surface p-4">
+            <div className="flex flex-wrap justify-between gap-4">
+              <p className="text-base font-semibold text-foreground">{unitName}</p>
+              <div className="sm:text-right">
+                <p className="text-base font-semibold text-foreground">{`Račun ${invoice.receiptNumber}`}</p>
+                <p className="text-sm text-muted-foreground">{`${formatDateTime(invoice.issuedAt)} · issued by ${invoice.operatorName}`}</p>
+              </div>
+            </div>
+            <table className="w-full text-sm">
+              <caption className="sr-only">Lines of the invoice</caption>
+              <thead>
+                <tr className="border-b border-border text-left text-muted-foreground">
+                  <th scope="col" className="py-1.5 pr-2 font-medium">Line</th>
+                  <th scope="col" className="py-1.5 pr-2 text-right font-medium">Quantity</th>
+                  <th scope="col" className="py-1.5 pr-2 text-right font-medium">Price</th>
+                  <th scope="col" className="py-1.5 text-right font-medium">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoice.lines.map((line) => (
+                  <tr key={line.id} className="border-b border-border">
+                    <td className="py-1.5 pr-2 text-foreground">{line.description}</td>
+                    <td className="py-1.5 pr-2 text-right text-muted-foreground">{line.quantity}</td>
+                    <td className="py-1.5 pr-2 text-right whitespace-nowrap text-muted-foreground">{formatMoney(line.unitPrice)}</td>
+                    <td className="py-1.5 text-right whitespace-nowrap text-foreground">{formatMoney(line.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th scope="row" colSpan={3} className="py-1.5 pr-2 text-right font-medium text-foreground">Total</th>
+                  <td data-slot="invoice-total" className="py-1.5 text-right font-semibold text-foreground">{formatMoney(invoice.total)}</td>
+                </tr>
+                {invoice.taxes.map((tax) => (
+                  <tr key={`${tax.vatPct}:${tax.consumptionTaxPct}`}>
+                    <th scope="row" colSpan={3} className="py-1 pr-2 text-right font-normal text-muted-foreground">
+                      {`Of ${formatMoney(tax.gross)}: VAT ${percent(tax.vatPct)}${tax.consumptionTaxPct > 0 ? ` and consumption tax ${percent(tax.consumptionTaxPct)}` : ''}`}
+                    </th>
+                    <td className="py-1 text-right text-muted-foreground">{formatMoney(tax.vat + tax.consumptionTax)}</td>
+                  </tr>
+                ))}
+                {invoice.touristTax > 0 ? (
+                  <tr>
+                    <th scope="row" colSpan={3} className="py-1 pr-2 text-right font-normal text-muted-foreground">Of which tourist tax, no VAT</th>
+                    <td className="py-1 text-right text-muted-foreground">{formatMoney(invoice.touristTax)}</td>
+                  </tr>
+                ) : null}
+              </tfoot>
+            </table>
+            <p className="text-sm text-muted-foreground">
+              {invoice.jir ? `JIR ${invoice.jir}` : 'Not yet confirmed by the tax authority: it is sent again.'}
+              {invoice.zki ? ` · ZKI ${invoice.zki}` : ''}
+            </p>
+          </div>
+        ) : null}
+        <DialogFooter>
+          <Button onClick={onClose} className="max-md:h-11">
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// A charge goes on a bill that is still open.
+const billOptions = (bill: GuestBillView) => bill.bills.filter((entry) => !entry.invoiced).map((entry) => ({ value: String(entry.bill), label: `${entry.label} · ${formatMoney(entry.balance)} open` }))
 
 const chargeSchema = z.object({
   department: z.string().min(1, 'Choose a department.'),
@@ -183,7 +364,7 @@ function AddCharge({ bill, open, onOpenChange }: { bill: GuestBillView; open: bo
       open={open}
       onOpenChange={onOpenChange}
       title="Add charge"
-      description="The charge goes on the guest bill with today's date. Nothing is invoiced or paid by adding it."
+      description="The charge goes on the guest bill with today's date and raises the balance. It is invoiced when the bill is paid."
       submitLabel="Add charge"
       form={form}
       onSubmit={async (values) => {
@@ -320,7 +501,7 @@ function BillPreview({ bill, onClose }: { bill: GuestBillView; onClose: () => vo
       <DialogContent data-slot="bill-preview" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Bill preview</DialogTitle>
-          <DialogDescription>What the stay comes to so far. Nothing is issued, numbered or sent to the tax authority.</DialogDescription>
+          <DialogDescription>What the stay comes to so far. The preview is not an invoice: a bill gets its invoice when it is paid.</DialogDescription>
         </DialogHeader>
         <p data-slot="not-fiscal" className="rounded-md border border-warn bg-warn-soft px-3 py-2 text-center text-base font-semibold text-foreground">
           {NOT_FISCAL}

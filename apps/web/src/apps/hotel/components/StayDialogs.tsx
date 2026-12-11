@@ -31,14 +31,18 @@ import { Facts, Field, FormDialog, SelectField, actionMessage, countOf, toNumber
 
 import { DATE_PARAM, ROOM_STATUS, dayLabel, dayOptions, guestsOf } from '../lib/labels'
 
+import { TakePayment } from './TakePayment'
+
 /**
  * The dialogs of a stay: check-in, check-out, and taking a reservation or a
  * walk-in.
  *
- * Check-out in the original reviews the guest's bill, records a payment and
- * refuses an open balance. No payment is recorded yet (ADR 0025): here it
- * shows what the stay comes to, says that nothing is charged by checking out,
- * and closes the stay. The payment comes back with paying a bill.
+ * Check-out reviews the guest's bill and takes the payment, as in the
+ * original, with what follows from a payment being an invoice here (ADR 0025;
+ * see TakePayment): the bill is paid whole, by someone who says who they are,
+ * and **the payment itself ends the stay**, where the original records a
+ * payment and then checks out. Added: a guest can leave without paying at the
+ * desk, for a reason that is kept; the stay is then listed under Unpaid.
  */
 
 /* ---------- Check in ---------- */
@@ -171,16 +175,24 @@ export function CheckOutDialog({ reservationId, onClose }: { reservationId: stri
   return <CheckOutReview key={reservationId} reservation={reservation.data} bill={bill.data} onClose={onClose} />
 }
 
+const unpaidSchema = z.object({ reason: z.string().trim().min(3, 'Say why nothing is paid at the desk.').max(200, 'Keep it under 200 characters.') })
+
 function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelReservationView; bill: GuestBillView | undefined; onClose: () => void }) {
   const { unitId, linkTo } = useUnit()
   const billHref = bill ? linkTo(`reservations/${reservation.id}/bill`) : null
   const queryClient = useQueryClient()
   const today = startOfDay(demoNow())
+  // Something to pay: the stay ends with the payment, or with a reason for leaving without one.
+  const owes = bill !== undefined && bill.balance > 0.004
+  const [unpaid, setUnpaid] = useState(false)
+  const reason = useForm<z.infer<typeof unpaidSchema>>({ resolver: zodResolver(unpaidSchema), defaultValues: { reason: '' } })
   const leave = useMutation({
-    mutationFn: () => checkOutGuest(unitId, reservation.id),
-    onSuccess: async (done) => {
+    mutationFn: (unpaidReason?: string) => checkOutGuest(unitId, reservation.id, unpaidReason ? { unpaidReason } : {}),
+    onSuccess: async (done, unpaidReason) => {
       await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
-      toast.success(`${done.guestName} checked out. Room ${done.roomNumber} is dirty until it is marked clean.`)
+      toast.success(
+        `${done.guestName} checked out. Room ${done.roomNumber} is dirty until it is marked clean.${unpaidReason ? ' The stay is listed under Unpaid until it is invoiced.' : ''}`,
+      )
       onClose()
     },
     onError: (error) => toast.error(actionMessage(error)),
@@ -188,17 +200,17 @@ function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelRese
   const busy = leave.isPending
   const when =
     reservation.departure.getTime() > today.getTime()
-      ? `The stay was booked until ${formatDate(reservation.departure)}. Checking out now frees the room from today.`
+      ? `The stay was booked until ${formatDate(reservation.departure)}. Checking out now frees the room from today, and the nights stayed are charged.`
       : reservation.departure.getTime() < today.getTime()
         ? `The stay was booked until ${formatDate(reservation.departure)}.`
         : undefined
 
   return (
     <Dialog open onOpenChange={(next) => (next || busy ? undefined : onClose())}>
-      <DialogContent data-slot="check-out" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+      <DialogContent data-slot="check-out" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{`Check out ${reservation.guestName}`}</DialogTitle>
-          <DialogDescription>Close the stay. The room is dirty until it is marked clean.</DialogDescription>
+          <DialogDescription>{owes ? 'Review the bill, take the payment and close the stay. The room is dirty until it is marked clean.' : 'Close the stay. The room is dirty until it is marked clean.'}</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4">
@@ -219,30 +231,70 @@ function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelRese
                   <span className="text-foreground">{formatMoney(row.amount)}</span>
                 </li>
               ))}
+              <li className="flex items-center justify-between gap-3 px-3 py-2 text-base">
+                <span className="text-muted-foreground">Paid</span>
+                <span className="text-muted-foreground">{formatMoney(-bill.paid)}</span>
+              </li>
               <li className="flex items-center justify-between gap-3 px-3 py-2 text-base font-semibold">
-                <span className="text-foreground">Charges so far, with VAT</span>
-                <span data-slot="bill-charges" className="text-foreground">
-                  {formatMoney(bill.charges)}
+                <span className="text-foreground">Balance, with VAT</span>
+                <span data-slot="bill-balance" className="text-foreground">
+                  {formatMoney(bill.balance)}
                 </span>
               </li>
             </ul>
           ) : null}
-          <p className="text-sm text-muted-foreground">No payment is recorded here yet and no invoice is issued: checking out closes the stay and nothing more.</p>
+
+          {owes && bill && !unpaid ? (
+            <TakePayment
+              bill={bill}
+              onPaid={(done) => {
+                const left = done.bill.bills.filter((entry) => !entry.invoiced && entry.charges > 0)
+                toast.success(
+                  `Invoice ${done.payment.receiptNumber} issued for ${formatMoney(done.payment.amount)}. ${reservation.guestName} is checked out; room ${reservation.roomNumber} is dirty until it is marked clean.${left.length > 0 ? ` ${left.map((entry) => entry.label).join(' and ')} is still to pay: the stay is listed under Unpaid.` : ''}`,
+                )
+                onClose()
+              }}
+            />
+          ) : null}
+          {owes && unpaid ? (
+            <form id="leave-unpaid" className="grid gap-3" onSubmit={(event) => void reason.handleSubmit((values) => leave.mutate(values.reason))(event)}>
+              <Field label="Why is nothing paid at the desk?" error={reason.formState.errors.reason?.message} hint="A company's stay to be invoiced, a dispute. It is kept in the stay's history, and the stay is listed under Unpaid until it is invoiced.">
+                {(control) => <Textarea {...control} rows={2} {...reason.register('reason')} />}
+              </Field>
+            </form>
+          ) : null}
+          {!owes ? (
+            <p className="text-sm text-muted-foreground">{bill ? 'Nothing is left to pay. Checking out closes the stay.' : 'This property keeps no bills here, so nothing is charged by checking out.'}</p>
+          ) : null}
         </div>
 
         <DialogFooter>
-          {billHref ? (
+          {/* Not beside the reason: four buttons are wider than the dialog. */}
+          {billHref && !unpaid ? (
             <Button asChild variant="ghost" className="max-md:h-11 sm:mr-auto">
               <Link to={billHref}>Open the bill</Link>
+            </Button>
+          ) : null}
+          {owes ? (
+            <Button variant="ghost" onClick={() => setUnpaid(!unpaid)} disabled={busy} className="max-md:h-11">
+              {unpaid ? 'Back to the payment' : 'Check out without payment'}
             </Button>
           ) : null}
           <Button variant="outline" onClick={onClose} disabled={busy} className="max-md:h-11">
             Cancel
           </Button>
-          <Button onClick={() => leave.mutate()} disabled={busy} className="max-md:h-11">
-            {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
-            Check out
-          </Button>
+          {owes && unpaid ? (
+            <Button type="submit" form="leave-unpaid" disabled={busy} className="max-md:h-11">
+              {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
+              Check out, unpaid
+            </Button>
+          ) : null}
+          {!owes ? (
+            <Button onClick={() => leave.mutate(undefined)} disabled={busy} className="max-md:h-11">
+              {busy ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
+              Check out
+            </Button>
+          ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>

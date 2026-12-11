@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 
 import { useSessionStore } from '@/core/access'
 import { PackProvider } from '@/core/packs'
+import { forgetDeskOperators } from '@/data/repositories'
 import { Toaster } from '@/design/ui/sonner'
 import { TooltipProvider } from '@/design/ui/tooltip'
 
@@ -21,7 +22,8 @@ const queryClient = new QueryClient({
 /**
  * Everything that was read belongs to the user who read it. When someone else
  * signs in, or the user signs out, it is thrown away, so one person's
- * organization is never shown to the next.
+ * organization is never shown to the next. So is whoever had logged in at a
+ * reception desk to take payments.
  */
 let cachedFor = useSessionStore.getState().session?.userId ?? null
 useSessionStore.subscribe((state) => {
@@ -29,6 +31,7 @@ useSessionStore.subscribe((state) => {
   if (userId === cachedFor) return
   cachedFor = userId
   queryClient.clear()
+  forgetDeskOperators()
 })
 
 export function Providers({ children }: { children: ReactNode }) {

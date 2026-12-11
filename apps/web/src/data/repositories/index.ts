@@ -7,6 +7,7 @@
  * this folder when the backend for it exists, together with the screens that
  * use it. Nothing in this app runs on sample data.
  */
+export * from './desk'
 export * from './entitlements'
 export * from './errors'
 export * from './group'

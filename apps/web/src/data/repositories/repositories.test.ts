@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
 import type { GuestBillResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
+import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
@@ -484,7 +485,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       removed: false,
       ...overrides,
     })
-    const bill = guestBillViewOf({
+    const answer: GuestBillResponse = {
       reservation: { ...reservation, status: 'in-house', checkedInAt: '2026-12-12T14:30:00.000Z' },
       today: '2026-12-12',
       currency: 'EUR',
@@ -498,13 +499,17 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       ],
       total: 15562,
       touristTax: 266,
+      paid: 0,
+      balance: 15562,
+      invoices: [],
       bills: [
-        { bill: 1, total: 15562, touristTax: 266, taxes: [{ vatRateBp: 1300, consumptionTaxRateBp: 0, gross: 14396, net: 12740, vat: 1656, consumptionTax: 0 }, { vatRateBp: 2500, consumptionTaxRateBp: 300, gross: 900, net: 703, vat: 176, consumptionTax: 21 }] },
-        { bill: 2, total: 0, touristTax: 0, taxes: [] },
+        { bill: 1, total: 15562, paid: 0, balance: 15562, invoice: null, touristTax: 266, taxes: [{ vatRateBp: 1300, consumptionTaxRateBp: 0, gross: 14396, net: 12740, vat: 1656, consumptionTax: 0 }, { vatRateBp: 2500, consumptionTaxRateBp: 300, gross: 900, net: 703, vat: 176, consumptionTax: 21 }] },
+        { bill: 2, total: 0, paid: 0, balance: 0, invoice: null, touristTax: 0, taxes: [] },
       ],
       byDepartment: [{ department: 'room', amount: 14396 }, { department: 'laundry', amount: 900 }, { department: 'tourist-tax', amount: 266 }],
       chargeableDepartments: ['minibar', 'laundry'],
-    })
+    }
+    const bill = guestBillViewOf(answer)
 
     expect(bill.charges).toBe(155.62)
     expect(bill.touristTax).toBe(2.66)
@@ -530,9 +535,70 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     expect(bill.byDepartment).toEqual([{ department: 'Room', amount: 143.96 }, { department: 'Laundry', amount: 9 }, { department: 'Tourist tax', amount: 2.66 }])
     // What is sent when a charge is added, and what is shown for it.
     expect(bill.chargeableDepartments).toEqual([{ value: 'minibar', label: 'Minibar' }, { value: 'laundry', label: 'Laundry' }])
-    // Nothing is paid on a bill yet, so the view holds no balance.
-    expect('paid' in bill).toBe(false)
-    expect('balance' in bill).toBe(false)
+    // Nothing is paid yet: all of it is the balance, and no bill has its invoice.
+    expect([bill.paid, bill.balance, bill.payments]).toEqual([0, 155.62, []])
+    expect(bill.bills.map((part) => [part.paid, part.balance, part.invoiced])).toEqual([[0, 155.62, false], [0, 0, false]])
+
+    // Paid: the invoice is a receipt of the till, and the bill it paid is closed.
+    const invoice = { id: 'inv-1', reservationId: reservation.id, bill: 1 as const, receiptId: 'rec-1', receiptNumber: '7/POSL3/1', issuedAt: '2026-12-13T09:05:00.000Z', total: 15562, currency: 'EUR', paymentMethod: 'card' as const }
+    const paid = guestBillViewOf({
+      ...answer,
+      reservation: { ...answer.reservation, status: 'checked-out', checkedOutAt: '2026-12-13T09:05:00.000Z' },
+      paid: 15562,
+      balance: 0,
+      invoices: [invoice],
+      bills: answer.bills.map((part) => (part.bill === 1 ? { ...part, paid: 15562, balance: 0, invoice } : part)),
+    })
+    expect([paid.paid, paid.balance]).toEqual([155.62, 0])
+    expect(paid.payments).toEqual([{ id: 'inv-1', bill: 1, method: 'card', amount: 155.62, at: new Date('2026-12-13T09:05:00.000Z'), receiptId: 'rec-1', receiptNumber: '7/POSL3/1' }])
+    expect(paid.bills.map((part) => [part.label, part.invoiced, part.balance])).toEqual([['Bill A', true, 0], ['Bill B', false, 0]])
+  })
+
+  it('reads an invoice from the till\'s receipt: lines as issued, the tourist tax apart, and the notice in the server\'s words', () => {
+    const invoice = stayInvoiceViewOf({
+      id: 'rec-1',
+      receiptNumber: '7/POSL3/1',
+      issuedAt: '2026-12-13T09:05:00.000Z',
+      operatorName: 'Marta',
+      paymentMethod: 'cash',
+      currency: 'EUR',
+      total: 12066,
+      totalPassThrough: 266,
+      lines: [
+        { lineNumber: 1, articleName: 'Noćenje, Standard Double', articleGroupName: 'Smještaj', quantity: 1, unitPrice: 11800, lineTotal: 11800, passThrough: false },
+        { lineNumber: 2, articleName: 'Turistička pristojba', articleGroupName: null, quantity: 2, unitPrice: 133, lineTotal: 266, passThrough: true },
+      ],
+      taxes: [{ vatRateBp: 1300, consumptionTaxRateBp: 0, gross: 11800, net: 10442, vat: 1358, consumptionTax: 0 }],
+      fiscal: { status: 'fiscalized', zki: 'abc', jir: null, notice: 'OVO NIJE FISKALIZIRANI RAČUN' },
+    })
+    expect(invoice).toEqual({
+      receiptNumber: '7/POSL3/1',
+      issuedAt: new Date('2026-12-13T09:05:00.000Z'),
+      operatorName: 'Marta',
+      method: 'cash',
+      lines: [
+        { id: 1, description: 'Noćenje, Standard Double', quantity: 1, unitPrice: 118, amount: 118 },
+        { id: 2, description: 'Turistička pristojba', quantity: 2, unitPrice: 1.33, amount: 2.66 },
+      ],
+      total: 120.66,
+      taxes: [{ vatPct: 13, consumptionTaxPct: 0, gross: 118, vat: 13.58, consumptionTax: 0 }],
+      touristTax: 2.66,
+      zki: 'abc',
+      notice: 'OVO NIJE FISKALIZIRANI RAČUN',
+    })
+  })
+
+  it('takes no payment until someone has said who takes it', async () => {
+    forgetDeskOperators()
+    let asked = false
+    await expect(
+      asDeskOperator('unit-1', async () => {
+        asked = true
+        return null
+      }),
+    ).rejects.toThrow('Say who takes the payment first')
+    // The server was not asked: there is no session to send.
+    expect(asked).toBe(false)
   })
 
   it('offers room types in whole currency units and rate plans in percent', () => {

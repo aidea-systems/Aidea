@@ -4,10 +4,10 @@ import { UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
-import { demoNow, formatDate, formatDayMonth, formatNumber, formatPercent } from '@/core/format'
+import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney, formatNumber, formatPercent } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
-import { getFrontDesk, type HotelReservationView } from '@/data/repositories'
+import { getFrontDesk, listUnpaidStays, type HotelReservationView, type UnpaidStayView } from '@/data/repositories'
 import { ModuleTabs, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
@@ -22,9 +22,14 @@ const ROOMS_SOURCE = 'Room status kept by the front desk'
  * the room to be cleaned. A walk-in is booked and checked in in one go.
  *
  * The original also shows when each arrival is expected and what each guest
- * owes, and its check-out takes the payment. Nobody enters an expected time and
- * no payment is recorded yet (ADR 0025), so neither is on the screen; what is
- * owed comes back with paying. The link to a guest's bill is here.
+ * owes. Nobody enters an expected time, so it is not on the screen; what a
+ * guest owes is on the guest's bill, which is linked, and is worked out there
+ * and not here for every guest at once.
+ *
+ * Added: the Unpaid tab. A guest can leave without paying at the desk, for a
+ * reason (a company's stay, a dispute), and one of two bills can be paid and
+ * the other not. Such a stay is listed here until it is invoiced, so that it
+ * is not forgotten.
  *
  * A guest who was due on an earlier day and has not come stays among the
  * arrivals, and one who has stayed past the departure date stays among the
@@ -36,6 +41,7 @@ export function FrontDesk() {
   const [checkOut, setCheckOut] = useRecordParam('checkout')
   const [walkIn, setWalkIn] = useState(false)
   const desk = useQuery({ queryKey: ['unit', unitId, 'front-desk'], queryFn: () => getFrontDesk(unitId) })
+  const unpaid = useQuery({ queryKey: ['unit', unitId, 'unpaid-stays'], queryFn: () => listUnpaidStays(unitId) })
   const view = desk.data
   const now = demoNow()
   const canEdit = may('edit', 'front-desk')
@@ -152,6 +158,31 @@ export function FrontDesk() {
 
   const search = (entry: HotelReservationView) => `${entry.guestName} ${entry.code} ${entry.roomNumber} ${entry.roomTypeName}`
 
+  const unpaidColumns: DataTableColumn<UnpaidStayView>[] = [
+    { id: 'guest', header: 'Guest', sortValue: (entry) => entry.reservation.guestName, cell: (entry) => guest(entry.reservation) },
+    { id: 'left', header: 'Left', hideOnPhone: true, sortValue: (entry) => entry.leftAt, cell: (entry) => formatDateTime(entry.leftAt) },
+    {
+      id: 'reason',
+      header: 'Why',
+      hideOnPhone: true,
+      cell: (entry) => <span className="text-muted-foreground">{entry.reason ?? `${entry.bills.join(' and ')} was not paid with the rest`}</span>,
+    },
+    { id: 'owed', header: 'To invoice', align: 'right', sortValue: (entry) => entry.owed, cell: (entry) => formatMoney(entry.owed) },
+    {
+      id: 'action',
+      header: 'Open',
+      align: 'right',
+      cell: (entry) => {
+        const href = billOf(entry.reservation)
+        return href ? (
+          <Link to={href} className="text-sm font-medium text-primary hover:underline">
+            Guest bill
+          </Link>
+        ) : null
+      },
+    },
+  ]
+
   return (
     <div data-slot="front-desk" className="space-y-6">
       <PageHeader
@@ -257,6 +288,25 @@ export function FrontDesk() {
                 status={statusOf(desk)}
                 error={loadError('The departures', desk)}
                 empty={{ title: 'Every departure of today is checked out', description: 'A guest whose stay ends today appears here until check-out.' }}
+              />
+            ),
+          },
+          {
+            id: 'unpaid',
+            label: 'Unpaid',
+            count: unpaid.data?.length,
+            content: (
+              <DataTable
+                label="Stays that ended with something still to invoice"
+                rows={unpaid.data ?? []}
+                columns={unpaidColumns}
+                getRowId={(entry) => entry.reservation.id}
+                searchText={(entry) => `${search(entry.reservation)} ${entry.reason ?? ''}`}
+                searchPlaceholder="Search unpaid stays"
+                pageSize={12}
+                status={statusOf(unpaid)}
+                error={loadError('The unpaid stays', unpaid)}
+                empty={{ title: 'Every stay that ended is paid', description: 'A guest who leaves without paying at the desk, or with one of two bills open, appears here until the bill is invoiced.' }}
               />
             ),
           },
