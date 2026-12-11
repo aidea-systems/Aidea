@@ -54,6 +54,11 @@ export const receipts = appSchema.table('receipts', {
   totalNet: bigint('total_net', { mode: 'bigint' }).notNull(),
   totalVat: bigint('total_vat', { mode: 'bigint' }).notNull(),
   totalConsumptionTax: bigint('total_consumption_tax', { mode: 'bigint' }).notNull(),
+  // Migration 0004: what the pass-through lines come to, and the
+  // document of another module the receipt was issued for.
+  totalPassThrough: bigint('total_pass_through', { mode: 'bigint' }).notNull().default(0n),
+  sourceModule: text('source_module'),
+  sourceId: uuid('source_id'),
   clientRequestId: uuid('client_request_id').notNull(),
   transactionId: transactionIdColumn('transaction_id').notNull(),
   // Migration 0001: a receipt is a sale or the cancellation of one.

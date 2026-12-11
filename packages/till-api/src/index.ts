@@ -10,9 +10,13 @@
 
 export type {
   BusinessUnitGateError,
+  IssueDocumentError,
+  IssueDocumentInTxInput,
+  IssueDocumentLineInput,
   IssueReceiptError,
   IssueReceiptLineInput,
   IssueSaleInTxInput,
+  IssuedDocumentRef,
   IssuedSaleRef,
   NoOpenShiftError,
   OperatorError,

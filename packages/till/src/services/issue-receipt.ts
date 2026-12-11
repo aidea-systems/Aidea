@@ -1,6 +1,10 @@
 import {
-  type ArticleId,
+  type AccountId,
   type BusinessUnitId,
+  type Currency,
+  type Money,
+  type PeriodId,
+  type ReceiptId,
   type Result,
   type TaxClassId,
   type TillRegisterId,
@@ -10,21 +14,41 @@ import {
   isPositive,
   isValidUuid,
   isZero,
+  multiply,
   ok,
 } from '@bi/core';
 import type { Database, TenantTx } from '@bi/db';
-import type { PostTransactionLegInput, TaxClassSummary } from '@bi/financial-api';
-import type { IssueReceiptError, IssueReceiptLineInput } from '@bi/till-api';
+import type {
+  CashRegisterSummary,
+  PostTransactionError,
+  PostTransactionLegInput,
+  TaxClassSummary,
+} from '@bi/financial-api';
+import type { BusinessUnitSummary } from '@bi/org-api';
+import type {
+  BusinessUnitGateError,
+  IssueReceiptError,
+  IssueReceiptLineInput,
+  NoOpenShiftError,
+  OperatorError,
+  RegisterError,
+} from '@bi/till-api';
+import { sumOf } from '../domain/money-sum.js';
 import { type PricedLine, computeReceiptAmounts } from '../domain/receipt-amounts.js';
 import {
   type PaymentMethod,
   RECEIPT_LINE_QUANTITY_MAX,
   type ReceiptLine,
+  type ReceiptWithDetails,
   formatReceiptNumber,
+  isPassThroughLine,
 } from '../domain/receipt.js';
+import type { TillRegister } from '../domain/till-register.js';
+import type { TillSettings } from '../domain/till-settings.js';
 import {
   findReceiptByClientRequestId,
   findReceiptById,
+  findReceiptIdBySource,
   insertReceipt,
   lockReceiptNumbering,
   newReceiptId,
@@ -34,6 +58,7 @@ import { TILL_MODULE_KEY } from '../module.js';
 import {
   type IssuedInTx,
   type IssuedReceipt,
+  type Operator,
   commitThenFiscalize,
   requireOpenShift,
   requireOperator,
@@ -63,29 +88,53 @@ export type IssueReceiptInput = {
 /** What the transactional part does with an article that is no longer on sale. */
 type IssueOptions = { offSaleArticles: 'refuse' | 'charge' };
 
+/** A line as it will stand on the receipt, before its total is worked out. */
+export type LineToIssue = Omit<ReceiptLine, 'lineTotal'>;
+
+/** What steps 1 to 3 settle: who sells, where, and into which accounts. */
+export type OpenedSale = {
+  readonly operator: Operator;
+  readonly unit: BusinessUnitSummary;
+  readonly settings: TillSettings;
+  readonly tillRegister: TillRegister;
+  readonly cashRegister: CashRegisterSummary;
+  readonly cashAccountId: AccountId;
+  readonly currency: Currency;
+};
+
+/** Why a sale cannot begin. Each is one of `IssueReceiptError`. */
+export type OpenSaleError =
+  | OperatorError
+  | BusinessUnitGateError
+  | { kind: 'TillNotSetUp'; businessUnitId: BusinessUnitId }
+  | RegisterError;
+
 /**
- * Ring up a sale: steps 1 to 10 of "Issuing a receipt" in
- * docs/modules/till.md, in one database transaction. Either the
- * receipt, its number and its ledger entry all exist afterwards, or
- * none of them does.
+ * Steps 1 to 3 of "Issuing a receipt" in docs/modules/till.md: who, the
+ * repeat check, where. The same for a sale over the counter and for a
+ * receipt issued for another module's document.
  *
- * The transaction is the caller's. `issueReceipt` below opens one for a
- * sale over the counter; another module's sale reaches this through
- * `ReceiptIssuing` (`api/receipt-issuing.ts`), inside its own.
- *
- * `clientRequestId` must be a UUID; anything else is a programming
- * error and throws.
+ * `repeat` carries the receipt a request with this client request id
+ * already got; nothing more is to be done.
  */
-export async function issueSaleInTx(
+export async function openSale(
   tx: TenantTx,
-  deps: Omit<TillDeps, 'accounts' | 'legalEntities'>,
-  input: IssueReceiptInput,
-  options: IssueOptions,
-): Promise<Result<IssuedInTx, IssueReceiptError>> {
+  deps: Pick<TillDeps, 'clock' | 'staffSessions' | 'businessUnits' | 'cashRegisters'>,
+  input: {
+    businessUnitId: BusinessUnitId;
+    staffSessionToken: string;
+    tillRegisterId: TillRegisterId;
+    clientRequestId: string;
+  },
+): Promise<
+  Result<
+    { kind: 'repeat'; details: ReceiptWithDetails } | { kind: 'open'; sale: OpenedSale },
+    OpenSaleError
+  >
+> {
   if (!isValidUuid(input.clientRequestId)) {
     throw new Error('issueReceipt: clientRequestId must be a UUID');
   }
-  const ctx = getCurrentTenantContext();
   const { businessUnitId, clientRequestId } = input;
 
   // 1. Who.
@@ -95,7 +144,7 @@ export async function issueSaleInTx(
   // 2. Repeat. The same request sent again gets the receipt it got.
   const existing = await findReceiptByClientRequestId(tx, businessUnitId, clientRequestId);
   if (existing !== null) {
-    return ok({ details: existing, repeated: true });
+    return ok({ kind: 'repeat', details: existing });
   }
 
   // 3. Where.
@@ -117,102 +166,113 @@ export async function issueSaleInTx(
   if (cashAccountId === null) {
     throw new Error('issueReceipt: a usable register for a sale has a linked account');
   }
-  const currency = cashRegister.currency;
+  return ok({
+    kind: 'open',
+    sale: {
+      operator: operator.value,
+      unit,
+      settings,
+      tillRegister,
+      cashRegister,
+      cashAccountId,
+      currency: cashRegister.currency,
+    },
+  });
+}
 
-  // 4. What.
-  if (input.lines.length === 0) {
-    return err({ kind: 'NoLines' });
-  }
-  for (const [index, line] of input.lines.entries()) {
-    const q = line.quantity;
-    if (!Number.isInteger(q) || q < 1 || q > RECEIPT_LINE_QUANTITY_MAX) {
-      return err({ kind: 'InvalidQuantity', lineNumber: index + 1 });
-    }
-  }
+/** Why a sale that has begun is not issued. Each is one of `IssueReceiptError`. */
+export type CompleteSaleError =
+  | { kind: 'ZeroTotal' }
+  | NoOpenShiftError
+  | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
+  | { kind: 'LedgerRefused'; error: PostTransactionError }
+  | { kind: 'DocumentAlreadyIssued'; receiptId: ReceiptId };
 
-  const articleIds = [...new Set(input.lines.map((line) => line.articleId))];
-  const articles = new Map(
-    (await deps.articles.findArticles(tx, unit.id, articleIds)).map((a) => [a.id, a]),
+/**
+ * Steps 5 to 10 of "Issuing a receipt": amounts, the numbering lock,
+ * the shift, time and number, the ledger entry, the rows. The same for
+ * a sale over the counter and for another module's document.
+ *
+ * `lines` are in the order they will stand on the receipt, every one in
+ * the register's currency and with a valid quantity; the caller has
+ * checked. A line with `passThroughAccountId` is a pass-through amount:
+ * it is in the total, in no tax line, and its ledger credit goes to
+ * that account and not to revenue.
+ *
+ * `source` names another module's document the receipt is for, or is
+ * `null` for a sale of the till's own.
+ */
+export async function completeSale(
+  tx: TenantTx,
+  deps: Pick<TillDeps, 'clock' | 'ledger' | 'fiscalization'>,
+  sale: OpenedSale,
+  input: {
+    paymentMethod: PaymentMethod;
+    clientRequestId: string;
+    lines: readonly LineToIssue[];
+    source: { module: string; id: string } | null;
+  },
+): Promise<Result<IssuedInTx, CompleteSaleError>> {
+  const ctx = getCurrentTenantContext();
+  const { operator, unit, settings, tillRegister, cashRegister, cashAccountId, currency } = sale;
+  const { clientRequestId, source } = input;
+
+  // 5. Amounts. Taxed lines are split by pair of rates; pass-through
+  // lines are only added up, per account they are owed to.
+  const taxed = input.lines.filter((line) => !isPassThroughLine(line));
+  const amounts = computeReceiptAmounts(
+    currency,
+    taxed.map(
+      (line): PricedLine => ({
+        unitPrice: line.unitPrice,
+        quantity: line.quantity,
+        vatRateBp: line.vatRateBp,
+        consumptionTaxRateBp: line.consumptionTaxRateBp,
+      }),
+    ),
   );
-  const taxClasses = new Map<TaxClassId, TaxClassSummary>();
-
-  const priced: PricedLine[] = [];
-  const copied: Omit<ReceiptLine, 'lineTotal'>[] = [];
-  for (const [index, line] of input.lines.entries()) {
-    const lineNumber = index + 1;
-    const articleId = line.articleId;
-    const article = articles.get(articleId);
-    if (article === undefined) {
-      return err({ kind: 'ArticleNotFound', lineNumber, articleId });
+  const taxedTotals = new Map(
+    taxed.map((line, index) => [line.lineNumber, amounts.lineTotals[index]]),
+  );
+  const owed = new Map<AccountId, Money[]>();
+  const lines: ReceiptLine[] = input.lines.map((line) => {
+    if (line.passThroughAccountId === null) {
+      const lineTotal = taxedTotals.get(line.lineNumber);
+      if (lineTotal === undefined) throw new Error('issueReceipt: line without a total');
+      return { ...line, lineTotal };
     }
-    // What a guest has already had is charged, on sale or not
-    // (ADR 0023, decision 4). Over the counter it is refused.
-    const chargeOffSale = options.offSaleArticles === 'charge';
-    if (!article.isActive && !chargeOffSale) {
-      return err({ kind: 'ArticleInactive', lineNumber, articleId });
-    }
-    if (article.price.currency !== currency) {
-      return err({
-        kind: 'ArticleCurrencyMismatch',
-        lineNumber,
-        articleId,
-        articleCurrency: article.price.currency,
-        registerCurrency: currency,
-      });
-    }
-
-    let taxClass = taxClasses.get(article.taxClassId);
-    if (taxClass === undefined) {
-      const found = await deps.taxClasses.findTaxClass(tx, article.taxClassId);
-      if (found === null) {
-        // articles_tax_class_in_legal_entity_fk says it exists.
-        throw new Error(`issueReceipt: tax class of article ${articleId} is missing`);
-      }
-      taxClasses.set(found.id, found);
-      taxClass = found;
-    }
-    if (!taxClass.isActive && !chargeOffSale) {
-      return err({ kind: 'TaxClassInactive', lineNumber, articleId, taxClassId: taxClass.id });
-    }
-
-    priced.push({
-      unitPrice: article.price,
-      quantity: line.quantity,
-      vatRateBp: taxClass.vatRateBp,
-      consumptionTaxRateBp: taxClass.consumptionTaxRateBp,
-    });
-    copied.push({
-      lineNumber,
-      articleId,
-      articleName: article.name,
-      articleGroupName: article.articleGroupName,
-      quantity: line.quantity,
-      unitPrice: article.price,
-      taxClassId: taxClass.id,
-      vatRateBp: taxClass.vatRateBp,
-      consumptionTaxRateBp: taxClass.consumptionTaxRateBp,
-    });
-  }
-
-  // 5. Amounts.
-  const amounts = computeReceiptAmounts(currency, priced);
-  if (isZero(amounts.total)) {
-    return err({ kind: 'ZeroTotal' });
-  }
-  const lines: ReceiptLine[] = copied.map((line, index) => {
-    const lineTotal = amounts.lineTotals[index];
-    if (lineTotal === undefined) throw new Error('issueReceipt: line without a total');
+    const lineTotal = multiply(line.unitPrice, BigInt(line.quantity));
+    owed.set(line.passThroughAccountId, [
+      ...(owed.get(line.passThroughAccountId) ?? []),
+      lineTotal,
+    ]);
     return { ...line, lineTotal };
   });
+  const passThrough = [...owed.entries()].map(
+    ([accountId, parts]) => [accountId, sumOf(currency, parts)] as const,
+  );
+  const totalPassThrough = sumOf(
+    currency,
+    passThrough.map(([, amount]) => amount),
+  );
+  const total = sumOf(currency, [amounts.total, totalPassThrough]);
+  if (isZero(total)) {
+    return err({ kind: 'ZeroTotal' });
+  }
 
   // 6. Lock. Everything above happened before it, so a sale holds the
   // register's numbering only for what follows.
   await lockReceiptNumbering(tx, cashRegister.id);
 
   // A copy of this request may have been issued while this one waited.
-  const issuedMeanwhile = await findReceiptByClientRequestId(tx, businessUnitId, clientRequestId);
+  const issuedMeanwhile = await findReceiptByClientRequestId(tx, unit.id, clientRequestId);
   if (issuedMeanwhile !== null) {
     return ok({ details: issuedMeanwhile, repeated: true });
+  }
+  // A document has one receipt.
+  if (source !== null) {
+    const issued = await findReceiptIdBySource(tx, source.module, source.id);
+    if (issued !== null) return err({ kind: 'DocumentAlreadyIssued', receiptId: issued });
   }
 
   // The shift the receipt belongs to. Asked under the lock, which a
@@ -243,14 +303,14 @@ export async function issueSaleInTx(
       ? {
           accountId: cashAccountId,
           direction: 'debit',
-          amount: amounts.total,
+          amount: total,
           cashRegisterId: cashRegister.id,
           tags,
         }
       : {
           accountId: settings.cardReceivablesAccountId,
           direction: 'debit',
-          amount: amounts.total,
+          amount: total,
           tags,
         },
   ];
@@ -259,6 +319,8 @@ export async function issueSaleInTx(
     [settings.revenueAccountId, amounts.totalNet],
     [settings.vatAccountId, amounts.totalVat],
     [settings.consumptionTaxAccountId, amounts.totalConsumptionTax],
+    // What is owed on to someone else: never revenue, never a tax of ours.
+    ...passThrough,
   ] as const;
   for (const [accountId, amount] of credits) {
     if (isPositive(amount)) {
@@ -307,15 +369,18 @@ export async function issueSaleInTx(
     number,
     issuedAt,
     businessDate,
-    staffMemberId: operator.value.staffMemberId,
-    operatorName: operator.value.name,
-    operatorOib: operator.value.oib,
+    staffMemberId: operator.staffMemberId,
+    operatorName: operator.name,
+    operatorOib: operator.oib,
     paymentMethod: input.paymentMethod,
     currency,
-    total: amounts.total.amount,
+    total: total.amount,
     totalNet: amounts.totalNet.amount,
     totalVat: amounts.totalVat.amount,
     totalConsumptionTax: amounts.totalConsumptionTax.amount,
+    totalPassThrough: totalPassThrough.amount,
+    sourceModule: source?.module ?? null,
+    sourceId: source?.id ?? null,
     clientRequestId,
     transactionId: posted.value.id,
     kind: 'sale',
@@ -332,6 +397,115 @@ export async function issueSaleInTx(
     throw new Error(`issueReceipt: receipt ${receiptId} disappeared mid-transaction`);
   }
   return ok({ details, repeated: false });
+}
+
+/**
+ * Ring up a sale: steps 1 to 10 of "Issuing a receipt" in
+ * docs/modules/till.md, in one database transaction. Either the
+ * receipt, its number and its ledger entry all exist afterwards, or
+ * none of them does.
+ *
+ * The transaction is the caller's. `issueReceipt` below opens one for a
+ * sale over the counter; another module's sale reaches this through
+ * `ReceiptIssuing` (`api/receipt-issuing.ts`), inside its own.
+ *
+ * `clientRequestId` must be a UUID; anything else is a programming
+ * error and throws.
+ */
+export async function issueSaleInTx(
+  tx: TenantTx,
+  deps: Omit<TillDeps, 'accounts' | 'legalEntities'>,
+  input: IssueReceiptInput,
+  options: IssueOptions,
+): Promise<Result<IssuedInTx, IssueReceiptError>> {
+  const opened = await openSale(tx, deps, input);
+  if (!isOk(opened)) return err(opened.error);
+  if (opened.value.kind === 'repeat') {
+    return ok({ details: opened.value.details, repeated: true });
+  }
+  const { sale } = opened.value;
+  const { unit, currency } = sale;
+
+  // 4. What.
+  if (input.lines.length === 0) {
+    return err({ kind: 'NoLines' });
+  }
+  for (const [index, line] of input.lines.entries()) {
+    const q = line.quantity;
+    if (!Number.isInteger(q) || q < 1 || q > RECEIPT_LINE_QUANTITY_MAX) {
+      return err({ kind: 'InvalidQuantity', lineNumber: index + 1 });
+    }
+  }
+
+  const articleIds = [...new Set(input.lines.map((line) => line.articleId))];
+  const articles = new Map(
+    (await deps.articles.findArticles(tx, unit.id, articleIds)).map((a) => [a.id, a]),
+  );
+  const taxClasses = new Map<TaxClassId, TaxClassSummary>();
+
+  const lines: LineToIssue[] = [];
+  for (const [index, line] of input.lines.entries()) {
+    const lineNumber = index + 1;
+    const articleId = line.articleId;
+    const article = articles.get(articleId);
+    if (article === undefined) {
+      return err({ kind: 'ArticleNotFound', lineNumber, articleId });
+    }
+    // What a guest has already had is charged, on sale or not
+    // (ADR 0023, decision 4). Over the counter it is refused.
+    const chargeOffSale = options.offSaleArticles === 'charge';
+    if (!article.isActive && !chargeOffSale) {
+      return err({ kind: 'ArticleInactive', lineNumber, articleId });
+    }
+    if (article.price.currency !== currency) {
+      return err({
+        kind: 'ArticleCurrencyMismatch',
+        lineNumber,
+        articleId,
+        articleCurrency: article.price.currency,
+        registerCurrency: currency,
+      });
+    }
+
+    let taxClass = taxClasses.get(article.taxClassId);
+    if (taxClass === undefined) {
+      const found = await deps.taxClasses.findTaxClass(tx, article.taxClassId);
+      if (found === null) {
+        // articles_tax_class_in_legal_entity_fk says it exists.
+        throw new Error(`issueReceipt: tax class of article ${articleId} is missing`);
+      }
+      taxClasses.set(found.id, found);
+      taxClass = found;
+    }
+    if (!taxClass.isActive && !chargeOffSale) {
+      return err({ kind: 'TaxClassInactive', lineNumber, articleId, taxClassId: taxClass.id });
+    }
+
+    lines.push({
+      lineNumber,
+      articleId,
+      articleName: article.name,
+      articleGroupName: article.articleGroupName,
+      quantity: line.quantity,
+      unitPrice: article.price,
+      taxClassId: taxClass.id,
+      vatRateBp: taxClass.vatRateBp,
+      consumptionTaxRateBp: taxClass.consumptionTaxRateBp,
+      passThroughAccountId: null,
+    });
+  }
+
+  const issued = await completeSale(tx, deps, sale, {
+    paymentMethod: input.paymentMethod,
+    clientRequestId: input.clientRequestId,
+    lines,
+    source: null,
+  });
+  if (isOk(issued)) return issued;
+  if (issued.error.kind === 'DocumentAlreadyIssued') {
+    throw new Error('issueReceipt: a sale of the till names no document');
+  }
+  return err(issued.error);
 }
 
 /**

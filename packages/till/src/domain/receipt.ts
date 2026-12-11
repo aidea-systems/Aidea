@@ -1,4 +1,5 @@
 import {
+  type AccountId,
   type ArticleId,
   type BasisPoints,
   type BusinessPremisesCode,
@@ -131,6 +132,20 @@ export type Receipt = {
   readonly totalNet: Money;
   readonly totalVat: Money;
   readonly totalConsumptionTax: Money;
+  /**
+   * What the pass-through lines come to: on the receipt and in its
+   * total, in no tax line, and no revenue. Zero on a sale over the
+   * counter. `totalNet + totalVat + totalConsumptionTax +
+   * totalPassThrough` is `total`.
+   */
+  readonly totalPassThrough: Money;
+  /**
+   * Set together when the receipt was issued for another module's
+   * document: that module's key and the document's id. Only that module
+   * may have such a receipt cancelled.
+   */
+  readonly sourceModule: string | null;
+  readonly sourceId: string | null;
   readonly clientRequestId: string;
   readonly transactionId: TransactionId;
   readonly kind: ReceiptKind;
@@ -150,23 +165,35 @@ export type Receipt = {
 };
 
 /**
- * One line of a receipt, with everything copied from the article at
- * issue. On a cancellation `quantity` and `lineTotal` are negative and
- * `unitPrice` is what it was.
+ * One line of a receipt, with everything copied at issue. On a
+ * cancellation `quantity` and `lineTotal` are negative and `unitPrice`
+ * is what it was.
+ *
+ * A line of a sale over the counter is an article: `articleId` and
+ * `taxClassId` are set. On a receipt for another module's document
+ * `articleId` is null and `articleName` holds the module's description.
+ * A **pass-through line** (`passThroughAccountId` set) is neither
+ * revenue nor a base for VAT: it has no tax class and rates of zero,
+ * and is owed to that account.
  */
 export type ReceiptLine = {
   readonly lineNumber: number;
-  readonly articleId: ArticleId;
+  readonly articleId: ArticleId | null;
   readonly articleName: string;
   readonly articleGroupName: string | null;
   readonly quantity: number;
   /** For one piece, tax included. */
   readonly unitPrice: Money;
   readonly lineTotal: Money;
-  readonly taxClassId: TaxClassId;
+  readonly taxClassId: TaxClassId | null;
   readonly vatRateBp: BasisPoints;
   readonly consumptionTaxRateBp: BasisPoints;
+  readonly passThroughAccountId: AccountId | null;
 };
+
+/** Is this line a pass-through amount: on the receipt, and no part of what was sold? */
+export const isPassThroughLine = (line: Pick<ReceiptLine, 'passThroughAccountId'>): boolean =>
+  line.passThroughAccountId !== null;
 
 /**
  * One row of a receipt's tax breakdown: everything on the receipt that
@@ -294,6 +321,9 @@ export function rowToReceipt(
     totalNet: money(row.totalNet, currency),
     totalVat: money(row.totalVat, currency),
     totalConsumptionTax: money(row.totalConsumptionTax, currency),
+    totalPassThrough: money(row.totalPassThrough, currency),
+    sourceModule: row.sourceModule,
+    sourceId: row.sourceId,
     clientRequestId: row.clientRequestId,
     transactionId: row.transactionId,
     kind,
@@ -332,6 +362,7 @@ export function rowToReceiptLine(
       'receipt_lines.consumption_tax_rate_bp',
       row.id,
     ),
+    passThroughAccountId: row.passThroughAccountId,
   };
 }
 

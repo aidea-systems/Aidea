@@ -62,6 +62,8 @@ export async function readTradingDayRows(
         select sum(${receiptLines.quantity})
         from ${receiptLines}
         where ${receiptLines.receiptId} = ${receipts.id}
+          -- A pass-through amount is on the receipt and is nothing sold.
+          and ${receiptLines.passThroughAccountId} is null
       )), 0)::int as items
     from ${receipts}
     where ${receipts.businessUnitId} = ${query.businessUnitId}

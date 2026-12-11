@@ -188,6 +188,7 @@ describe('issuing a receipt', () => {
         taxClassId: v.drinksTax,
         vatRateBp: 2500,
         consumptionTaxRateBp: 300,
+        passThroughAccountId: null,
       },
       {
         lineNumber: 2,
@@ -200,6 +201,7 @@ describe('issuing a receipt', () => {
         taxClassId: v.foodTax,
         vatRateBp: 1300,
         consumptionTaxRateBp: 0,
+        passThroughAccountId: null,
       },
       {
         lineNumber: 3,
@@ -212,6 +214,7 @@ describe('issuing a receipt', () => {
         taxClassId: v.drinksTax,
         vatRateBp: 2500,
         consumptionTaxRateBp: 300,
+        passThroughAccountId: null,
       },
     ]);
 

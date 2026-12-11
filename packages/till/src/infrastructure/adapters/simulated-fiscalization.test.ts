@@ -45,6 +45,7 @@ function request(overrides: Partial<FiscalizationRequest> = {}): FiscalizationRe
     paymentMethod: 'cash',
     total: money(1000n, 'EUR'),
     taxes: [tax(2500, 300), tax(1300)],
+    passThrough: money(0n, 'EUR'),
     lateDelivery: false,
     ...overrides,
   };

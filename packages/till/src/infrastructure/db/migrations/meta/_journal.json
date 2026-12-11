@@ -29,6 +29,13 @@
       "when": 1796733771015,
       "tag": "0003_till_cash_movements",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797060000000,
+      "tag": "0004_receipts_for_module_documents",
+      "breakpoints": true
     }
   ]
 }

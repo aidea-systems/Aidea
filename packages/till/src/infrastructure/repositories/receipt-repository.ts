@@ -123,6 +123,10 @@ export type ReceiptInsertData = {
   totalNet: bigint;
   totalVat: bigint;
   totalConsumptionTax: bigint;
+  totalPassThrough: bigint;
+  /** The document of another module the receipt is for, or both null. */
+  sourceModule: string | null;
+  sourceId: string | null;
   clientRequestId: string;
   transactionId: TransactionId;
   kind: ReceiptKind;
@@ -166,9 +170,12 @@ export async function insertReceipt(tx: TenantTx, data: ReceiptInsertData): Prom
       taxClassId: line.taxClassId,
       vatRateBp: line.vatRateBp,
       consumptionTaxRateBp: line.consumptionTaxRateBp,
+      passThroughAccountId: line.passThroughAccountId,
     })),
   );
 
+  // A receipt on which everything is a pass-through amount has no tax line.
+  if (taxes.length === 0) return;
   await tx.insert(receiptTaxes).values(
     taxes.map((tax) => ({
       tenantId: data.tenantId,
@@ -181,6 +188,23 @@ export async function insertReceipt(tx: TenantTx, data: ReceiptInsertData): Prom
       consumptionTax: tax.consumptionTax.amount,
     })),
   );
+}
+
+/**
+ * The receipt issued for a document of another module, or `null`.
+ * `receipts_source_document_unique` says there is at most one.
+ */
+export async function findReceiptIdBySource(
+  tx: TenantTx,
+  sourceModule: string,
+  sourceId: string,
+): Promise<ReceiptId | null> {
+  const rows = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(and(eq(receipts.sourceModule, sourceModule), eq(receipts.sourceId, sourceId)))
+    .limit(1);
+  return rows[0]?.id ?? null;
 }
 
 /**

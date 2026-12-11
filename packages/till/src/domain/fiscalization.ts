@@ -21,6 +21,17 @@ export type FiscalizationRequest = {
   readonly total: Money;
   readonly taxes: readonly ReceiptTax[];
   /**
+   * What on the receipt is neither revenue nor a base for VAT, a hotel
+   * guest's tourist tax for one. In `total`, in no entry of `taxes`.
+   * Zero on a sale over the counter.
+   *
+   * **Which element of the tax authority's message carries it is not
+   * verified** (ADR 0022, "Receipts for another module's document").
+   * A real client must settle that against Privitak 1 before it sends
+   * one.
+   */
+  readonly passThrough: Money;
+  /**
    * True when an earlier attempt did not get through, so the receipt is
    * delivered late. The law allows two working days.
    */

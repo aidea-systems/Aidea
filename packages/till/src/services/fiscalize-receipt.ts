@@ -75,6 +75,7 @@ export async function fiscalizeReceipt(
       paymentMethod: receipt.paymentMethod,
       total: receipt.total,
       taxes,
+      passThrough: receipt.totalPassThrough,
       lateDelivery: receipt.fiscalAttempts > 0,
     });
   } catch (e: unknown) {

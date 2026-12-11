@@ -60,6 +60,7 @@ export {
   type ReceiptTax,
   type ReceiptWithDetails,
   formatReceiptNumber,
+  isPassThroughLine,
   parsePaymentMethod,
 } from './domain/receipt.js';
 export {

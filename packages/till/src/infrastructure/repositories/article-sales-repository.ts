@@ -1,6 +1,6 @@
 import { type BusinessUnitId, isOk, parseBasisPoints, parseCurrency } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
 import {
   type ArticleSales,
   type ArticleSalesRow,
@@ -44,6 +44,8 @@ export async function readArticleSales(
         eq(receipts.businessUnitId, businessUnitId),
         gte(receipts.businessDate, range.from),
         lte(receipts.businessDate, range.to),
+        // A line of a receipt for another module's document belongs to no article.
+        isNotNull(receiptLines.articleId),
       ),
     )
     .groupBy(
@@ -63,6 +65,9 @@ export async function readArticleSales(
         throw new Error(
           `readArticleSales: a receipt line of article ${row.articleId} is malformed`,
         );
+      }
+      if (row.articleId === null) {
+        throw new Error('readArticleSales: a line without an article passed the filter');
       }
       return {
         articleId: row.articleId,

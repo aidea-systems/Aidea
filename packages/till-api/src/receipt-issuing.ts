@@ -1,7 +1,9 @@
 import type {
+  AccountId,
   ArticleId,
   BusinessUnitId,
   Currency,
+  Money,
   PeriodId,
   ReceiptId,
   Result,
@@ -117,6 +119,120 @@ export type IssueSaleInTxInput = {
 };
 
 /**
+ * One line of a receipt issued for another module's document.
+ *
+ *   - `sale`: something the unit sold that is not a catalog article. A
+ *     description, a whole quantity, a price for one **with tax in
+ *     it**, and a tax class of the unit's company. The till reads the
+ *     class's rates itself.
+ *   - `pass_through`: an amount that is neither revenue nor a base for
+ *     VAT, a hotel guest's tourist tax for one. A description, a whole
+ *     quantity, an amount for one, and the liability account it is owed
+ *     to. It is on the receipt and in its total, in no tax line, and
+ *     the ledger credits it to that account.
+ *
+ * A description is 1 to 120 characters; a quantity a whole number from
+ * 1 to 9999; an amount not negative. A module that sends anything else
+ * has a bug, and the till throws.
+ */
+export type IssueDocumentLineInput =
+  | {
+      kind: 'sale';
+      description: string;
+      /** A heading the line stands under on the receipt, if it has one. */
+      groupName?: string;
+      quantity: number;
+      unitPrice: Money;
+      taxClassId: TaxClassId;
+    }
+  | {
+      kind: 'pass_through';
+      description: string;
+      quantity: number;
+      unitAmount: Money;
+      accountId: AccountId;
+    };
+
+/**
+ * A document of another module for the till to issue a receipt for
+ * (ADR 0022, "Receipts for another module's document"): a hotel
+ * guest's bill.
+ *
+ * **This is the one way an amount reaches a receipt from outside the
+ * till.** It comes from the module that keeps the document, never from
+ * a client: the module is trusted for what a line is and what it
+ * costs, as the catalog is for an article.
+ *
+ * `sourceModule` is the calling module's key and `sourceId` its
+ * document's id, a UUID. A document has one receipt.
+ */
+export type IssueDocumentInTxInput = {
+  businessUnitId: BusinessUnitId;
+  /** Who takes the payment. Never log it. */
+  staffSessionToken: string;
+  tillRegisterId: TillRegisterId;
+  paymentMethod: PaymentMethod;
+  /** A UUID. Anything else is a programming error and throws. */
+  clientRequestId: string;
+  sourceModule: string;
+  sourceId: string;
+  /** In the order they stand on the receipt. */
+  lines: readonly IssueDocumentLineInput[];
+};
+
+/**
+ * Why a module's document got no receipt. `lineNumber` is the line's
+ * position in the input, counted from 1.
+ *
+ *   - `LineCurrencyMismatch`: a line is in another currency than the
+ *     register's.
+ *   - `TaxClassNotFound`: no such tax class in the unit's company.
+ *   - `PassThroughAccountNotUsable`: the account is not an active,
+ *     postable liability account of the unit's company.
+ *   - `DocumentAlreadyIssued`: the document has a receipt already.
+ *
+ * The rest are what refuses a sale over the counter.
+ */
+export type IssueDocumentError =
+  | OperatorError
+  | BusinessUnitGateError
+  | { kind: 'TillNotSetUp'; businessUnitId: BusinessUnitId }
+  | RegisterError
+  | { kind: 'NoLines' }
+  | {
+      kind: 'LineCurrencyMismatch';
+      lineNumber: number;
+      lineCurrency: Currency;
+      registerCurrency: Currency;
+    }
+  | { kind: 'TaxClassNotFound'; lineNumber: number; taxClassId: TaxClassId }
+  | {
+      kind: 'PassThroughAccountNotUsable';
+      lineNumber: number;
+      accountId: AccountId;
+      reason: 'not_found' | 'inactive' | 'not_postable' | 'not_a_liability';
+    }
+  | { kind: 'ZeroTotal' }
+  | NoOpenShiftError
+  | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
+  | { kind: 'LedgerRefused'; error: PostTransactionError }
+  | { kind: 'DocumentAlreadyIssued'; receiptId: ReceiptId };
+
+/**
+ * The receipt a document got, with what the module may want to keep
+ * beside its own record: the number as printed, the moment and the
+ * total. `repeated` as on `IssuedSaleRef`.
+ */
+export type IssuedDocumentRef = IssuedSaleRef & {
+  /** `1234/POSL1/2`. */
+  readonly number: string;
+  readonly issuedAt: Date;
+  /** What the guest pays: everything on the receipt. */
+  readonly total: Money;
+  readonly paymentMethod: PaymentMethod;
+};
+
+/**
  * `repeated` is true when a receipt already existed in the business
  * unit for this client request id. Nothing was issued by this call, and
  * **the receipt may be of another sale altogether**: the till does not
@@ -162,8 +278,19 @@ export type ReceiptIssuing = {
   ): Promise<Result<IssuedSaleRef, IssueReceiptError>>;
 
   /**
-   * Fiscalize a receipt issued by `issueSaleInTx`, after the caller's
-   * transaction has committed. Calling it before the commit finds no
+   * Issue the receipt of another module's document in the caller's open
+   * tenant transaction: the same receipt as a sale's, with the lines
+   * the module gives and under the same contract as `issueSaleInTx`.
+   * **Call it last.**
+   */
+  issueDocumentInTx(
+    tx: TenantTx,
+    input: IssueDocumentInTxInput,
+  ): Promise<Result<IssuedDocumentRef, IssueDocumentError>>;
+
+  /**
+   * Fiscalize a receipt issued by `issueSaleInTx` or
+   * `issueDocumentInTx`, after the caller's transaction has committed. Calling it before the commit finds no
    * receipt.
    *
    * Never throws and never undoes the sale. `fault` is set when the

@@ -69,6 +69,11 @@ export type CancelReceiptInput = {
  *   - `LedgerRefused` means the receipt's ledger entry is not in the
  *     state the till expects, which the ledger's own rule about module
  *     documents is there to prevent.
+ *   - `ReceiptOwnedByModule`: the receipt was issued for another
+ *     module's document, a hotel guest's bill for one. A cancellation
+ *     rung up here would leave that module believing its document was
+ *     invoiced, so only that module may ask for it (ADR 0022,
+ *     "Receipts for another module's document").
  */
 export type CancelReceiptError =
   | OperatorError
@@ -78,6 +83,7 @@ export type CancelReceiptError =
   | { kind: 'ReceiptNotFound'; receiptId: ReceiptId }
   | { kind: 'CannotCancelACancellation'; receiptId: ReceiptId }
   | { kind: 'ReceiptAlreadyCancelled'; receiptId: ReceiptId; cancelledByReceiptId: ReceiptId }
+  | { kind: 'ReceiptOwnedByModule'; receiptId: ReceiptId; module: string }
   | RegisterError
   | NoOpenShiftError
   | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
@@ -132,6 +138,9 @@ async function cancelInTx(
   const sale = original.receipt;
   if (sale.kind !== 'sale') {
     return err({ kind: 'CannotCancelACancellation', receiptId });
+  }
+  if (sale.sourceModule !== null) {
+    return err({ kind: 'ReceiptOwnedByModule', receiptId, module: sale.sourceModule });
   }
   if (sale.cancelledByReceiptId !== null) {
     return err({
@@ -225,6 +234,10 @@ async function cancelInTx(
     totalNet: negate(sale.totalNet).amount,
     totalVat: negate(sale.totalVat).amount,
     totalConsumptionTax: negate(sale.totalConsumptionTax).amount,
+    totalPassThrough: negate(sale.totalPassThrough).amount,
+    // A cancellation names the receipt it cancels, not a document.
+    sourceModule: null,
+    sourceId: null,
     clientRequestId,
     transactionId: reversed.value.id,
     kind: 'cancellation',
