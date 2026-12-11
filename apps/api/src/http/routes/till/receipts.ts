@@ -14,6 +14,7 @@ import {
   cancelReceipt,
   findReceiptById,
   formatReceiptNumber,
+  isPassThroughLine,
   issueReceipt,
   listReceipts,
 } from '@bi/till';
@@ -271,6 +272,9 @@ function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): Fasti
     case 'CannotCancelACancellation':
     case 'ReceiptAlreadyCancelled':
     case 'ClientRequestIdAlreadyUsed':
+    // A receipt issued for another module's document, a hotel guest's
+    // bill for one: only that module may have it cancelled.
+    case 'ReceiptOwnedByModule':
       return reply.code(409).send({ error: e.kind, ...e });
     case 'AccountingPeriodClosed':
       return replyWithPeriodClosed(reply, e);
@@ -342,6 +346,14 @@ function serializeReceipt(receipt: Receipt): Record<string, unknown> {
     totalNet: amount(receipt.totalNet, 'totalNet'),
     totalVat: amount(receipt.totalVat, 'totalVat'),
     totalConsumptionTax: amount(receipt.totalConsumptionTax, 'totalConsumptionTax'),
+    // What on the receipt is neither revenue nor a base for VAT (a
+    // guest's tourist tax). Zero on a sale over the counter. The four
+    // parts add up to `total`.
+    totalPassThrough: amount(receipt.totalPassThrough, 'totalPassThrough'),
+    // The module whose document the receipt was issued for, or null.
+    // Such a receipt is cancelled only through that module.
+    sourceModule: receipt.sourceModule,
+    sourceId: receipt.sourceId,
     clientRequestId: receipt.clientRequestId,
     transactionId: receipt.transactionId,
     // `sale`, or `cancellation` with what it cancels and why. On a sale
@@ -395,6 +407,9 @@ export function serializeReceiptWithDetails(details: ReceiptWithDetails): Record
       taxClassId: line.taxClassId,
       vatRateBp: line.vatRateBp,
       consumptionTaxRateBp: line.consumptionTaxRateBp,
+      // A pass-through line is on the receipt and is nothing sold: no
+      // article, no tax class, rates of zero.
+      passThrough: isPassThroughLine(line),
     })),
     taxes: details.taxes.map((tax) => ({
       vatRateBp: tax.vatRateBp,
