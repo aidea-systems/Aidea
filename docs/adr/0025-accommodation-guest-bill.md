@@ -183,3 +183,45 @@ Check-out with nothing said is refused while a bill has something on it.
 ### The hotel has a till
 
 `accommodation` now depends on `till`, and through it on `catalog`: a hotel's preset switches all three on. A hotel that does not take payment at the desk still needs them on, which is a cost of decision 1.
+
+## Cancelling an invoice (2026-12-11)
+
+Approved by the user on 2026-12-11, the same day as paying. It closes what "Once invoiced, a bill does not move" left open: until now a wrong invoice could not be put right at all.
+
+**What the law says.** Nothing new. A hotel's invoice is cancelled like any receipt: a second receipt that takes the first one back, issued like any other, which may carry negative amounts; the receipt that was issued is never edited (ADR 0022, "Cancelling a receipt", with the articles). No deadline is set.
+
+### The invoice is cancelled by the till, asked by accommodation
+
+The till issues the cancellation, by its own rules (ADR 0022, "Cancelling a receipt"): the next number of the register that issued the invoice, in the shift open there now, the invoice's lines negated, the tourist tax among them, the same payment method, the name and OIB of whoever cancels, a required reason, and the reversal of the sale's ledger entry dated with the day of the cancellation. Accommodation asks for it through `@bi/till-api`, naming itself; the till still refuses everyone else (ADR 0022, "Receipts for another module's document", as amended).
+
+One transaction: the cancellation receipt exists and the invoice is marked cancelled, or neither. The till is asked before anything of ours is written. Fiscalization follows the commit.
+
+### What becomes of the stay
+
+- **The bill opens again.** A bill is closed by a *standing* invoice, one that has not been cancelled. After a cancellation the bill has none: a charge can be taken off, lines can be moved between two bills that are both open, and the bill can be paid again, which is a new invoice with a new number. An invoice is cancelled once; the invoice that replaces it can be cancelled in its turn.
+- **The stay stays checked out.** A cancelled invoice does not bring a guest back: the room has been cleaned and may be let. The nights on the bill are the nights stayed, as they were.
+- **The stay is listed as unpaid**, with the reason and the number of the cancelled invoice, until the bill is paid again or nothing is left on it.
+- **The money goes back by hand.** A cash invoice cancelled takes its amount out of what the open shift's drawer should hold, as a cancelled cash sale does; a card is refunded on the terminal. Nothing here moves money.
+
+**Ours:** all of it. The frontend has no cancellation; its payments are plain entries.
+
+### The invoice's own row is marked
+
+A StayInvoice is not a fiscal document; the receipt is. So, unlike a receipt or a charge, the row itself records that it was cancelled: when, by whom, why, and which receipt cancels it. Those columns are written once, and the database refuses any change to a row that is cancelled, the way it does for a closed till shift. This keeps "a bill has at most one standing invoice" a plain unique index.
+
+*Considered:* a second row that cancels the first, as for a charge taken off. It keeps the table insert-only, but "at most one standing invoice per bill" then needs a trigger across rows instead of an index, for a record that is not the legal one.
+
+### Who may cancel
+
+Whoever is at the desk with a PIN and an OIB, as at the till and as for a payment. There are no permissions yet; who cancelled and why is on the cancellation receipt and on the invoice's row. An owner's approval is in the backlog for the till and applies here the same.
+
+### A charge can be added after check-out (chosen by the user)
+
+Decision 6 let a charge be added only while the guest is in the house, which is the frontend's rule. With that, a cancelled invoice could only be corrected downwards, and a minibar found by housekeeping after departure could never be invoiced.
+
+So a charge can now be added to a stay that has ended, on a bill that has no standing invoice. For a stay whose bill A is paid that is bill B: a late charge needs no cancellation, only a second invoice. Such a stay is listed as unpaid from the moment the charge is added.
+
+### Not in this step
+
+Cancelling part of an invoice; a refund recorded as money; an approval before a cancellation; cancelling from another register than the one that issued it (the till's rule).
+

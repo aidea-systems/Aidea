@@ -269,8 +269,8 @@ The rates are those of the tax classes as they stand when the bill is read. They
 
 - **A charge is never changed or deleted.** The application's roles may insert and read, nothing else.
 - A charge is taken off once, by a line of the same stay, department, tax class and currency with the amount negated. A removal is not itself taken off. The database checks each of these when the line is written.
-- A charge is added only while the guest is in the house, under a department that has a tax class, in the currency of the reservation's price.
-- A charge is taken off while the guest is in the house or after check-out, until the bill it is on is invoiced.
+- A charge is added while the guest is in the house or after check-out, onto a bill that has no standing invoice, under a department that has a tax class, in the currency of the reservation's price. A charge added to a stay that has ended marks the stay as unpaid (see "Checking out with a bill").
+- A charge is taken off while the guest is in the house or after check-out, while the bill it is on has no standing invoice.
 
 ### Two bills
 
@@ -278,13 +278,13 @@ A stay's lines are on bill A unless they are moved to bill B (`moveBillLines`), 
 
 A removal has no place of its own: it is on the bill of the charge it takes off.
 
-Lines can be moved for any reservation that is not cancelled or a no-show, until one of the two bills is invoiced: after that nothing moves to or from an invoiced bill. Each bill has its own total, its own tax figures and its own invoice.
+Lines can be moved for any reservation that is not cancelled or a no-show, while neither bill has a standing invoice: nothing moves to or from a bill that has one. Each bill has its own total, its own tax figures and its own invoice.
 
 ### Paying a bill
 
 `payStayBill` takes the reservation, which bill (A or B), `cash` or `card`, the till register, the staff session of whoever takes the payment, and the client's request id.
 
-1. The reservation is `in-house` or `checked-out`, and that bill has no invoice yet (`BillAlreadyInvoiced`).
+1. The reservation is `in-house` or `checked-out`, and that bill has no standing invoice (`BillAlreadyInvoiced`). A bill whose invoice was cancelled can be paid again.
 2. If the guest is in the house they are checked out, in this same transaction: the stay ends, the room is `dirty`, and the nights on the bill are the nights stayed.
 3. The bill is worked out. That bill has something on it (`NothingToPay`), and if it has tourist tax the settings name the account it is owed to (`TouristTaxAccountNotSet`).
 4. The till issues the receipt for it as another module's document (`ReceiptRefused` carries the till's own reason: no open shift, no valid staff session, a staff member without an OIB, and so on). Its total must be the bill's.
@@ -298,21 +298,38 @@ One transaction: the stay ends, the receipt exists and the record of it exists, 
 
 **Purpose.** The record that a bill of a stay was paid with a receipt of the till.
 
-**Fields.** `id`, `tenant_id`, `business_unit_id`, `reservation_id`, `bill` (1 or 2), `receipt_id`, and copied from the receipt when it was issued, so that a bill can show them without asking the till: `receipt_number` (as printed), `issued_at`, `total`, `currency`, `payment_method`. `created_by`, `created_at`.
+**Fields.** `id`, `tenant_id`, `business_unit_id`, `reservation_id`, `bill` (1 or 2), `receipt_id`, and copied from the receipt when it was issued, so that a bill can show them without asking the till: `receipt_number` (as printed), `issued_at`, `total`, `currency`, `payment_method`. `client_request_id`, `created_by`, `created_at`.
+
+Set together when the invoice is cancelled, and empty until then: `cancelled_at`, `cancelled_by`, `cancellation_reason` (1 to 500 characters, the till's bound), `cancellation_receipt_id` and `cancellation_receipt_number` (the receipt that takes the invoice back), `cancellation_client_request_id`.
+
+An invoice that is not cancelled is **standing**.
 
 **Invariants.**
 
-- Written once, never changed or deleted.
-- A bill of a stay has at most one, and a receipt belongs to at most one.
+- Never deleted. Changed once at most: when it is cancelled, and only in the cancellation's columns. A cancelled invoice does not change again; the database refuses it.
+- A bill of a stay has at most one standing invoice, and a receipt belongs to at most one invoice.
 - The receipt names this row as the document it was issued for.
+- The receipt in `cancellation_receipt_id` is the till's cancellation of this invoice's receipt; the database checks it when the row is marked.
 
-A bill shows **paid** (what its invoices come to) and **balance** (what is on it less that). A bill part is settled when it has an invoice or nothing on it.
+A bill shows **paid** (what its standing invoices come to) and **balance** (what is on it less that). A bill part is settled when it has a standing invoice or nothing on it.
+
+### Cancelling an invoice
+
+`cancelStayInvoice` takes the reservation, the invoice, a reason, the staff session of whoever cancels, and the client's request id (ADR 0025, "Cancelling an invoice").
+
+1. The invoice is of this reservation (`StayInvoiceNotFound`) and standing (`InvoiceAlreadyCancelled`).
+2. The till cancels its receipt, asked in accommodation's name (`CancellationRefused` carries the till's own reason: no open shift on the register that issued it, no valid staff session, and so on).
+3. The invoice is marked cancelled, with the cancellation receipt, and the stay is marked as unpaid with the reason and the invoice's number.
+
+One transaction, the till asked first: a refusal writes nothing. Fiscalization of the cancellation follows the commit. Safe to repeat by the client's request id.
+
+Afterwards the bill has no standing invoice: it can be corrected and paid again, which makes a new invoice. The reservation stays `checked-out`.
 
 ### Checking out with a bill
 
 `checkOutGuest` is refused while a bill of the stay has something on it and no invoice (`BillNotSettled`, with what is owed), unless it is given a reason for leaving without paying (1 to 200 characters). The reason is the note of that departure in the stay's history, and the stay is marked (`metadata.left_unpaid`: when, by whom, the reason). A venue without bill settings has no bill, and its guests check out as before.
 
-A stay is marked the same way, with no reason, when one of its two bills is paid and the other is not. The mark is removed when the last bill is invoiced.
+A stay is marked the same way in three more cases: with no reason, when one of its two bills is paid and the other is not; with no reason, when a charge is added after it has ended; and with the reason and the number of the invoice (`cancelledInvoice`), when an invoice of it is cancelled. The mark is removed when every bill with something on it has a standing invoice.
 
 The front desk lists **stays that have ended with something still to invoice** (`readUnpaidStays`), the one that left first at the top, so that a company's stay or a guest who left without paying is not forgotten. Whether a marked stay still owes anything is worked out when the list is read, because a charge can be taken off after the guest has left.
 
@@ -371,6 +388,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `GET reservations/:id/room-choices`, `POST reservations/:id/room` with `roomId`.
 - `GET reservations/:id/bill`; `POST reservations/:id/bill/charges` with `department`, `description`, `amount`, `clientRequestId` and optionally `bill`; `POST reservations/:id/bill/charges/:chargeId/remove` with `reason`; `POST reservations/:id/bill/split` with `lines` and `bill`.
 - `POST reservations/:id/bill/pay` with `bill`, `paymentMethod`, `tillRegisterId` and `clientRequestId`; the staff session travels in the header `x-staff-session`, as at the till. `GET unpaid-stays`.
+- `POST reservations/:id/bill/invoices/:invoiceId/cancel` with `reason` and `clientRequestId`, and the same header.
 - `POST reservations/:id/check-out` also takes `unpaidReason`.
 - `GET`/`PUT bill-settings`.
 

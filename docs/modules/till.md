@@ -268,7 +268,7 @@ Steps 1 to 3 and 6 to 10 of "Issuing a receipt" are unchanged: a staff session w
 
 It is called inside the module's own transaction and must be called last, like a tab's payment. Fiscalization follows the module's commit.
 
-**Cancelling it.** The till's own cancellation refuses a receipt that names another module's document (`ReceiptOwnedByModule`): only that module may ask, and no module can yet.
+**Cancelling it.** The till's own cancellation refuses a receipt that names another module's document (`ReceiptOwnedByModule`): only that module may ask. It asks through `ReceiptIssuing.cancelDocumentInTx`, in its own transaction, naming its key and the receipt; the till then cancels by every step of "Cancelling a receipt", and the module records what it must beside it. Like the other two calls it must be made last, and it writes nothing when it refuses. A pass-through line is negated like any other, and the reversal debits its amount back to its account. The cancellation names no document. A module that names itself for a receipt issued for no document has a bug, and the till throws.
 
 ### Fiscalization
 
