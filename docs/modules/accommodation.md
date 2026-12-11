@@ -2,9 +2,9 @@
 
 The prose model for the `accommodation` module. Code implements this document; when they disagree, one is wrong. The decisions behind it are in ADR 0024 and, for the guest's bill, ADR 0025.
 
-`accommodation` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and whose) and on `financial` (the tax classes of a bill).
+`accommodation` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and whose), on `financial` (the tax classes and accounts of a bill) and on `till` (which issues the invoice when a bill is paid).
 
-**Status.** The first slice, rooms and reservations, was written and built on 2026-12-10. The second, arrivals and departures and the state of a room, was written later the same day, before its code, and built. The third slice is the guest's bill, in four steps (ADR 0025); the first of them, the bill with nothing issued or paid, was written on 2026-12-10 before its code. Paying, guest registration and housekeeping are listed under "Deferred".
+**Status.** The first slice, rooms and reservations, was written and built on 2026-12-10. The second, arrivals and departures and the state of a room, was written later the same day, before its code, and built. The third slice is the guest's bill, in four steps (ADR 0025); the first of them, the bill with nothing issued or paid, was written on 2026-12-10 before its code, and the second, paying at departure, on 2026-12-11. Advances, invoices to companies, guest registration and housekeeping are listed under "Deferred".
 
 ## Purpose
 
@@ -22,6 +22,7 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 - **Reservation** - a room held for a guest for some nights.
 - **BillSettings** - what a venue's bills need to know: the tourist tax, and the tax class of each department.
 - **StayCharge** - something added to a stay's bill by hand: a minibar, a laundry.
+- **StayInvoice** - which receipt of the till a bill of a stay became when it was paid.
 
 ## Decisions that shape the model (2026-12-10)
 
@@ -209,7 +210,7 @@ It can be done on any day: before the departure date the room is free again from
 
 ## The guest's bill
 
-What a stay owes. **Nothing here is an invoice**: no number, no fiscalization, nothing in the ledger, no payment (ADR 0025, decisions 1 and 3). When the guest pays, the till will issue the invoice; that is the next step.
+What a stay owes. **A bill is not an invoice**: it has no number, is not fiscalized and posts nothing (ADR 0025, decisions 1 and 3). When it is paid, the till issues the invoice and accommodation records which receipt it is; see "Paying a bill".
 
 A bill belongs to a reservation and has no row of its own. It is **worked out each time it is read**, from the reservation, the venue's settings and the charges added by hand.
 
@@ -221,6 +222,7 @@ One row per business unit, written whole (`setBillSettings`), like the till's se
 - `minibar_tax_class_id`, `restaurant_tax_class_id`, `bar_tax_class_id`, `laundry_tax_class_id`, `other_tax_class_id` - the tax class of each department a charge can be added under. Optional: a department without one cannot be charged.
 - `tourist_tax_summer`, `tourist_tax_winter` - the tourist tax per person per night, for nights from 1 April to 30 September and for the rest of the year: `Money`, zero or more. Zero means it is not charged.
 - `currency` - of the two amounts.
+- `tourist_tax_account_id` - the liability account the tourist tax is owed to. Optional; a bill with tourist tax on it cannot be invoiced without it.
 
 Every tax class is one of the unit's own legal entity (a composite foreign key says so) and active when it is set. Which rate a service carries is a fact about the hotel, set with its accountant; nobody chooses it per charge.
 
@@ -237,7 +239,7 @@ Three kinds of line, each on a calendar date of the venue:
 **The nights charged** (ADR 0025, decision 4):
 
 - before check-in, none;
-- for a guest in the house, every night from `arrival` to tonight, also past `departure`;
+- for a guest in the house, every night from `arrival` to tonight while tonight is a night they are booked for; from `departure` on, the nights already slept, so that the morning of departure does not count a night more;
 - after check-out, every night from `arrival` up to, not including, the venue's date of the check-out, and at least one;
 - for a cancelled reservation or a no-show, none.
 
@@ -266,7 +268,7 @@ The rates are those of the tax classes as they stand when the bill is read. They
 - **A charge is never changed or deleted.** The application's roles may insert and read, nothing else.
 - A charge is taken off once, by a line of the same stay, department, tax class and currency with the amount negated. A removal is not itself taken off. The database checks each of these when the line is written.
 - A charge is added only while the guest is in the house, under a department that has a tax class, in the currency of the reservation's price.
-- A charge is taken off while the guest is in the house or after check-out. The second step will stop that once the bill is invoiced.
+- A charge is taken off while the guest is in the house or after check-out, until the bill it is on is invoiced.
 
 ### Two bills
 
@@ -274,7 +276,41 @@ A stay's lines are on bill A unless they are moved to bill B (`moveBillLines`), 
 
 A removal has no place of its own: it is on the bill of the charge it takes off.
 
-Lines can be moved for any reservation that is not cancelled or a no-show. Each bill has its own total and its own tax figures, and will have its own invoice.
+Lines can be moved for any reservation that is not cancelled or a no-show, until one of the two bills is invoiced: after that nothing moves to or from an invoiced bill. Each bill has its own total, its own tax figures and its own invoice.
+
+### Paying a bill
+
+`payStayBill` takes the reservation, which bill (A or B), `cash` or `card`, the till register, the staff session of whoever takes the payment, and the client's request id.
+
+1. The reservation is `in-house` or `checked-out`, and that bill has no invoice yet (`BillAlreadyInvoiced`).
+2. If the guest is in the house they are checked out, in this same transaction: the stay ends, the room is `dirty`, and the nights on the bill are the nights stayed.
+3. The bill is worked out. That bill has something on it (`NothingToPay`), and if it has tourist tax the settings name the account it is owed to (`TouristTaxAccountNotSet`).
+4. The till issues the receipt for it as another module's document (`ReceiptRefused` carries the till's own reason: no open shift, no valid staff session, a staff member without an OIB, and so on). Its total must be the bill's.
+5. A StayInvoice is written.
+
+One transaction: the stay ends, the receipt exists and the record of it exists, or none of the three. Fiscalization follows the commit. Safe to repeat by the client's request id.
+
+**What goes on the receipt**, for the lines of that bill: the room nights as one line under "Smještaj"; the tourist tax as a pass-through line per amount per person, its quantity the person-nights; each charge that still stands under its department. A charge that was taken off and its removal are left out.
+
+### StayInvoice
+
+**Purpose.** The record that a bill of a stay was paid with a receipt of the till.
+
+**Fields.** `id`, `tenant_id`, `business_unit_id`, `reservation_id`, `bill` (1 or 2), `receipt_id`, and copied from the receipt when it was issued, so that a bill can show them without asking the till: `receipt_number` (as printed), `issued_at`, `total`, `currency`, `payment_method`. `created_by`, `created_at`.
+
+**Invariants.**
+
+- Written once, never changed or deleted.
+- A bill of a stay has at most one, and a receipt belongs to at most one.
+- The receipt names this row as the document it was issued for.
+
+A bill shows **paid** (what its invoices come to) and **balance** (what is on it less that). A bill part is settled when it has an invoice or nothing on it.
+
+### Checking out with a bill
+
+`checkOutGuest` is refused while a bill of the stay has something on it and no invoice (`BillNotSettled`), unless it is given a reason for leaving without paying (1 to 200 characters), which goes into the stay's history. A venue without bill settings has no bill, and its guests check out as before.
+
+The front desk lists **stays that have ended with something still to invoice**, so that a company's stay or a guest who left without paying is not forgotten.
 
 ### Writing to a bill
 
@@ -311,8 +347,8 @@ Every accommodation route for that business unit answers `403 module_not_enabled
 ## How accommodation relates to other modules
 
 - **org.** The business unit (active, time zone, legal entity) through `BusinessUnitLookup` from `@bi/org-api`.
-- **financial.** The rates of a tax class through `TaxClassLookup` from `@bi/financial-api`, for the bill. Nothing is posted to the ledger yet.
-- **till.** Nothing yet. It will issue the invoice when a bill is paid (ADR 0025, decision 1).
+- **financial.** The rates of a tax class through `TaxClassLookup` and the tourist-tax account through `AccountLookup`, both from `@bi/financial-api`. Accommodation posts nothing itself: the till's receipt does.
+- **till.** A paid bill's invoice is a receipt issued through `ReceiptIssuing` from `@bi/till-api`, as another module's document (ADR 0022). `accommodation` cannot be on while `till` is off.
 
 ## HTTP
 
@@ -330,13 +366,15 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
 - `GET reservations/:id/room-choices`, `POST reservations/:id/room` with `roomId`.
 - `GET reservations/:id/bill`; `POST reservations/:id/bill/charges` with `department`, `description`, `amount`, `clientRequestId` and optionally `bill`; `POST reservations/:id/bill/charges/:chargeId/remove` with `reason`; `POST reservations/:id/bill/split` with `lines` and `bill`.
+- `POST reservations/:id/bill/pay` with `bill`, `paymentMethod`, `tillRegisterId` and `clientRequestId`; the staff session travels in the header `x-staff-session`, as at the till. `GET unpaid-stays`.
+- `POST reservations/:id/check-out` also takes `unpaidReason`.
 - `GET`/`PUT bill-settings`.
 
 A price is `{ "amount": 11800, "currency": "EUR" }`, in minor units. Dates are `YYYY-MM-DD`. An amount on a bill is a whole number of minor units in the bill's `currency`.
 
 ## Deferred
 
-- Paying a bill: the invoice through the till, its ledger entry, the tourist tax as a liability, and check-out refusing an open bill (ADR 0025, step 2).
+- Cancelling an invoice, without which an invoiced bill cannot be corrected. Paying before the stay ends. Paying one bill by two methods.
 - Advances and deposits (step 3); invoices to companies, and e-invoices (step 4).
 - The half tourist tax for ages 12 to 18 and the other exemptions, which need the guests' particulars.
 - A fee for a cancellation, a no-show or an early departure. Charges that arrive from a restaurant's or a bar's own till.

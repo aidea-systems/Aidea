@@ -127,3 +127,59 @@ A stay's bill can be split in two, A and B, by moving lines: the company pays th
 - The frontend's guest bill moves into `apps/web` without its payments, its balance and its bill review at check-out. They return with the second step.
 - Stays checked out before the second step exists will have a bill and no invoice. The second step decides what becomes of them.
 - The second step changes the till, which is the most carefully tested code in the repository. That is the reason it is a step of its own.
+
+## Paying at departure (2026-12-11)
+
+The second step. Approved by the user on 2026-12-11, with three choices of theirs marked below. What it asks of the till is in ADR 0022, "Receipts for another module's document".
+
+### A bill is paid when the stay ends, one bill at a time
+
+Paying a bill does two things in one transaction: the till issues the invoice, and accommodation records which receipt it is. If the guest is still in the house, the same transaction checks them out first, so the nights on the invoice are the nights stayed and nothing can be added afterwards.
+
+A split stay has two bills and so two payments, each its own request and its own receipt, each with its own method. The first checks the guest out; the second pays a stay that has ended. A bill is invoiced once.
+
+**Ours, not the frontend's:** the frontend takes payments at any time as plain entries. Here a payment is a fiscal receipt for everything on the bill, so it comes when the bill is complete. A guest who wants to settle the evening before departure cannot yet: they would be checked out that evening. It is in the backlog.
+
+### One method per invoice
+
+Cash or card, as on every receipt (ADR 0022, decision 5). A guest who pays part in cash and part by card has the bill split in two. Bank transfer is not offered: a consumer's invoice paid by transfer is fiscalized too, but it is issued unpaid, and that is step 4's.
+
+### What is on the invoice
+
+- Room nights as one line: the nights on that bill, at the price per night.
+- Tourist tax as a pass-through line per amount per person: its quantity is the person-nights at that amount. It goes to a liability account named in the venue's bill settings. Without that account a bill with tourist tax on it cannot be invoiced.
+- Each charge that still stands, with its department as the heading. A charge that was taken off, and the line that took it off, are not on the invoice: together they are nothing.
+
+The words the system writes itself ("Noćenje", "Turistička pristojba", the departments) are Croatian: the invoice is a document under Croatian law for a Croatian tax authority, whatever language the screen is in.
+
+The invoice's total is the bill's. The till works the tax out again from the same lines by the same rule, and accommodation refuses to go on if the two totals differ.
+
+### Once invoiced, a bill does not move
+
+No charge on it is taken off and no line is moved to or from it. A mistake found afterwards is corrected by cancelling the invoice, which only accommodation may ask of the till. **That is not built in this step**, and must be before a real hotel uses this: until then an invoiced bill cannot be corrected at all.
+
+### The nights of a guest in the house (a correction to decision 4)
+
+Decision 4 charged a guest in the house for every night to tonight. On the morning of departure that is one night too many: the guest is still in the house and tonight is not theirs. Nothing wrong was ever stored, because a bill is worked out and check-out fixed the nights; but an invoice issued from that bill would have overcharged.
+
+The rule is now: tonight counts while it is a night the guest is booked for. From the booked departure date on, only nights already slept count.
+
+### Who issues it: a PIN at the desk (chosen by the user)
+
+The Act wants the OIB of the person who issued the invoice (ADR 0022, decision 1). Decision 1 above said a user account would be linked to a staff member. That is withdrawn for now: until the server has roles, everyone at a hotel signs in with one account, and a link would put one person's OIB on every invoice.
+
+So the reception identifies itself the till's way: name and PIN once, a staff session, and the payment names the session. It is a step the original screen does not have. It can give way to a link when personal accounts exist.
+
+### The drawer: the till's shift, opened in the till app (chosen by the user)
+
+A receipt needs an open till shift on its register, card ones too. The reception's register is a register like any other: its shift is opened, counted and closed in the till's own app, in a browser tab at the desk, which also has cash to the safe. No shift screens are added to the hotel's.
+
+### Leaving without paying (chosen by the user)
+
+The frontend refuses check-out with anything owed. But a stay a company pays later by transfer cannot be invoiced until step 4, and a refusal would leave its room occupied for good. So check-out without payment is allowed with a reason, which goes into the stay's history, and the front desk lists stays that have ended with something still to invoice.
+
+Check-out with nothing said is refused while a bill has something on it.
+
+### The hotel has a till
+
+`accommodation` now depends on `till`, and through it on `catalog`: a hotel's preset switches all three on. A hotel that does not take payment at the desk still needs them on, which is a cost of decision 1.
