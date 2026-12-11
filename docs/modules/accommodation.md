@@ -206,7 +206,9 @@ No identity document is recorded and nothing is reported to anyone. Guest regist
 
 `checkOutGuest` takes the reservation and optionally a note. The reservation is `in-house`; one that is `checked-out` already is returned as it is. It becomes `checked-out`, and its room `dirty`.
 
-It can be done on any day: before the departure date the room is free again from that moment, after it the guest has overstayed. **No bill is looked at**; that returns with the guest's bill.
+It can be done on any day: before the departure date the room is free again from that moment, after it the guest has overstayed.
+
+A stay with something to pay does not end this way: paying its bill ends it ("Paying a bill"), and what this operation asks of a bill is in "Checking out with a bill".
 
 ## The guest's bill
 
@@ -308,9 +310,11 @@ A bill shows **paid** (what its invoices come to) and **balance** (what is on it
 
 ### Checking out with a bill
 
-`checkOutGuest` is refused while a bill of the stay has something on it and no invoice (`BillNotSettled`), unless it is given a reason for leaving without paying (1 to 200 characters), which goes into the stay's history. A venue without bill settings has no bill, and its guests check out as before.
+`checkOutGuest` is refused while a bill of the stay has something on it and no invoice (`BillNotSettled`, with what is owed), unless it is given a reason for leaving without paying (1 to 200 characters). The reason is the note of that departure in the stay's history, and the stay is marked (`metadata.left_unpaid`: when, by whom, the reason). A venue without bill settings has no bill, and its guests check out as before.
 
-The front desk lists **stays that have ended with something still to invoice**, so that a company's stay or a guest who left without paying is not forgotten.
+A stay is marked the same way, with no reason, when one of its two bills is paid and the other is not. The mark is removed when the last bill is invoiced.
+
+The front desk lists **stays that have ended with something still to invoice** (`readUnpaidStays`), the one that left first at the top, so that a company's stay or a guest who left without paying is not forgotten. Whether a marked stay still owes anything is worked out when the list is read, because a charge can be taken off after the guest has left.
 
 ### Writing to a bill
 

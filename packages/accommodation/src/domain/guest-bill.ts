@@ -114,7 +114,11 @@ export type GuestBill = {
  *
  *   - Before check-in, none.
  *   - A guest in the house: every night from the arrival date to
- *     tonight, also past the departure date. A guest who stays, pays.
+ *     tonight, while tonight is a night they are booked for. From the
+ *     booked departure date on, only the nights already slept: on the
+ *     morning of departure tonight is not theirs, and a guest who has
+ *     overstayed owes last night and not yet tonight (ADR 0025,
+ *     "Paying at departure").
  *   - After check-out: every night from the arrival date up to, not
  *     including, the date of the check-out, and at least one. An early
  *     departure pays the nights stayed.
@@ -124,13 +128,14 @@ export type GuestBill = {
  * room was kept for them.
  */
 export function nightsCharged(
-  reservation: Pick<Reservation, 'status' | 'arrival'>,
+  reservation: Pick<Reservation, 'status' | 'arrival' | 'departure'>,
   today: Date,
   checkedOutOn: Date | null,
 ): Date[] {
   let until: number;
   if (reservation.status === 'in-house') {
-    until = today.getTime() + DAY_MS;
+    const tonightIsBooked = today.getTime() < reservation.departure.getTime();
+    until = tonightIsBooked ? today.getTime() + DAY_MS : today.getTime();
   } else if (reservation.status === 'checked-out') {
     if (checkedOutOn === null) {
       throw new Error('nightsCharged: a checked-out stay without the date of its check-out');
@@ -152,40 +157,43 @@ export type BillRates = {
   readonly consumptionTaxRateBp: BasisPoints;
 };
 
-/**
- * Work a stay's bill out.
- *
- *   - `charges`: every row of the stay, charges and removals.
- *   - `onSecondBill`: the keys of the lines that were moved to bill B.
- *   - `rates`: the rates of every tax class the bill touches, as they
- *     stand now. A class that is missing here is a programming error
- *     and throws: foreign keys say each exists.
- *
- * Amounts include VAT. To say how much of a bill is tax, its lines are
- * grouped by their pair of rates and each group is split **once** with
- * `splitTaxInclusive`, as the till does (ADR 0022, decision 3), per
- * bill, because each bill becomes an invoice of its own. The tourist
- * tax is in no group.
- *
- * The settings' currency must be the reservation's; the caller checks.
- */
-export function buildGuestBill(input: {
-  reservation: Pick<Reservation, 'status' | 'arrival' | 'adults' | 'rate'>;
+/** What working a bill out needs. */
+export type GuestBillInput = {
+  reservation: Pick<Reservation, 'status' | 'arrival' | 'departure' | 'adults' | 'rate'>;
   today: Date;
   checkedOutOn: Date | null;
   settings: Pick<BillSettings, 'roomTaxClassId' | 'touristTaxSummer' | 'touristTaxWinter'>;
+  /** Every row of the stay, charges and removals. */
   charges: readonly StayCharge[];
+  /** The keys of the lines that were moved to bill B. */
   onSecondBill: ReadonlySet<string>;
-  rates: ReadonlyMap<TaxClassId, BillRates>;
-}): GuestBill {
-  const { reservation, settings, charges, onSecondBill, rates } = input;
+};
+
+/**
+ * A line of a bill with what an invoice needs beside it: the tax class
+ * its rates come from (none for the tourist tax), and for the tourist
+ * tax the amount for one person.
+ */
+export type PricedBillLine = BillLine & {
+  readonly taxClassId: TaxClassId | null;
+  readonly perPerson: Money | null;
+};
+
+/**
+ * The lines of a stay's bill, in order: by date, and within a date the
+ * room night, its tourist tax, then what was added by hand in the
+ * order it was added. Pure.
+ *
+ * The settings' currency must be the reservation's; the caller checks,
+ * and a tourist tax in another currency throws.
+ */
+export function pricedBillLines(input: GuestBillInput): PricedBillLine[] {
+  const { reservation, settings, charges, onSecondBill } = input;
   const currency = reservation.rate.currency;
   const billOf = (key: string): BillNumber => (onSecondBill.has(key) ? 2 : 1);
-  type Priced = BillLine & { readonly taxClassId: TaxClassId | null; readonly order: number };
-  const lines: Priced[] = [];
+  const lines: (PricedBillLine & { readonly order: number })[] = [];
 
-  const nights = nightsCharged(reservation, input.today, input.checkedOutOn);
-  for (const night of nights) {
+  for (const night of nightsCharged(reservation, input.today, input.checkedOutOn)) {
     const base = {
       date: night,
       description: null,
@@ -203,13 +211,12 @@ export function buildGuestBill(input: {
       bill: billOf(nightKey(night)),
       adults: null,
       taxClassId: settings.roomTaxClassId,
+      perPerson: null,
       order: 0,
     });
     const perPerson = touristTaxPerPerson(settings, night);
     if (perPerson.currency !== currency) {
-      throw new Error(
-        `buildGuestBill: tourist tax in ${perPerson.currency} on a bill in ${currency}`,
-      );
+      throw new Error(`guest bill: tourist tax in ${perPerson.currency} on a bill in ${currency}`);
     }
     const tax = multiply(perPerson, BigInt(reservation.adults));
     if (!isZero(tax)) {
@@ -222,6 +229,7 @@ export function buildGuestBill(input: {
         bill: billOf(touristTaxKey(night)),
         adults: reservation.adults,
         taxClassId: null,
+        perPerson,
         order: 1,
       });
     }
@@ -250,10 +258,34 @@ export function buildGuestBill(input: {
       reason: charge.reason,
       removed: removedIds.has(charge.id),
       taxClassId: charge.taxClassId,
+      perPerson: null,
       order: 2 + index,
     });
   });
-  lines.sort((a, b) => a.date.getTime() - b.date.getTime() || a.order - b.order);
+  return lines
+    .sort((a, b) => a.date.getTime() - b.date.getTime() || a.order - b.order)
+    .map(({ order: _order, ...line }) => line);
+}
+
+/**
+ * Work a stay's bill out.
+ *
+ * `rates` are the rates of every tax class the bill touches, as they
+ * stand now. A class that is missing is a programming error and
+ * throws: foreign keys say each exists.
+ *
+ * Amounts include VAT. To say how much of a bill is tax, its lines are
+ * grouped by their pair of rates and each group is split **once** with
+ * `splitTaxInclusive`, as the till does (ADR 0022, decision 3), per
+ * bill, because each bill becomes an invoice of its own. The tourist
+ * tax is in no group.
+ */
+export function buildGuestBill(
+  input: GuestBillInput & { rates: ReadonlyMap<TaxClassId, BillRates> },
+): GuestBill {
+  const { rates } = input;
+  const currency = input.reservation.rate.currency;
+  const lines = pricedBillLines(input);
 
   const partOf = (bill: BillNumber): BillPart => {
     const own = lines.filter((line) => line.bill === bill);
@@ -312,8 +344,8 @@ export function buildGuestBill(input: {
 
   return {
     currency,
-    nights: nights.length,
-    lines: lines.map(({ taxClassId: _taxClassId, order: _order, ...line }) => line),
+    nights: lines.filter((line) => line.kind === 'night').length,
+    lines: lines.map(({ taxClassId: _taxClassId, perPerson: _perPerson, ...line }) => line),
     total: sumOf(
       currency,
       bills.map((part) => part.total),
@@ -325,4 +357,132 @@ export function buildGuestBill(input: {
     bills,
     byDepartment,
   };
+}
+
+// ---------------------------------------------------------------------------
+// From a bill to the lines of its invoice.
+// ---------------------------------------------------------------------------
+
+/**
+ * The words the system itself writes on an invoice. **Croatian on
+ * purpose**: an invoice is a document under Croatian law for a Croatian
+ * tax authority, whatever language the screen that asked for it is in
+ * (ADR 0025, "Paying at departure"). What a person typed, a charge's
+ * description or a room type's name, stands as they typed it.
+ */
+export const INVOICE_WORDS = {
+  roomNight: 'Noćenje',
+  accommodation: 'Smještaj',
+  touristTax: 'Turistička pristojba',
+  departments: {
+    minibar: 'Minibar',
+    restaurant: 'Restoran',
+    bar: 'Bar',
+    laundry: 'Praonica rublja',
+    other: 'Ostalo',
+  },
+} as const satisfies { departments: Record<(typeof CHARGE_DEPARTMENTS)[number], string> } & Record<
+  string,
+  unknown
+>;
+
+/**
+ * One line of an invoice as accommodation asks the till for it: a
+ * taxed line, or the tourist tax, which is neither revenue nor a base
+ * for VAT and goes to the account the venue's settings name.
+ */
+export type InvoiceLine =
+  | {
+      readonly kind: 'sale';
+      readonly description: string;
+      readonly groupName: string;
+      readonly quantity: number;
+      readonly unitPrice: Money;
+      readonly taxClassId: TaxClassId;
+    }
+  | {
+      readonly kind: 'tourist-tax';
+      readonly description: string;
+      /** Person-nights at this amount. */
+      readonly quantity: number;
+      readonly unitAmount: Money;
+    };
+
+/**
+ * What one of a stay's bills puts on its invoice (docs/modules/
+ * accommodation.md, "Paying a bill"). Pure.
+ *
+ *   - The room nights on that bill, as one line.
+ *   - The tourist tax, one line per amount per person: a stay across
+ *     1 April has two.
+ *   - Each charge that still stands, under its department.
+ *
+ * A charge that was taken off, and the line that took it off, are left
+ * out: together they come to nothing. So the lines add up to the
+ * bill's total.
+ */
+export function invoiceLinesOf(
+  lines: readonly PricedBillLine[],
+  bill: BillNumber,
+  roomTypeName: string,
+): InvoiceLine[] {
+  const own = lines.filter((line) => line.bill === bill);
+  const invoice: InvoiceLine[] = [];
+
+  const nights = own.filter((line) => line.kind === 'night');
+  const night = nights[0];
+  if (night !== undefined) {
+    if (night.taxClassId === null)
+      throw new Error('invoiceLinesOf: a room night without a tax class');
+    invoice.push({
+      kind: 'sale',
+      description: `${INVOICE_WORDS.roomNight}, ${roomTypeName}`,
+      groupName: INVOICE_WORDS.accommodation,
+      quantity: nights.length,
+      unitPrice: night.amount,
+      taxClassId: night.taxClassId,
+    });
+  }
+
+  const personNights = new Map<bigint, { unitAmount: Money; quantity: number }>();
+  for (const line of own) {
+    if (line.kind !== 'tourist-tax') continue;
+    if (line.perPerson === null || line.adults === null) {
+      throw new Error('invoiceLinesOf: a tourist tax line without its amount per person');
+    }
+    const at = personNights.get(line.perPerson.amount) ?? {
+      unitAmount: line.perPerson,
+      quantity: 0,
+    };
+    personNights.set(line.perPerson.amount, { ...at, quantity: at.quantity + line.adults });
+  }
+  for (const { unitAmount, quantity } of personNights.values()) {
+    invoice.push({
+      kind: 'tourist-tax',
+      description: INVOICE_WORDS.touristTax,
+      quantity,
+      unitAmount,
+    });
+  }
+
+  for (const line of own) {
+    if (line.kind !== 'charge' || line.removed) continue;
+    if (
+      line.taxClassId === null ||
+      line.description === null ||
+      line.department === 'room' ||
+      line.department === 'tourist-tax'
+    ) {
+      throw new Error('invoiceLinesOf: a charge without what an invoice needs of it');
+    }
+    invoice.push({
+      kind: 'sale',
+      description: line.description,
+      groupName: INVOICE_WORDS.departments[line.department],
+      quantity: 1,
+      unitPrice: line.amount,
+      taxClassId: line.taxClassId,
+    });
+  }
+  return invoice;
 }

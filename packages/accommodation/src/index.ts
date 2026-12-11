@@ -15,7 +15,11 @@ export { rooms } from './infrastructure/db/tables/rooms.js';
 export { roomRatePlans } from './infrastructure/db/tables/room-rate-plans.js';
 export { roomReservations } from './infrastructure/db/tables/room-reservations.js';
 export { accommodationBillSettings } from './infrastructure/db/tables/bill-settings.js';
-export { stayBillLines, stayCharges } from './infrastructure/db/tables/stay-charges.js';
+export {
+  stayBillLines,
+  stayCharges,
+  stayInvoices,
+} from './infrastructure/db/tables/stay-charges.js';
 
 // Domain types.
 export {
@@ -67,6 +71,9 @@ export {
   type ReservationStatus,
   type ReservationStatusChange,
   type ReservationStatusEvent,
+  LEFT_UNPAID_KEY,
+  type LeftUnpaid,
+  UNPAID_REASON_MAX_LENGTH,
   formatReservationCode,
   holdsRoom,
   isExpected,
@@ -96,9 +103,15 @@ export {
   type BillPart,
   type BillTax,
   type GuestBill,
+  INVOICE_WORDS,
   isMovable,
   nightsCharged,
 } from './domain/guest-bill.js';
+export {
+  INVOICE_PAYMENT_METHODS,
+  type InvoicePaymentMethod,
+  type StayInvoice,
+} from './domain/stay-invoice.js';
 
 // Reads.
 export {
@@ -211,16 +224,25 @@ export {
 } from './services/room-state.js';
 export {
   type AddStayChargeError,
+  type BillAlreadyInvoicedError,
   type BillNotSetUpError,
   type GuestBillOfStay,
   type MoveBillLinesError,
   type ReadGuestBillError,
   type RemoveStayChargeError,
   type SetBillSettingsError,
+  type UnpaidStay,
   addStayCharge,
   getBillSettings,
   moveBillLines,
   readGuestBill,
+  readUnpaidStays,
   removeStayCharge,
   setBillSettings,
+  unpaidBills,
 } from './services/guest-bill.js';
+export {
+  type PaidStayBill,
+  type PayStayBillError,
+  payStayBill,
+} from './services/pay-stay-bill.js';

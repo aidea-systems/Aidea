@@ -1,7 +1,12 @@
 import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
 import { bigint, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
-import { businessUnitIdColumn, legalEntityIdColumn, taxClassIdColumn } from '../branded-ids.js';
+import {
+  accountIdColumn,
+  businessUnitIdColumn,
+  legalEntityIdColumn,
+  taxClassIdColumn,
+} from '../branded-ids.js';
 
 /**
  * `app.accommodation_bill_settings` — what a venue's bills need to
@@ -24,6 +29,8 @@ export const accommodationBillSettings = appSchema.table('accommodation_bill_set
   touristTaxSummerAmount: bigint('tourist_tax_summer_amount', { mode: 'bigint' }).notNull(),
   touristTaxWinterAmount: bigint('tourist_tax_winter_amount', { mode: 'bigint' }).notNull(),
   currency: text('currency').notNull(),
+  // Migration 0003: the liability account the tourist tax is owed to.
+  touristTaxAccountId: accountIdColumn('tourist_tax_account_id'),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

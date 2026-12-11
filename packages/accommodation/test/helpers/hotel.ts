@@ -1,22 +1,36 @@
+import { articleLookup, catalogModule } from '@bi/catalog';
 import {
+  type AccountId,
   type BusinessUnitId,
+  type CashRegisterId,
   type LegalEntityId,
   type RatePlanId,
   type RoomId,
   type RoomTypeId,
+  type StaffMemberId,
   type TaxClassId,
+  type TillRegisterId,
+  type TillShiftId,
   createModuleRegistry,
   isOk,
   money,
   parseBasisPoints,
+  parseBusinessPremisesCode,
+  parseCashRegisterCode,
   parseOib,
   runWithTenantContext,
 } from '@bi/core';
 import type { Database } from '@bi/db';
 import {
+  accountLookup,
+  cashRegisterLookup,
+  createAccount,
+  createBusinessPremises,
+  createCashRegister,
   createLegalEntity,
   createTaxClass,
   financialModule,
+  ledgerPosting,
   legalEntityLookup,
   taxClassLookup,
 } from '@bi/financial';
@@ -25,8 +39,22 @@ import {
   type Preset,
   businessUnitLookup,
   createBusinessUnit,
+  createStaffMember,
   orgModule,
+  parsePin,
+  staffSessionLookup,
+  startStaffSession,
 } from '@bi/org';
+import {
+  type FiscalizationPort,
+  type TillDeps,
+  attachTillRegister,
+  createReceiptIssuing,
+  createSimulatedFiscalization,
+  openTillShift,
+  setTillSettings,
+  tillModule,
+} from '@bi/till';
 import {
   type AccommodationDeps,
   accommodationModule,
@@ -38,14 +66,16 @@ import {
 import { ACC_TENANT_A, ACC_TENANT_B, ACC_USER_A, ACC_USER_B } from './test-tenants.js';
 
 /**
- * Fixtures for the accommodation integration tests: `financial` and
- * `org` wired in the way the composition root wires them, and a small
- * hotel built through the services. That is why both are
- * devDependencies of this package while its production code imports
- * only `@bi/org-api`.
+ * Fixtures for the accommodation integration tests: `financial`,
+ * `org`, `catalog` and `till` wired in the way the composition root
+ * wires them, and a small hotel built through their services. That is
+ * why all four are devDependencies of this package while its
+ * production code imports only the `-api` packages.
  */
 
 export const OIB_COMPANY = '18683136487';
+export const OIB_RECEPTIONIST = '34567890125';
+export const PIN = '4821';
 export const UNKNOWN_ID = '00000000-0000-0000-0000-000000099999';
 
 export type As = <T>(fn: () => Promise<T>) => Promise<T>;
@@ -54,7 +84,13 @@ export const asA: As = (fn) =>
 export const asB: As = (fn) =>
   runWithTenantContext({ tenantId: ACC_TENANT_B, userId: ACC_USER_B, roles: [] }, fn);
 
-const registry = createModuleRegistry([financialModule, orgModule, accommodationModule]);
+const registry = createModuleRegistry([
+  financialModule,
+  orgModule,
+  catalogModule,
+  tillModule,
+  accommodationModule,
+]);
 // The services under test never look at a unit's module switches (the
 // API guard does), so every industry gets an empty preset here.
 const presets: readonly Preset[] = INDUSTRIES.map((key) => ({ key, name: key, modules: [] }));
@@ -66,8 +102,38 @@ export function testClock(start: string): TestClock {
   return clock;
 }
 
-export function accommodationDeps(clock: TestClock): AccommodationDeps {
-  return { clock: clock.read, businessUnits: businessUnitLookup, taxClasses: taxClassLookup };
+/** The till's dependencies as `apps/api` supplies them, with the test's clock. */
+export function tillDeps(clock: TestClock, fiscalization?: FiscalizationPort): TillDeps {
+  return {
+    clock: clock.read,
+    businessUnits: businessUnitLookup,
+    staffSessions: staffSessionLookup,
+    legalEntities: legalEntityLookup,
+    accounts: accountLookup,
+    cashRegisters: cashRegisterLookup,
+    taxClasses: taxClassLookup,
+    articles: articleLookup,
+    ledger: ledgerPosting,
+    fiscalization: fiscalization ?? createSimulatedFiscalization({ clock: clock.read }),
+  };
+}
+
+/**
+ * Accommodation's dependencies as `apps/api` supplies them: the real
+ * lookups, and the till's own `ReceiptIssuing` built from the till's
+ * dependencies.
+ */
+export function accommodationDeps(
+  clock: TestClock,
+  fiscalization?: FiscalizationPort,
+): AccommodationDeps {
+  return {
+    clock: clock.read,
+    businessUnits: businessUnitLookup,
+    taxClasses: taxClassLookup,
+    accounts: accountLookup,
+    receipts: createReceiptIssuing(tillDeps(clock, fiscalization)),
+  };
 }
 
 export function must<T, E>(
@@ -216,7 +282,12 @@ export async function taxClass(
  */
 export type BillSetup = { accommodation: TaxClassId; drinks: TaxClassId; services: TaxClassId };
 
-export async function billSetup(db: Database, clock: TestClock, h: Hotel): Promise<BillSetup> {
+export async function billSetup(
+  db: Database,
+  clock: TestClock,
+  h: Hotel,
+  touristTaxAccountId?: AccountId,
+): Promise<BillSetup> {
   const accommodation = await taxClass(db, h.company, 'Accommodation', 1300);
   const drinks = await taxClass(db, h.company, 'Drinks', 2500, 300);
   const services = await taxClass(db, h.company, 'Services', 2500);
@@ -229,8 +300,157 @@ export async function billSetup(db: Database, clock: TestClock, h: Hotel): Promi
         departmentTaxClasses: { minibar: drinks, bar: drinks, laundry: services, other: services },
         touristTaxSummer: money(200n, 'EUR'),
         touristTaxWinter: money(133n, 'EUR'),
+        ...(touristTaxAccountId === undefined ? {} : { touristTaxAccountId }),
       }),
     ),
   );
   return { accommodation, drinks, services };
+}
+
+/** An account of a company's chart. */
+export async function account(
+  db: Database,
+  legalEntityId: LegalEntityId,
+  code: string,
+  accountType: 'asset' | 'liability' | 'revenue' | 'expense',
+): Promise<AccountId> {
+  return must(
+    `account ${code}`,
+    await asA(() =>
+      createAccount(db, { legalEntityId, code, name: `Account ${code}`, accountType }),
+    ),
+  ).id;
+}
+
+/** A staff member of the given units, with the fixture PIN. `oib: null` leaves it out. */
+export async function staffMember(
+  db: Database,
+  name: string,
+  oibRaw: string | null,
+  businessUnitIds: readonly BusinessUnitId[],
+): Promise<StaffMemberId> {
+  const pin = must('PIN', parsePin(PIN));
+  return must(
+    `staff member ${name}`,
+    await asA(() =>
+      createStaffMember(db, {
+        name,
+        pin,
+        businessUnitIds,
+        ...(oibRaw === null ? {} : { oib: must('OIB', parseOib(oibRaw)) }),
+      }),
+    ),
+  ).id;
+}
+
+/** Log a staff member in at a unit and return the session token. */
+export async function logIn(
+  db: Database,
+  clock: TestClock,
+  businessUnitId: BusinessUnitId,
+  staffMemberId: StaffMemberId,
+): Promise<string> {
+  const pin = must('PIN', parsePin(PIN));
+  const started = await asA(() =>
+    startStaffSession(db, { clock: clock.read }, { businessUnitId, staffMemberId, pin }),
+  );
+  return must('staff session', started).token;
+}
+
+/**
+ * The hotel's reception, ready to take a payment: the accounts the till
+ * posts to, the till's settings for the hotel, premises `POSL1` with
+ * register `1` attached to the hotel, a receptionist with an OIB who is
+ * logged in, and a shift she has opened on the register with 100.00 in
+ * the drawer.
+ *
+ *   1000 cash (the register's)   1200 card receivables
+ *   7500 revenue   2400 VAT   2410 consumption tax   2480 tourist tax owed
+ */
+export type Reception = {
+  cashRegisterId: CashRegisterId;
+  tillRegisterId: TillRegisterId;
+  shiftId: TillShiftId;
+  receptionist: StaffMemberId;
+  token: string;
+  accounts: {
+    cash: AccountId;
+    cardReceivables: AccountId;
+    revenue: AccountId;
+    vat: AccountId;
+    consumptionTax: AccountId;
+    touristTax: AccountId;
+  };
+};
+
+export async function reception(db: Database, clock: TestClock, h: Hotel): Promise<Reception> {
+  const deps = tillDeps(clock);
+  const accounts = {
+    cash: await account(db, h.company, '1000', 'asset'),
+    cardReceivables: await account(db, h.company, '1200', 'asset'),
+    revenue: await account(db, h.company, '7500', 'revenue'),
+    vat: await account(db, h.company, '2400', 'liability'),
+    consumptionTax: await account(db, h.company, '2410', 'liability'),
+    touristTax: await account(db, h.company, '2480', 'liability'),
+  };
+  must(
+    'till settings',
+    await asA(() =>
+      setTillSettings(db, deps, {
+        businessUnitId: h.hotel,
+        revenueAccountId: accounts.revenue,
+        vatAccountId: accounts.vat,
+        consumptionTaxAccountId: accounts.consumptionTax,
+        cardReceivablesAccountId: accounts.cardReceivables,
+      }),
+    ),
+  );
+  const premisesId = must(
+    'premises',
+    await asA(() =>
+      createBusinessPremises(db, {
+        legalEntityId: h.company,
+        code: must('premises code', parseBusinessPremisesCode('POSL1')),
+        name: 'Hotel Dunav',
+        address: { street: 'Obala 1', postalCode: '32000', city: 'Vukovar', country: 'HR' },
+      }),
+    ),
+  ).id;
+  const cashRegisterId = must(
+    'cash register',
+    await asA(() =>
+      createCashRegister(db, {
+        businessPremisesId: premisesId,
+        code: must('register code', parseCashRegisterCode('1')),
+        name: 'Reception',
+        currency: 'EUR',
+        linkedAccountId: accounts.cash,
+      }),
+    ),
+  ).id;
+  const register = must(
+    'till register',
+    await asA(() => attachTillRegister(db, deps, { businessUnitId: h.hotel, cashRegisterId })),
+  );
+  const receptionist = await staffMember(db, 'Marta', OIB_RECEPTIONIST, [h.hotel]);
+  const token = await logIn(db, clock, h.hotel, receptionist);
+  const shift = must(
+    'till shift',
+    await asA(() =>
+      openTillShift(db, deps, {
+        businessUnitId: h.hotel,
+        staffSessionToken: token,
+        tillRegisterId: register.id,
+        openingFloat: 10000n,
+      }),
+    ),
+  );
+  return {
+    cashRegisterId,
+    tillRegisterId: register.id,
+    shiftId: shift.id,
+    receptionist,
+    token,
+    accounts,
+  };
 }

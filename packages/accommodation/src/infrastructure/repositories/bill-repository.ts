@@ -1,9 +1,12 @@
 import type {
+  AccountId,
   BusinessUnitId,
   LegalEntityId,
   Money,
+  ReceiptId,
   RoomReservationId,
   StayChargeId,
+  StayInvoiceId,
   TaxClassId,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
@@ -15,8 +18,13 @@ import {
   type StayCharge,
   rowToStayCharge,
 } from '../../domain/stay-charge.js';
+import {
+  type InvoicePaymentMethod,
+  type StayInvoice,
+  rowToStayInvoice,
+} from '../../domain/stay-invoice.js';
 import { accommodationBillSettings } from '../db/tables/bill-settings.js';
-import { stayBillLines, stayCharges } from '../db/tables/stay-charges.js';
+import { stayBillLines, stayCharges, stayInvoices } from '../db/tables/stay-charges.js';
 
 // ---------------------------------------------------------------------------
 // Settings.
@@ -44,6 +52,7 @@ export type BillSettingsData = {
   departmentTaxClasses: Record<ChargeDepartment, TaxClassId | null>;
   touristTaxSummer: Money;
   touristTaxWinter: Money;
+  touristTaxAccountId: AccountId | null;
   metadata: Record<string, unknown>;
 };
 
@@ -63,6 +72,7 @@ export async function writeBillSettings(
     touristTaxSummerAmount: data.touristTaxSummer.amount,
     touristTaxWinterAmount: data.touristTaxWinter.amount,
     currency: data.touristTaxSummer.currency,
+    touristTaxAccountId: data.touristTaxAccountId,
     metadata: data.metadata,
   };
   const written = await tx
@@ -197,4 +207,87 @@ export async function writeBillOfLine(
       target: [stayBillLines.reservationId, stayBillLines.lineKey],
       set: { bill: data.bill, updatedAt: sql`now()` },
     });
+}
+
+// ---------------------------------------------------------------------------
+// Invoices.
+// ---------------------------------------------------------------------------
+
+/** The invoices of a stay, bill A before bill B. */
+export async function listStayInvoices(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  reservationId: RoomReservationId,
+): Promise<StayInvoice[]> {
+  const rows = await tx
+    .select()
+    .from(stayInvoices)
+    .where(
+      and(
+        eq(stayInvoices.businessUnitId, businessUnitId),
+        eq(stayInvoices.reservationId, reservationId),
+      ),
+    )
+    .orderBy(asc(stayInvoices.bill));
+  return rows.map(rowToStayInvoice);
+}
+
+/** The invoice a request with this client request id made in this business unit, or `null`. */
+export async function findStayInvoiceByClientRequestId(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  clientRequestId: string,
+): Promise<StayInvoice | null> {
+  const rows = await tx
+    .select()
+    .from(stayInvoices)
+    .where(
+      and(
+        eq(stayInvoices.businessUnitId, businessUnitId),
+        eq(stayInvoices.clientRequestId, clientRequestId),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  return row ? rowToStayInvoice(row) : null;
+}
+
+/**
+ * An id for an invoice that is about to be written. Asked of Postgres
+ * first because the till's receipt names the invoice as the document
+ * it is for, and is issued before the row that it names.
+ */
+export async function newStayInvoiceId(tx: TenantTx): Promise<StayInvoiceId> {
+  const rows = await tx.execute(sql`select gen_random_uuid() as id`);
+  const id = rows[0]?.id;
+  if (typeof id !== 'string') throw new Error('newStayInvoiceId: no id came back');
+  return id as StayInvoiceId;
+}
+
+/** Record that a bill was paid with this receipt. **The caller holds the reservation's row.** */
+export async function insertStayInvoice(
+  tx: TenantTx,
+  data: {
+    id: StayInvoiceId;
+    tenantId: string;
+    businessUnitId: BusinessUnitId;
+    reservationId: RoomReservationId;
+    bill: BillNumber;
+    receiptId: ReceiptId;
+    receiptNumber: string;
+    issuedAt: Date;
+    total: Money;
+    paymentMethod: InvoicePaymentMethod;
+    clientRequestId: string;
+    createdBy: string;
+  },
+): Promise<StayInvoice> {
+  const { total, ...rest } = data;
+  const inserted = await tx
+    .insert(stayInvoices)
+    .values({ ...rest, totalAmount: total.amount, currency: total.currency })
+    .returning();
+  const row = inserted[0];
+  if (!row) throw new Error('insertStayInvoice: returning() yielded no row');
+  return rowToStayInvoice(row);
 }

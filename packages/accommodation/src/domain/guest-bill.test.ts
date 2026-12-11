@@ -11,11 +11,14 @@ import { touristTaxPerPerson } from './bill-settings.js';
 import {
   BILL_LINE_KEY_PATTERN,
   type BillRates,
+  type GuestBillInput,
   buildGuestBill,
   chargeKey,
+  invoiceLinesOf,
   isMovable,
   nightKey,
   nightsCharged,
+  pricedBillLines,
   touristTaxKey,
 } from './guest-bill.js';
 import type { Reservation } from './reservation.js';
@@ -45,10 +48,11 @@ const stay = (status: Reservation['status'], overrides: Partial<Reservation> = {
   ({
     status,
     arrival: day('2026-12-10'),
+    departure: day('2026-12-13'),
     adults: 2,
     rate: eur(11800n),
     ...overrides,
-  }) as Pick<Reservation, 'status' | 'arrival' | 'adults' | 'rate'>;
+  }) as Pick<Reservation, 'status' | 'arrival' | 'departure' | 'adults' | 'rate'>;
 
 let sequence = 0;
 const uuid = (n: number) =>
@@ -110,15 +114,24 @@ describe('the nights a stay is charged for', () => {
     }
   });
 
-  it('are every night from the arrival to tonight for a guest in the house', () => {
+  it('are every booked night to tonight for a guest in the house', () => {
     expect(nights('in-house', '2026-12-10', null)).toEqual(['2026-12-10']);
-    expect(nights('in-house', '2026-12-12', null)).toEqual([
+    const threeNights = ['2026-12-10', '2026-12-11', '2026-12-12'];
+    // The last evening: tonight is booked, and counts.
+    expect(nights('in-house', '2026-12-12', null)).toEqual(threeNights);
+    // The morning of departure: still in the house, and tonight is not theirs.
+    expect(nights('in-house', '2026-12-13', null)).toEqual(threeNights);
+  });
+
+  it('are the nights already slept for a guest who has stayed past the departure date', () => {
+    // Booked to the 13th, still there on the 15th: the 13th and the 14th were slept.
+    expect(nights('in-house', '2026-12-15', null)).toEqual([
       '2026-12-10',
       '2026-12-11',
       '2026-12-12',
+      '2026-12-13',
+      '2026-12-14',
     ]);
-    // Past the date they were to leave: a guest who stays, pays.
-    expect(nights('in-house', '2026-12-15', null)).toHaveLength(6);
   });
 
   it('are the nights stayed once the guest has left, and at least one', () => {
@@ -279,6 +292,118 @@ describe('a guest’s bill', () => {
     expect(() => bill({ settings: { ...settings, touristTaxWinter: money(133n, 'USD') } })).toThrow(
       /tourist tax in USD/,
     );
+  });
+});
+
+describe('the lines of an invoice', () => {
+  const inputOf = (overrides: Partial<GuestBillInput> = {}): GuestBillInput => ({
+    reservation: stay('checked-out'),
+    today: day('2026-12-20'),
+    checkedOutOn: day('2026-12-13'),
+    settings,
+    charges: [],
+    onSecondBill: new Set(),
+    ...overrides,
+  });
+  const invoice = (input: GuestBillInput, billNumber: 1 | 2 = 1) =>
+    invoiceLinesOf(pricedBillLines(input), billNumber, 'Standard Double');
+
+  it('are the room nights as one line, the tourist tax per person-night, and each charge', () => {
+    const minibar = charge('minibar', 1000n, DRINKS);
+    const laundry = charge('laundry', 1500n, SERVICES, '2026-12-12');
+    expect(invoice(inputOf({ charges: [minibar, laundry] }))).toEqual([
+      {
+        kind: 'sale',
+        description: 'Noćenje, Standard Double',
+        groupName: 'Smještaj',
+        quantity: 3,
+        unitPrice: eur(11800n),
+        taxClassId: ROOM,
+      },
+      // Two adults for three nights at 1.33.
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba',
+        quantity: 6,
+        unitAmount: eur(133n),
+      },
+      {
+        kind: 'sale',
+        description: 'A minibar charge',
+        groupName: 'Minibar',
+        quantity: 1,
+        unitPrice: eur(1000n),
+        taxClassId: DRINKS,
+      },
+      {
+        kind: 'sale',
+        description: 'A laundry charge',
+        groupName: 'Praonica rublja',
+        quantity: 1,
+        unitPrice: eur(1500n),
+        taxClassId: SERVICES,
+      },
+    ]);
+  });
+
+  it('leave out a charge that was taken off, and add up to the bill', () => {
+    const wrong = charge('minibar', 1000n, DRINKS);
+    const kept = charge('bar', 450n, DRINKS);
+    const input = inputOf({ charges: [wrong, kept, removalOf(wrong)] });
+    const lines = invoice(input);
+    expect(lines.map((l) => l.description)).toEqual([
+      'Noćenje, Standard Double',
+      'Turistička pristojba',
+      'A bar charge',
+    ]);
+    const total = lines.reduce(
+      (sum, l) =>
+        sum + BigInt(l.quantity) * (l.kind === 'sale' ? l.unitPrice : l.unitAmount).amount,
+      0n,
+    );
+    expect(total).toBe(cents(buildGuestBill({ ...input, rates: RATES }).total));
+  });
+
+  it('have one tourist tax line per amount, and only the lines of the bill asked for', () => {
+    // Two nights either side of 1 April: 1.33 a person, then 2.00.
+    const acrossTheSeasons = inputOf({
+      reservation: stay('checked-out', {
+        arrival: day('2027-03-31'),
+        departure: day('2027-04-02'),
+      }),
+      today: day('2027-04-10'),
+      checkedOutOn: day('2027-04-02'),
+    });
+    expect(invoice(acrossTheSeasons).filter((l) => l.kind === 'tourist-tax')).toEqual([
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba',
+        quantity: 2,
+        unitAmount: eur(133n),
+      },
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba',
+        quantity: 2,
+        unitAmount: eur(200n),
+      },
+    ]);
+
+    // The company pays the room; the guest's bill has the tourist tax and the minibar.
+    const minibar = charge('minibar', 1000n, DRINKS);
+    const split = inputOf({
+      charges: [minibar],
+      onSecondBill: new Set(['night:2026-12-10', 'night:2026-12-11', 'night:2026-12-12']),
+    });
+    expect(invoice(split, 2).map((l) => [l.description, l.quantity])).toEqual([
+      ['Noćenje, Standard Double', 3],
+    ]);
+    expect(invoice(split, 1).map((l) => [l.description, l.quantity])).toEqual([
+      ['Turistička pristojba', 6],
+      ['A minibar charge', 1],
+    ]);
+    // A bill with nothing on it has nothing to invoice.
+    expect(invoice(inputOf({ reservation: stay('cancelled') }))).toEqual([]);
   });
 });
 

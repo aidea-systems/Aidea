@@ -260,16 +260,25 @@ importers:
       '@bi/org-api':
         specifier: workspace:*
         version: link:../org-api
+      '@bi/till-api':
+        specifier: workspace:*
+        version: link:../till-api
       drizzle-orm:
         specifier: ^0.36.0
         version: 0.36.4(@types/react@19.3.3)(postgres@3.4.9)(react@19.3.1)
     devDependencies:
+      '@bi/catalog':
+        specifier: workspace:*
+        version: link:../catalog
       '@bi/financial':
         specifier: workspace:*
         version: link:../financial
       '@bi/org':
         specifier: workspace:*
         version: link:../org
+      '@bi/till':
+        specifier: workspace:*
+        version: link:../till
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.17

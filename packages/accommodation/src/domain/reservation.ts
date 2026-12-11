@@ -157,6 +157,53 @@ export function statusHistoryOf(metadata: Record<string, unknown>): ReservationS
   });
 }
 
+/**
+ * The key in `metadata` that marks a stay which ended with something
+ * still to invoice: `{ at, by, reason }`, where `reason` is what the
+ * reception said when the guest left without paying, or `null` when
+ * one of two bills was paid and the other was not. Removed when the
+ * last bill is invoiced. It is what the front desk's list of unpaid
+ * stays is read by.
+ */
+export const LEFT_UNPAID_KEY = 'left_unpaid';
+
+/** What `metadata.left_unpaid` holds. */
+export type LeftUnpaid = {
+  readonly at: string;
+  readonly by: string;
+  readonly reason: string | null;
+};
+
+/** Longest reason for leaving without paying. Kept in `metadata`, so only the application holds it. */
+export const UNPAID_REASON_MAX_LENGTH = 200;
+
+/** The mark a stay carries when it ended with something still to invoice, or `null`. */
+export function leftUnpaidOf(metadata: Record<string, unknown>): LeftUnpaid | null {
+  const raw = metadata[LEFT_UNPAID_KEY];
+  if (raw === undefined) return null;
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('reservation: metadata.left_unpaid is not an object');
+  }
+  const r = raw as Record<string, unknown>;
+  if (
+    typeof r.at !== 'string' ||
+    typeof r.by !== 'string' ||
+    (r.reason !== null && typeof r.reason !== 'string')
+  ) {
+    throw new Error('reservation: metadata.left_unpaid is malformed');
+  }
+  return { at: r.at, by: r.by, reason: r.reason };
+}
+
+/** A new `metadata` with the mark set, or with it removed when `mark` is `null`. Pure. */
+export function metadataWithLeftUnpaid(
+  metadata: Record<string, unknown>,
+  mark: LeftUnpaid | null,
+): Record<string, unknown> {
+  const { [LEFT_UNPAID_KEY]: _old, ...rest } = metadata;
+  return mark === null ? rest : { ...rest, [LEFT_UNPAID_KEY]: mark };
+}
+
 /** A new `metadata` with one more status event. Pure; the input is not changed. */
 export function metadataWithStatusEvent(
   metadata: Record<string, unknown>,

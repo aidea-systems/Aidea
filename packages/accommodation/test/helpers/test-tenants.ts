@@ -24,17 +24,19 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * Removes every row the accommodation test tenants own. Runs as the
  * superuser because the application roles have no DELETE (ADR 0009).
  *
- * Children first: a bill's charges and moved lines reference
- * reservations; reservations reference rooms, room types and rate
- * plans; rooms reference room types; all of them reference business
- * units, which reference legal entities. One transaction, so the
- * deferred foreign keys between `parties` and `legal_entities` validate
- * once at COMMIT against the emptied tables.
+ * Children first: a stay's invoices, charges and moved lines reference
+ * reservations, and an invoice a receipt; reservations reference rooms,
+ * room types and rate plans; rooms reference room types. Then the
+ * till's tables, the ledger, org's staff and units, and the financial
+ * fixtures, in the order packages/till uses. One transaction, so the
+ * deferred triggers and foreign keys validate once at COMMIT against
+ * the emptied tables.
  */
 export async function cleanupAccommodationTestData(superuserDb: Database): Promise<void> {
   const tenantList = `('${ACC_TENANT_A}', '${ACC_TENANT_B}')`;
   await superuserDb.transaction(async (tx) => {
     for (const table of [
+      'stay_invoices',
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
@@ -42,9 +44,26 @@ export async function cleanupAccommodationTestData(superuserDb: Database): Promi
       'rooms',
       'room_rate_plans',
       'room_types',
+      'receipt_taxes',
+      'receipt_lines',
+      'receipts',
+      'till_cash_movements',
+      'till_shifts',
+      'till_register_years',
+      'till_registers',
+      'till_settings',
+      'transaction_legs',
+      'transactions',
+      'staff_sessions',
+      'staff_business_units',
+      'staff_members',
       'business_unit_modules',
       'business_units',
+      'cash_registers',
+      'business_premises',
       'tax_classes',
+      'periods',
+      'accounts',
       'party_tax_ids',
       'parties',
       'legal_entities',

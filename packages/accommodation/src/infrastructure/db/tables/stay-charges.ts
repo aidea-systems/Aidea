@@ -3,8 +3,10 @@ import { sql } from 'drizzle-orm';
 import { bigint, date, primaryKey, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import {
   businessUnitIdColumn,
+  receiptIdColumn,
   roomReservationIdColumn,
   stayChargeIdColumn,
+  stayInvoiceIdColumn,
   taxClassIdColumn,
 } from '../branded-ids.js';
 
@@ -62,3 +64,27 @@ export const stayBillLines = appSchema.table(
   },
   (table) => [primaryKey({ columns: [table.reservationId, table.lineKey] })],
 );
+
+/**
+ * `app.stay_invoices` — which receipt of the till a bill of a stay
+ * became when it was paid. Insert-only. See migration 0003 and
+ * docs/modules/accommodation.md, "StayInvoice".
+ */
+export const stayInvoices = appSchema.table('stay_invoices', {
+  id: stayInvoiceIdColumn('id').primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  businessUnitId: businessUnitIdColumn('business_unit_id').notNull(),
+  reservationId: roomReservationIdColumn('reservation_id').notNull(),
+  bill: smallint('bill').notNull(),
+  receiptId: receiptIdColumn('receipt_id').notNull(),
+  receiptNumber: text('receipt_number').notNull(),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+  totalAmount: bigint('total_amount', { mode: 'bigint' }).notNull(),
+  currency: text('currency').notNull(),
+  paymentMethod: text('payment_method').notNull(),
+  clientRequestId: uuid('client_request_id').notNull(),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});

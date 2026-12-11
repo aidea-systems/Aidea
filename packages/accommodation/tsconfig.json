@@ -18,6 +18,9 @@
     },
     {
       "path": "../org-api"
+    },
+    {
+      "path": "../till-api"
     }
   ]
 }

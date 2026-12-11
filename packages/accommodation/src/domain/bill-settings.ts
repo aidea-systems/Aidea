@@ -1,4 +1,5 @@
 import {
+  type AccountId,
   type BusinessUnitId,
   type LegalEntityId,
   type Money,
@@ -28,6 +29,11 @@ export type BillSettings = {
   readonly touristTaxSummer: Money;
   /** For the rest of the year. */
   readonly touristTaxWinter: Money;
+  /**
+   * The liability account the tourist tax is owed to, or `null`. A bill
+   * with tourist tax on it cannot be invoiced without it.
+   */
+  readonly touristTaxAccountId: AccountId | null;
   readonly metadata: Record<string, unknown>;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -51,6 +57,7 @@ export function rowToBillSettings(
     },
     touristTaxSummer: money(row.touristTaxSummerAmount, currency),
     touristTaxWinter: money(row.touristTaxWinterAmount, currency),
+    touristTaxAccountId: row.touristTaxAccountId,
     metadata: row.metadata,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

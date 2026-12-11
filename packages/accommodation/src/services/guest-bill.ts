@@ -1,6 +1,8 @@
 import {
+  type AccountId,
   type BusinessUnitId,
   type Money,
+  type ReceiptId,
   type Result,
   type RoomReservationId,
   type StayChargeId,
@@ -8,6 +10,7 @@ import {
   err,
   getCurrentTenantContext,
   isOk,
+  isPositive,
   isValidUuid,
   localCalendarDateOf,
   money,
@@ -19,13 +22,20 @@ import type { BusinessUnitSummary } from '@bi/org-api';
 import type { BillSettings } from '../domain/bill-settings.js';
 import {
   type BillNumber,
+  type BillPart,
   type BillRates,
   type GuestBill,
+  type GuestBillInput,
+  type PricedBillLine,
   buildGuestBill,
   isMovable,
+  pricedBillLines,
 } from '../domain/guest-bill.js';
+import { sumOf } from '../domain/money-sum.js';
 import type { ReservationStatus } from '../domain/reservation.js';
+import { type LeftUnpaid, leftUnpaidOf } from '../domain/reservation.js';
 import { CHARGE_DEPARTMENTS, type ChargeDepartment } from '../domain/stay-charge.js';
+import type { StayInvoice } from '../domain/stay-invoice.js';
 import {
   findBillSettings,
   findStayChargeByClientRequestId,
@@ -33,12 +43,14 @@ import {
   isStayChargeRequestRaceViolation,
   listSecondBillKeys,
   listStayCharges,
+  listStayInvoices,
   writeBillOfLine,
   writeBillSettings,
 } from '../infrastructure/repositories/bill-repository.js';
 import {
   type ReservationDetails,
   findReservationDetails,
+  listStaysLeftUnpaid,
   lockReservationById,
 } from '../infrastructure/repositories/reservation-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
@@ -53,8 +65,8 @@ import {
  * lines to a second bill, and the venue's settings it is worked out
  * from (docs/modules/accommodation.md, "The guest's bill"; ADR 0025).
  *
- * **Nothing here issues an invoice, takes a payment or posts to the
- * ledger.** That is the next step, through the till.
+ * Nothing here issues an invoice. Paying a bill is `payStayBill`, which
+ * has the till issue it.
  */
 
 /**
@@ -74,18 +86,49 @@ export type GuestBillOfStay = {
   /** The venue's own calendar date the bill was worked out for. */
   readonly today: Date;
   readonly bill: GuestBill;
+  /** The invoices of its bills: the receipts of the till it was paid with. Bill A before bill B. */
+  readonly invoices: readonly StayInvoice[];
   /** The departments a charge can be added under at this venue: those with a tax class. */
   readonly chargeableDepartments: readonly ChargeDepartment[];
 };
 
-/** Work the bill of one stay out, inside the caller's transaction. */
-async function billOfStay(
+/**
+ * The bills of a stay that have something on them and no invoice: what
+ * is still to be paid. A bill with nothing on it is settled as it is.
+ */
+export function unpaidBills(stay: Pick<GuestBillOfStay, 'bill' | 'invoices'>): BillPart[] {
+  return stay.bill.bills.filter(
+    (part) =>
+      isPositive(part.total) && !stay.invoices.some((invoice) => invoice.bill === part.bill),
+  );
+}
+
+/** A stay's bill with what an invoice is made from. */
+export type LoadedBill = {
+  readonly stay: GuestBillOfStay;
+  readonly lines: readonly PricedBillLine[];
+  readonly settings: BillSettings;
+};
+
+/**
+ * Work the bill of one stay out, inside the caller's transaction.
+ *
+ * `asCheckedOutOn` asks for the bill as it will be if the guest, who is
+ * still in the house, is checked out on that date: the nights are then
+ * the nights stayed. It is what a payment and a check-out look at
+ * before they write.
+ */
+export async function loadBill(
   tx: TenantTx,
-  deps: AccommodationDeps,
+  deps: Pick<AccommodationDeps, 'clock' | 'taxClasses'>,
   unit: BusinessUnitSummary,
   details: ReservationDetails,
-): Promise<Result<GuestBillOfStay, BillNotSetUpError>> {
-  const { reservation } = details;
+  options: { asCheckedOutOn?: Date } = {},
+): Promise<Result<LoadedBill, BillNotSetUpError>> {
+  const reservation =
+    options.asCheckedOutOn === undefined
+      ? details.reservation
+      : { ...details.reservation, status: 'checked-out' as const };
   const settings = await findBillSettings(tx, unit.id);
   if (settings === null) {
     return err({ kind: 'BillNotSetUp', businessUnitId: unit.id, reason: 'no_settings' });
@@ -104,25 +147,41 @@ async function billOfStay(
   }
 
   const today = localCalendarDateOf(deps.clock(), unit.timeZone);
-  return ok({
-    reservation: details,
+  const input: GuestBillInput = {
+    reservation,
     today,
-    bill: buildGuestBill({
-      reservation,
+    checkedOutOn:
+      options.asCheckedOutOn ??
+      (reservation.checkedOutAt === null
+        ? null
+        : localCalendarDateOf(reservation.checkedOutAt, unit.timeZone)),
+    settings,
+    charges,
+    onSecondBill: await listSecondBillKeys(tx, reservation.id),
+  };
+  return ok({
+    stay: {
+      reservation: details,
       today,
-      checkedOutOn:
-        reservation.checkedOutAt === null
-          ? null
-          : localCalendarDateOf(reservation.checkedOutAt, unit.timeZone),
-      settings,
-      charges,
-      onSecondBill: await listSecondBillKeys(tx, reservation.id),
-      rates,
-    }),
-    chargeableDepartments: CHARGE_DEPARTMENTS.filter(
-      (department) => settings.departmentTaxClasses[department] !== null,
-    ),
+      bill: buildGuestBill({ ...input, rates }),
+      invoices: await listStayInvoices(tx, unit.id, reservation.id),
+      chargeableDepartments: CHARGE_DEPARTMENTS.filter(
+        (department) => settings.departmentTaxClasses[department] !== null,
+      ),
+    },
+    lines: pricedBillLines(input),
+    settings,
   });
+}
+
+async function billOfStay(
+  tx: TenantTx,
+  deps: AccommodationDeps,
+  unit: BusinessUnitSummary,
+  details: ReservationDetails,
+): Promise<Result<GuestBillOfStay, BillNotSetUpError>> {
+  const loaded = await loadBill(tx, deps, unit, details);
+  return isOk(loaded) ? ok(loaded.value.stay) : err(loaded.error);
 }
 
 export type ReadGuestBillError =
@@ -293,6 +352,14 @@ export async function addStayCharge(
   }
 }
 
+/** A bill of the stay has been paid: nothing on it changes, and nothing moves to or from it. */
+export type BillAlreadyInvoicedError = {
+  kind: 'BillAlreadyInvoiced';
+  id: RoomReservationId;
+  bill: BillNumber;
+  receiptId: ReceiptId;
+};
+
 /**
  * Why a charge was not taken off.
  *
@@ -301,6 +368,9 @@ export async function addStayCharge(
  *   - `ChargeAlreadyRemoved`: a charge is taken off once.
  *   - `ChargeNotAllowed`: only while the guest is in the house or after
  *     check-out.
+ *   - `BillAlreadyInvoiced`: the bill the charge is on has been paid.
+ *     An invoiced bill does not move; the invoice would have to be
+ *     cancelled first.
  */
 export type RemoveStayChargeError =
   | BusinessUnitGateError
@@ -309,7 +379,8 @@ export type RemoveStayChargeError =
   | { kind: 'StayChargeNotFound'; id: StayChargeId }
   | { kind: 'NotACharge'; id: StayChargeId }
   | { kind: 'ChargeAlreadyRemoved'; id: StayChargeId }
-  | { kind: 'ChargeNotAllowed'; id: RoomReservationId; status: ReservationStatus };
+  | { kind: 'ChargeNotAllowed'; id: RoomReservationId; status: ReservationStatus }
+  | BillAlreadyInvoicedError;
 
 /**
  * Take a charge off a stay's bill. **Nothing is deleted**: a second
@@ -348,6 +419,19 @@ export async function removeStayCharge(
     if (charges.some((c) => c.removesChargeId === chargeId)) {
       return err({ kind: 'ChargeAlreadyRemoved', id: chargeId });
     }
+    const onSecond = await listSecondBillKeys(tx, reservationId);
+    const billOfCharge: BillNumber = onSecond.has(`charge:${chargeId.toLowerCase()}`) ? 2 : 1;
+    const invoiced = (await listStayInvoices(tx, businessUnitId, reservationId)).find(
+      (invoice) => invoice.bill === billOfCharge,
+    );
+    if (invoiced !== undefined) {
+      return err({
+        kind: 'BillAlreadyInvoiced',
+        id: reservationId,
+        bill: billOfCharge,
+        receiptId: invoiced.receiptId,
+      });
+    }
 
     await insertStayCharge(tx, {
       tenantId: ctx.tenantId,
@@ -373,13 +457,16 @@ export async function removeStayCharge(
  *   - `BillLinesNotMovable`: the reservation is cancelled or a no-show.
  *   - `UnknownBillLine`: `key` names no line of this bill that can be
  *     moved. A removal cannot: it goes with its charge.
+ *   - `BillAlreadyInvoiced`: a line would leave a bill that has been
+ *     paid, or join one.
  */
 export type MoveBillLinesError =
   | BusinessUnitGateError
   | ReservationNotFoundError
   | BillNotSetUpError
   | { kind: 'BillLinesNotMovable'; id: RoomReservationId; status: ReservationStatus }
-  | { kind: 'UnknownBillLine'; key: string };
+  | { kind: 'UnknownBillLine'; key: string }
+  | BillAlreadyInvoicedError;
 
 /**
  * Move lines of a stay's bill to its second bill, or back to the first
@@ -415,6 +502,23 @@ export async function moveBillLines(
     const movable = new Set(current.value.bill.lines.filter(isMovable).map((line) => line.key));
     const unknown = input.lines.find((key) => !movable.has(key));
     if (unknown !== undefined) return err({ kind: 'UnknownBillLine', key: unknown });
+    // Nothing leaves a bill that has been paid, and nothing joins one.
+    const from = new Set(
+      current.value.bill.lines.filter((line) => input.lines.includes(line.key)).map((l) => l.bill),
+    );
+    const touched = current.value.invoices.find(
+      (invoice) =>
+        (from.has(invoice.bill) && invoice.bill !== input.bill) ||
+        (invoice.bill === input.bill && [...from].some((bill) => bill !== input.bill)),
+    );
+    if (touched !== undefined) {
+      return err({
+        kind: 'BillAlreadyInvoiced',
+        id: reservationId,
+        bill: touched.bill,
+        receiptId: touched.receiptId,
+      });
+    }
 
     for (const lineKey of new Set(input.lines)) {
       await writeBillOfLine(tx, {
@@ -441,12 +545,21 @@ export const getBillSettings = findBillSettings;
  *   - `TaxClassInactive`: a deactivated class cannot be chosen.
  *   - `InvalidTouristTax`: an amount below zero, or the two amounts in
  *     different currencies.
+ *   - `TouristTaxAccountNotUsable`: the account the tourist tax is owed
+ *     to must be an active, postable liability account of the venue's
+ *     legal entity. The tax is collected for the tourist board: in a
+ *     revenue account it would show as the hotel's own takings.
  */
 export type SetBillSettingsError =
   | BusinessUnitGateError
   | { kind: 'TaxClassNotFound'; id: TaxClassId }
   | { kind: 'TaxClassInactive'; id: TaxClassId }
-  | { kind: 'InvalidTouristTax' };
+  | { kind: 'InvalidTouristTax' }
+  | {
+      kind: 'TouristTaxAccountNotUsable';
+      id: AccountId;
+      reason: 'not_found' | 'inactive' | 'not_postable' | 'not_a_liability';
+    };
 
 /**
  * Create a venue's bill settings or replace them whole
@@ -469,6 +582,8 @@ export async function setBillSettings(
     touristTaxSummer: Money;
     /** Per person per night, for the rest of the year. */
     touristTaxWinter: Money;
+    /** Where the tourist tax is owed to. Left out: none, and a bill with tourist tax cannot be invoiced. */
+    touristTaxAccountId?: AccountId | null;
     metadata?: Record<string, unknown>;
   },
 ): Promise<Result<BillSettings, SetBillSettingsError>> {
@@ -501,6 +616,18 @@ export async function setBillSettings(
       }
       if (!taxClass.isActive) return err({ kind: 'TaxClassInactive', id });
     }
+    const touristTaxAccountId = input.touristTaxAccountId ?? null;
+    if (touristTaxAccountId !== null) {
+      const account = await deps.accounts.findAccount(tx, touristTaxAccountId);
+      const refuse = (reason: 'not_found' | 'inactive' | 'not_postable' | 'not_a_liability') =>
+        err({ kind: 'TouristTaxAccountNotUsable' as const, id: touristTaxAccountId, reason });
+      if (account === null || account.legalEntityId !== unit.legalEntityId) {
+        return refuse('not_found');
+      }
+      if (!account.isActive) return refuse('inactive');
+      if (!account.isPostable) return refuse('not_postable');
+      if (account.accountType !== 'liability') return refuse('not_a_liability');
+    }
 
     return ok(
       await writeBillSettings(tx, {
@@ -511,8 +638,62 @@ export async function setBillSettings(
         departmentTaxClasses,
         touristTaxSummer,
         touristTaxWinter,
+        touristTaxAccountId,
         metadata: input.metadata ?? {},
       }),
     );
   });
+}
+
+// ---------------------------------------------------------------------------
+// Stays that ended with something still to invoice.
+// ---------------------------------------------------------------------------
+
+/** A stay that has ended and has a bill with something on it and no invoice. */
+export type UnpaidStay = {
+  readonly reservation: ReservationDetails;
+  /** What its unpaid bills come to. */
+  readonly owed: Money;
+  /** The bills still to pay: 1 is A, 2 is B. */
+  readonly bills: readonly BillNumber[];
+  /** When the guest left, by whom, and what the reception said if they left without paying at all. */
+  readonly left: LeftUnpaid;
+};
+
+/**
+ * The stays of a venue that ended with something still to invoice
+ * (docs/modules/accommodation.md, "Checking out with a bill"), the one
+ * that left first at the top. So that a company's stay, or a guest who
+ * left without paying, is not forgotten.
+ *
+ * A stay is marked when it ends with something unpaid; whether it still
+ * has is worked out here, because a charge can be taken off afterwards.
+ * An empty list when the venue has no bill settings: it has no bills.
+ */
+export async function readUnpaidStays(
+  tx: TenantTx,
+  deps: AccommodationDeps,
+  businessUnitId: BusinessUnitId,
+): Promise<UnpaidStay[]> {
+  const unit = await deps.businessUnits.findBusinessUnit(tx, businessUnitId);
+  if (unit === null) return [];
+  const unpaid: UnpaidStay[] = [];
+  for (const details of await listStaysLeftUnpaid(tx, businessUnitId)) {
+    const left = leftUnpaidOf(details.reservation.metadata);
+    const bill = await billOfStay(tx, deps, unit, details);
+    if (left === null || !isOk(bill)) continue;
+    const bills = unpaidBills(bill.value);
+    const first = bills[0];
+    if (first === undefined) continue;
+    unpaid.push({
+      reservation: details,
+      owed: sumOf(
+        first.total.currency,
+        bills.map((part) => part.total),
+      ),
+      bills: bills.map((part) => part.bill),
+      left,
+    });
+  }
+  return unpaid;
 }

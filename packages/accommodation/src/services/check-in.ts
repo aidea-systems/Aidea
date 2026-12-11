@@ -1,5 +1,6 @@
 import {
   type BusinessUnitId,
+  type Money,
   type Result,
   type RoomId,
   type RoomReservationId,
@@ -11,9 +12,11 @@ import {
   ok,
 } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
+import { sumOf } from '../domain/money-sum.js';
 import {
   type ReservationStatus,
   checkCheckIn,
+  metadataWithLeftUnpaid,
   metadataWithStatusEvent,
 } from '../domain/reservation.js';
 import {
@@ -31,6 +34,7 @@ import {
 } from '../infrastructure/repositories/room-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
 import type { ReservationNotFoundError } from './change-reservation.js';
+import { loadBill, unpaidBills } from './guest-bill.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -154,13 +158,19 @@ export async function checkInGuest(
 }
 
 /**
- * Why a guest was not checked out: `StatusChangeNotAllowed` when the
- * guest is not in the house. `status` is the one the reservation has.
+ * Why a guest was not checked out.
+ *
+ *   - `StatusChangeNotAllowed`: the guest is not in the house. `status`
+ *     is the one the reservation has.
+ *   - `BillNotSettled`: the stay's bill has something on it that is not
+ *     invoiced, and no reason was given for leaving without paying.
+ *     `owed` is what its unpaid bills come to.
  */
 export type CheckOutError =
   | BusinessUnitGateError
   | ReservationNotFoundError
-  | { kind: 'StatusChangeNotAllowed'; id: RoomReservationId; status: ReservationStatus };
+  | { kind: 'StatusChangeNotAllowed'; id: RoomReservationId; status: ReservationStatus }
+  | { kind: 'BillNotSettled'; id: RoomReservationId; owed: Money };
 
 /**
  * Check a guest out (docs/modules/accommodation.md, "Checking a guest
@@ -172,8 +182,14 @@ export type CheckOutError =
  *
  * A guest who is checked out already is returned as they are.
  *
- * **No bill is looked at.** The guest's bill is a later slice, and it
- * puts that check here (ADR 0024).
+ * **A stay with something to pay is not checked out this way.** Paying
+ * a bill (`payStayBill`) ends the stay itself. This is for a stay with
+ * nothing on its bill, for a venue that keeps no bills, and for a guest
+ * who leaves without paying at the desk: a company's stay, a dispute.
+ * That takes `unpaidReason` (trimmed, 1 to `UNPAID_REASON_MAX_LENGTH`
+ * characters), which goes into the stay's history, and the stay is
+ * listed among those still to invoice (ADR 0025, "Leaving without
+ * paying").
  *
  * Under the venue's booking lock, because it changes the state of a
  * room. Tenant context required.
@@ -181,7 +197,12 @@ export type CheckOutError =
 export async function checkOutGuest(
   db: Database,
   deps: AccommodationDeps,
-  input: { businessUnitId: BusinessUnitId; id: RoomReservationId; note?: string },
+  input: {
+    businessUnitId: BusinessUnitId;
+    id: RoomReservationId;
+    note?: string;
+    unpaidReason?: string;
+  },
 ): Promise<Result<ReservationDetails, CheckOutError>> {
   const { businessUnitId, id } = input;
   type Outcome = Result<ReservationDetails, CheckOutError>;
@@ -201,14 +222,45 @@ export async function checkOutGuest(
       // Two servers' clocks need not agree: a guest never leaves before they came.
       const now = deps.clock();
       const at = now.getTime() < current.checkedInAt.getTime() ? current.checkedInAt : now;
+      // What the stay would owe if it ended now. A venue without bill
+      // settings keeps no bills, and its guests leave as they always did.
+      const asLeaving = await findReservationDetails(tx, businessUnitId, id);
+      if (asLeaving === null) throw new Error(`reservation ${id} disappeared mid-transaction`);
+      const bill = await loadBill(tx, deps, gate.value, asLeaving, {
+        asCheckedOutOn: localCalendarDateOf(at, gate.value.timeZone),
+      });
+      const unpaid = isOk(bill) ? unpaidBills(bill.value.stay) : [];
+      const first = unpaid[0];
+      if (first !== undefined && input.unpaidReason === undefined) {
+        return err({
+          kind: 'BillNotSettled',
+          id,
+          owed: sumOf(
+            first.total.currency,
+            unpaid.map((part) => part.total),
+          ),
+        });
+      }
+
+      // The reason is what the history says of this departure; a stay
+      // with nothing to pay was not left unpaid, whatever was sent.
+      const left = first === undefined ? null : (input.unpaidReason ?? null);
+      const history = metadataWithStatusEvent(current.metadata, {
+        status: 'checked-out',
+        at: at.toISOString(),
+        by: ctx.userId,
+        note: left ?? input.note ?? null,
+      });
       await writeCheckOut(tx, id, {
         at,
-        metadata: metadataWithStatusEvent(current.metadata, {
-          status: 'checked-out',
-          at: at.toISOString(),
-          by: ctx.userId,
-          note: input.note ?? null,
-        }),
+        metadata:
+          left === null
+            ? history
+            : metadataWithLeftUnpaid(history, {
+                at: at.toISOString(),
+                by: ctx.userId,
+                reason: left,
+              }),
       });
       await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
     }

@@ -25,6 +25,7 @@ import {
 import {
   EXPECTED_STATUSES,
   HOLDING_STATUSES,
+  LEFT_UNPAID_KEY,
   type Reservation,
   type ReservationStatus,
   rowToReservation,
@@ -168,6 +169,39 @@ export async function writeReservationStatus(
     .update(roomReservations)
     .set({ status, metadata, updatedAt: sql`now()` })
     .where(eq(roomReservations.id, id));
+}
+
+/** Replace a reservation's `metadata`. **The caller holds the reservation's row.** */
+export async function writeReservationMetadata(
+  tx: TenantTx,
+  id: RoomReservationId,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(roomReservations)
+    .set({ metadata, updatedAt: sql`now()` })
+    .where(eq(roomReservations.id, id));
+}
+
+/**
+ * The stays of a business unit that ended with something still to
+ * invoice: checked out, and marked so when they were (see
+ * `LEFT_UNPAID_KEY`). Oldest check-out first.
+ */
+export async function listStaysLeftUnpaid(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+): Promise<ReservationDetails[]> {
+  const rows = await selectDetails(tx)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        eq(roomReservations.status, 'checked-out'),
+        sql`${roomReservations.metadata} ? ${LEFT_UNPAID_KEY}`,
+      ),
+    )
+    .orderBy(asc(roomReservations.checkedOutAt), asc(roomReservations.number));
+  return rows.map(toDetails);
 }
 
 /** Move a reservation to another room. **The caller holds the venue's booking lock.** */

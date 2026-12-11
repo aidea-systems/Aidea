@@ -110,8 +110,15 @@ async function inHouse(guestName: string, overrides: Partial<CreateReservationIn
   );
   return reservation;
 }
+/** Nothing is paid in this file (see paying.integration.test.ts): the guest leaves with the bill open. */
 const checkOut = (id: RoomReservationId) =>
-  asA(() => checkOutGuest(userDb, deps(), { businessUnitId: h.hotel, id }));
+  asA(() =>
+    checkOutGuest(userDb, deps(), {
+      businessUnitId: h.hotel,
+      id,
+      unpaidReason: 'The company pays by transfer',
+    }),
+  );
 
 const readBill = (id: RoomReservationId) =>
   asA(() => withTenantTx(userDb, (tx) => readGuestBill(tx, deps(), h.hotel, id)));
@@ -205,15 +212,21 @@ describe('a stay’s bill', () => {
     expect((await billOf(ana.id)).nights).toBe(3);
   });
 
-  it('charges a guest who leaves early for the nights stayed, and one who overstays for every night', async () => {
+  it('charges a guest who leaves early for the nights stayed, and one who overstays for every night slept', async () => {
     const early = await inHouse('Rano');
     const stays = await inHouse('Ostaje', { departure: day('2026-12-11') });
 
+    // The morning of the departure booked: the one night slept, and not tonight.
+    at('2026-12-11T08:00:00Z');
+    const nightsOf = async (id: RoomReservationId) =>
+      (await billOf(id)).lines.filter((l) => l.kind === 'night').map((l) => l.key);
+    expect(await nightsOf(stays.id)).toEqual(['night:2026-12-10']);
+    // The other guest is booked for tonight too.
+    expect(await nightsOf(early.id)).toEqual(['night:2026-12-10', 'night:2026-12-11']);
+
     at('2026-12-12T08:00:00Z');
-    // Booked to the 11th and still in the house on the 12th: three nights so far.
-    expect(
-      (await billOf(stays.id)).lines.filter((l) => l.kind === 'night').map((l) => l.key),
-    ).toEqual(['night:2026-12-10', 'night:2026-12-11', 'night:2026-12-12']);
+    // Booked to the 11th and still in the house on the 12th: the two nights slept.
+    expect(await nightsOf(stays.id)).toEqual(['night:2026-12-10', 'night:2026-12-11']);
 
     // Booked to the 13th and gone on the 12th: two nights, and it stays two.
     must('check-out', await checkOut(early.id));
