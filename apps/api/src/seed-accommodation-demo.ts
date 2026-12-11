@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   type AccommodationDeps,
   type ChargeDepartment,
+  type InvoicePaymentMethod,
   MAX_LIST_LIMIT,
   type ReservationCursor,
   type ReservationDetails,
@@ -20,11 +21,14 @@ import {
   listReservations,
   listRoomTypes,
   listRooms,
+  payStayBill,
   setBillSettings,
   setRoomHousekeepingStatus,
   stayCharges,
 } from '@bi/accommodation';
+import { articleLookup } from '@bi/catalog';
 import {
+  type AccountId,
   type BusinessUnitId,
   type LegalEntityId,
   type RatePlanId,
@@ -34,6 +38,8 @@ import {
   type RoomTypeId,
   SYSTEM_ACTOR_ID,
   type TaxClassId,
+  type TillShiftId,
+  type TimeZone,
   isOk,
   localCalendarDateOf,
   money,
@@ -41,9 +47,38 @@ import {
   runWithTenantContext,
 } from '@bi/core';
 import { type Database, type TenantTx, withExplicitTenant } from '@bi/db';
-import { createTaxClass, listTaxClasses, taxClassLookup } from '@bi/financial';
-import { businessUnitLookup } from '@bi/org';
+import {
+  accountLookup,
+  cashRegisterLookup,
+  createAccount,
+  createTaxClass,
+  findAccountByCode,
+  ledgerPosting,
+  legalEntityLookup,
+  listTaxClasses,
+  taxClassLookup,
+} from '@bi/financial';
+import {
+  MAX_LIST_LIMIT as ORG_LIST_LIMIT,
+  businessUnitLookup,
+  endStaffSession,
+  listStaffMembers,
+  parsePin,
+  staffSessionLookup,
+  startStaffSession,
+} from '@bi/org';
+import {
+  type TillDeps,
+  closeTillShift,
+  createReceiptIssuing,
+  createSimulatedFiscalization,
+  describeTillRegisters,
+  findOpenTillShift,
+  listReceipts,
+  openTillShift,
+} from '@bi/till';
 import { eq } from 'drizzle-orm';
+import { RECEPTION } from './seed-till-demo.js';
 
 /**
  * Development data for accommodation: the seeded hotel made ready to
@@ -66,6 +101,10 @@ import { eq } from 'drizzle-orm';
  * a fixed sequence, so the hotel looks the same after every reset; the
  * dates move with the day the seed is run.
  *
+ * And what a guest's bill is worked out from (`seedBillSettings`): tax
+ * classes for the hotel's company, an account for the tourist tax owed
+ * on, and the venue's bill settings while it has none.
+ *
  * And, **every time it runs**, the stays are walked forward to today
  * (`walkStaysForward`): a reservation whose arrival date has passed is
  * checked in, one whose stay is over is checked out too and its room
@@ -75,9 +114,19 @@ import { eq } from 'drizzle-orm';
  * before check-in existed. A reservation that arrives today or later
  * is never touched.
  *
- * And what a guest's bill is worked out from (`seedBills`): tax classes
- * for the hotel's company, the venue's bill settings while it has none,
- * and, once, a few charges on the bills of guests in the house.
+ * **A stay that ends is paid**, the way the reception would take the
+ * payment: through `payStayBill`, at the reception's register (which
+ * `seed-till-demo.ts` makes), in a shift opened that morning, by the
+ * demo receptionist. So the hotel has invoices, and revenue in the
+ * owner's overview. That needs `BI_DEV_STAFF_PIN`, because a receipt
+ * names a person who logged in. Without it every stay that ends leaves
+ * with a note that nothing was paid, and stands in the list of stays
+ * still to invoice. One stay in seven leaves that way in any case, as
+ * a company's stay would. After a run with the PIN the reception has a
+ * shift open, so a payment can be taken from the web app at once.
+ *
+ * And, once, a few charges on the bills of guests in the house
+ * (`seedCharges`).
  *
  * Everything goes through the module's own services on the user-mode
  * connection, like requests would.
@@ -212,6 +261,21 @@ const SAMPLE_CHARGES: ReadonlyArray<{
   { department: 'minibar', description: 'Minibar: juice, chocolate', cents: 780n },
 ];
 
+/** The chart's account for VAT owed; the tourist tax owed on is put beside it. */
+const TOURIST_TAX_ACCOUNT = {
+  code: '2430',
+  name: 'Obveze za turističku pristojbu',
+  parentCode: '24',
+} as const;
+/** What the reception's drawer starts a day with, in cents. */
+const FLOAT = 20000n;
+/** What the history says of a stay the seed lets leave without paying. */
+const LEFT_UNPAID = {
+  company: 'Sample data: a company stay, to be invoiced',
+  noDesk: 'Sample data: no payment was recorded',
+} as const;
+
+const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How many reservations the seed tries to make. Some find no room free and are left out. */
 const ATTEMPTS = 60;
@@ -241,6 +305,7 @@ export async function seedAccommodationDemo(
   userDb: Database,
   tenantId: string,
   unitIds: ReadonlyMap<string, BusinessUnitId>,
+  staffPin: string | undefined,
   now: Date,
 ): Promise<void> {
   const unitId = unitIds.get(HOTEL);
@@ -256,10 +321,27 @@ export async function seedAccommodationDemo(
   // The clock the services read. It is moved to the day each
   // reservation is taken; for the setup it is simply now.
   let moment = now;
+  const clock = () => moment;
+  // The till as the composition root wires it, on the same clock: a
+  // guest's invoice is a receipt of the till.
+  const tillDeps: TillDeps = {
+    clock,
+    businessUnits: businessUnitLookup,
+    staffSessions: staffSessionLookup,
+    legalEntities: legalEntityLookup,
+    accounts: accountLookup,
+    cashRegisters: cashRegisterLookup,
+    taxClasses: taxClassLookup,
+    articles: articleLookup,
+    ledger: ledgerPosting,
+    fiscalization: createSimulatedFiscalization({ clock }),
+  };
   const deps: AccommodationDeps = {
-    clock: () => moment,
+    clock,
     businessUnits: businessUnitLookup,
     taxClasses: taxClassLookup,
+    accounts: accountLookup,
+    receipts: createReceiptIssuing(tillDeps),
   };
 
   // --- What the hotel lets. -------------------------------------------------
@@ -352,9 +434,11 @@ export async function seedAccommodationDemo(
   const world: SeedWorld = {
     userDb,
     unitId,
+    timeZone: unit.timeZone,
     now,
     today,
     deps,
+    tillDeps,
     setClock: (to) => {
       moment = to;
     },
@@ -368,9 +452,12 @@ export async function seedAccommodationDemo(
   } else {
     await makeReservations(world, typeIds, planIds);
   }
-  await walkStaysForward(world);
+  await seedBillSettings(world, unit.legalEntityId);
+  const desk = await openDesk(world, staffPin);
+  await walkStaysForward(world, desk);
+  if (desk !== null) await desk.finish();
   moment = now;
-  await seedBills(world, unit.legalEntityId);
+  await seedCharges(world);
   moment = now;
 }
 
@@ -378,10 +465,12 @@ export async function seedAccommodationDemo(
 type SeedWorld = {
   userDb: Database;
   unitId: BusinessUnitId;
+  timeZone: TimeZone;
   now: Date;
   /** The hotel's own calendar date. */
   today: Date;
   deps: AccommodationDeps;
+  tillDeps: TillDeps;
   setClock: (to: Date) => void;
   asSystem: <T>(fn: () => Promise<T>) => Promise<T>;
   read: <T>(fn: (tx: TenantTx) => Promise<T>) => Promise<T>;
@@ -514,8 +603,11 @@ async function makeReservations(
  *
  *   - a reservation still waiting whose arrival date has passed is
  *     checked in on its arrival day at 15:00;
- *   - a guest whose departure date has passed is checked out that day
- *     at 10:00 and the room cleaned at noon;
+ *   - a guest whose departure date has passed leaves that day at
+ *     10:00 and the room is cleaned at noon. **Leaving is paying**:
+ *     the bill is paid at the reception (`desk`), which ends the stay.
+ *     One stay in seven, and every stay when there is no desk to pay
+ *     at, leaves with a note instead and is still to invoice;
  *   - of those due out today, every other one has left already this
  *     morning, room still dirty, and the rest are in the house for the
  *     front desk to check out.
@@ -527,7 +619,7 @@ async function makeReservations(
  * A step the hotel refuses is counted and skipped; the seed does not
  * stop for it.
  */
-async function walkStaysForward(world: SeedWorld): Promise<void> {
+async function walkStaysForward(world: SeedWorld, desk: Desk | null): Promise<void> {
   const { userDb, unitId, now, today, deps, asSystem, read } = world;
   const yesterday = new Date(today.getTime() - DAY_MS);
 
@@ -555,10 +647,12 @@ async function walkStaysForward(world: SeedWorld): Promise<void> {
     what: 'check-out' | 'clean' | 'check-in';
     id: RoomReservationId;
     roomId: RoomId;
+    /** The reservation's number: what the seed decides a stay's fate by. */
+    number: number;
   };
   const steps: Step[] = [];
   for (const { reservation: r } of due) {
-    const base = { id: r.id, roomId: r.roomId };
+    const base = { id: r.id, roomId: r.roomId, number: r.number };
     if (r.status !== 'in-house') {
       steps.push({ ...base, when: at(r.arrival, 15), order: 2, what: 'check-in' });
     }
@@ -573,6 +667,13 @@ async function walkStaysForward(world: SeedWorld): Promise<void> {
 
   const done: Record<Step['what'], number> = { 'check-in': 0, 'check-out': 0, clean: 0 };
   const refused: Record<string, number> = {};
+  let paid = 0;
+  let unpaid = 0;
+  // A guest leaves without paying: a company's stay, or no desk to pay at.
+  const leave = (step: Step, unpaidReason: string) =>
+    asSystem(() =>
+      checkOutGuest(userDb, deps, { businessUnitId: unitId, id: step.id, unpaidReason }),
+    );
   const clean = (roomId: RoomId) =>
     asSystem(() =>
       setRoomHousekeepingStatus(userDb, deps, { businessUnitId: unitId, roomId, status: 'clean' }),
@@ -586,7 +687,27 @@ async function walkStaysForward(world: SeedWorld): Promise<void> {
     if (step.what === 'clean') {
       result = await clean(step.roomId);
     } else if (step.what === 'check-out') {
-      result = await asSystem(() => checkOutGuest(userDb, deps, input));
+      if (desk === null || step.number % 7 === 3) {
+        result = await leave(step, desk === null ? LEFT_UNPAID.noDesk : LEFT_UNPAID.company);
+        if (isOk(result)) unpaid += 1;
+      } else {
+        const settled = await desk.settle(
+          step.id,
+          step.when,
+          step.number % 3 === 0 ? 'cash' : 'card',
+        );
+        // Too soon after the register's last receipt to be before now: the guest stays in.
+        if (settled === 'later') continue;
+        if (settled === 'paid') {
+          paid += 1;
+          result = { kind: 'ok', value: null };
+        } else {
+          // Nothing to pay, or the reception cannot take it: the guest leaves all the same.
+          world.setClock(step.when);
+          result = await leave(step, LEFT_UNPAID.noDesk);
+          if (isOk(result)) unpaid += 1;
+        }
+      }
     } else {
       result = await asSystem(() => checkInGuest(userDb, deps, input));
       if (!isOk(result) && result.error.kind === 'RoomNotReady') {
@@ -605,21 +726,202 @@ async function walkStaysForward(world: SeedWorld): Promise<void> {
     .map(([kind, count]) => `${count} ${kind}`)
     .join(', ');
   console.info(
-    `Seed: at "${HOTEL}" checked in ${done['check-in']}, checked out ${done['check-out']}, cleaned ${done.clean} rooms${skipped === '' ? '' : `; refused: ${skipped}`}.`,
+    `Seed: at "${HOTEL}" checked in ${done['check-in']}, checked out ${done['check-out']} (${paid} paid at the reception, ${unpaid} left with the bill open), cleaned ${done.clean} rooms${skipped === '' ? '' : `; refused: ${skipped}`}.`,
   );
+  if (desk === null && unpaid > 0) {
+    console.info(
+      'Seed: nobody could take a payment (BI_DEV_STAFF_PIN is not set, or the reception has no register), ' +
+        'so those stays are listed as still to invoice.',
+    );
+  }
 }
 
 /**
- * What a guest's bill is worked out from, and something on a few bills.
+ * The reception, when it can take a payment: its register, and the demo
+ * receptionist, whom `seed-till-demo.ts` makes when the PIN is set.
+ */
+type Desk = {
+  /**
+   * Take the payment of a stay's bill at `when`, or as soon after the
+   * register's last receipt as a receipt may be: on one register a
+   * higher number never has an earlier time. `'later'` when that would
+   * be in the future; anything else is why it was refused.
+   */
+  settle(
+    id: RoomReservationId,
+    when: Date,
+    paymentMethod: InvoicePaymentMethod,
+  ): Promise<'paid' | 'later' | string>;
+  /** Count out the drawer of a day that is over, and leave a shift open for today. */
+  finish(): Promise<void>;
+};
+
+/**
+ * Who takes the payments, and how the drawer is kept:
+ *
+ *   - a shift is opened in the morning of the first payment of a day,
+ *     with a float, and counted out that evening with what the cash
+ *     payments put into it, so no closing has a difference;
+ *   - a shift somebody else left open is used as it is and never
+ *     closed here: that drawer is theirs to count;
+ *   - when the walk is done, a shift is open for today.
+ *
+ * `null` when there is nobody to take a payment.
+ */
+async function openDesk(world: SeedWorld, staffPin: string | undefined): Promise<Desk | null> {
+  const { userDb, unitId, timeZone, now, today, deps, tillDeps, asSystem, read } = world;
+
+  const registers = await read((tx) =>
+    describeTillRegisters(tx, tillDeps, unitId, { includeInactive: false }),
+  );
+  const register = registers[0]?.register;
+  const staff = await read((tx) =>
+    listStaffMembers(tx, { includeInactive: false }, null, ORG_LIST_LIMIT),
+  );
+  const receptionist = staff.staffMembers.find((s) => s.name === RECEPTION.waiter.name);
+  // seedTillDemo has already said why, if the PIN is not one.
+  const pin = staffPin === undefined || staffPin === '' ? null : parsePin(staffPin);
+  if (register === undefined || receptionist === undefined || pin === null || !isOk(pin)) {
+    return null;
+  }
+
+  // The last thing that happened at the register: nothing here is dated before it.
+  const newest = await read((tx) =>
+    listReceipts(tx, unitId, { tillRegisterId: register.id }, null, 1),
+  );
+  const found = await read((tx) => findOpenTillShift(tx, register.id));
+  let last = Math.max(
+    newest.receipts[0]?.issuedAt.getTime() ?? 0,
+    found === null ? 0 : found.openedAt.getTime(),
+  );
+  let shift: { id: TillShiftId; day: Date; cash: bigint; mine: boolean } | null =
+    found === null
+      ? null
+      : { id: found.id, day: localCalendarDateOf(found.openedAt, timeZone), cash: 0n, mine: false };
+  let session: { token: string; from: number } | null = null;
+
+  const notBeforeLast = (when: Date) => new Date(Math.max(when.getTime(), last + MINUTE_MS));
+  // A log-in lasts sixteen hours, so the receptionist logs in again for another day.
+  const tokenAt = async (when: Date): Promise<string> => {
+    const age = session === null ? -1 : when.getTime() - session.from;
+    if (session !== null && age >= 0 && age < 15 * 60 * MINUTE_MS) return session.token;
+    world.setClock(when);
+    const started = must(
+      `log-in of ${receptionist.name} (is BI_DEV_STAFF_PIN their PIN?)`,
+      await asSystem(() =>
+        startStaffSession(
+          userDb,
+          { clock: tillDeps.clock },
+          { businessUnitId: unitId, staffMemberId: receptionist.id, pin: pin.value },
+        ),
+      ),
+    );
+    if (session !== null) {
+      const old = session.token;
+      await asSystem(() => endStaffSession(userDb, { businessUnitId: unitId, token: old }));
+    }
+    session = { token: started.token, from: when.getTime() };
+    return started.token;
+  };
+  const countOut = async (): Promise<void> => {
+    if (shift === null || !shift.mine) return;
+    const { id, cash, day } = shift;
+    const when = notBeforeLast(at(day, 21));
+    const token = await tokenAt(when);
+    world.setClock(when);
+    must(
+      'closing the reception shift',
+      await asSystem(() =>
+        closeTillShift(userDb, tillDeps, {
+          businessUnitId: unitId,
+          staffSessionToken: token,
+          shiftId: id,
+          countedCash: cash,
+        }),
+      ),
+    );
+    last = when.getTime();
+    shift = null;
+  };
+  /** A shift is open at `when`: the one that is, or a new one from that morning. */
+  const countIn = async (when: Date): Promise<void> => {
+    const day = localCalendarDateOf(when, timeZone);
+    if (shift?.mine && shift.day.getTime() < day.getTime()) await countOut();
+    if (shift !== null) return;
+    const morning = notBeforeLast(at(day, 6));
+    const openAt = morning.getTime() > when.getTime() ? when : morning;
+    const token = await tokenAt(openAt);
+    world.setClock(openAt);
+    const opened = must(
+      'opening the reception shift',
+      await asSystem(() =>
+        openTillShift(userDb, tillDeps, {
+          businessUnitId: unitId,
+          staffSessionToken: token,
+          tillRegisterId: register.id,
+          openingFloat: FLOAT,
+        }),
+      ),
+    );
+    last = openAt.getTime();
+    shift = { id: opened.id, day, cash: FLOAT, mine: true };
+  };
+
+  return {
+    async settle(id, when, paymentMethod) {
+      const moment = notBeforeLast(when);
+      if (moment.getTime() > now.getTime()) return 'later';
+      await countIn(moment);
+      const token = await tokenAt(moment);
+      world.setClock(moment);
+      const paid = await asSystem(() =>
+        payStayBill(userDb, deps, {
+          businessUnitId: unitId,
+          reservationId: id,
+          bill: 1,
+          paymentMethod,
+          tillRegisterId: register.id,
+          staffSessionToken: token,
+          clientRequestId: randomUUID(),
+        }),
+      );
+      if (!isOk(paid)) {
+        return paid.error.kind === 'ReceiptRefused' ? paid.error.error.kind : paid.error.kind;
+      }
+      last = moment.getTime();
+      if (shift !== null && paymentMethod === 'cash') {
+        shift = { ...shift, cash: shift.cash + paid.value.invoice.total.amount };
+      }
+      return 'paid';
+    },
+    async finish() {
+      if (shift?.mine && shift.day.getTime() < today.getTime()) await countOut();
+      // Today's drawer, so that a payment can be taken from the web app at once.
+      const morning = notBeforeLast(at(today, 6));
+      await countIn(morning.getTime() > now.getTime() ? now : morning);
+      if (session !== null) {
+        const { token } = session;
+        await asSystem(() => endStaffSession(userDb, { businessUnitId: unitId, token }));
+      }
+      world.setClock(now);
+    },
+  };
+}
+
+/**
+ * What a guest's bill is worked out from.
  *
  *   - Tax classes for the hotel's company, each only if a class of
  *     that name is not there.
+ *   - An account for the tourist tax owed on, if the chart has none
+ *     under that code: collected from the guest and passed on, so a
+ *     liability and nobody's revenue.
  *   - The venue's bill settings, **only while it has none**: a later
- *     run does not overwrite what someone set by hand.
- *   - A few charges on the bills of guests in the house, **only while
- *     the hotel has no charge at all**.
+ *     run does not overwrite what someone set by hand. Settings from
+ *     before invoices existed get the tourist tax account and are
+ *     otherwise left as they are.
  */
-async function seedBills(world: SeedWorld, legalEntityId: LegalEntityId): Promise<void> {
+async function seedBillSettings(world: SeedWorld, legalEntityId: LegalEntityId): Promise<void> {
   const { userDb, unitId, deps, asSystem, read } = world;
 
   const existing = await read((tx) =>
@@ -651,7 +953,51 @@ async function seedBills(world: SeedWorld, legalEntityId: LegalEntityId): Promis
     return id;
   };
 
-  if ((await read((tx) => getBillSettings(tx, unitId))) === null) {
+  let touristTaxAccountId: AccountId;
+  const account = await read((tx) =>
+    findAccountByCode(tx, legalEntityId, TOURIST_TAX_ACCOUNT.code),
+  );
+  if (account !== null) {
+    touristTaxAccountId = account.id;
+  } else {
+    const parent = await read((tx) =>
+      findAccountByCode(tx, legalEntityId, TOURIST_TAX_ACCOUNT.parentCode),
+    );
+    const created = must(
+      `account ${TOURIST_TAX_ACCOUNT.code}`,
+      await asSystem(() =>
+        createAccount(userDb, {
+          legalEntityId,
+          code: TOURIST_TAX_ACCOUNT.code,
+          name: TOURIST_TAX_ACCOUNT.name,
+          accountType: 'liability',
+          ...(parent === null ? {} : { parentId: parent.id }),
+        }),
+      ),
+    );
+    touristTaxAccountId = created.id;
+    console.info(`Seed: created account ${created.code} "${created.name}".`);
+  }
+
+  const settings = await read((tx) => getBillSettings(tx, unitId));
+  if (settings !== null && settings.touristTaxAccountId === null) {
+    must(
+      'bill settings',
+      await asSystem(() =>
+        setBillSettings(userDb, deps, {
+          businessUnitId: unitId,
+          roomTaxClassId: settings.roomTaxClassId,
+          departmentTaxClasses: settings.departmentTaxClasses,
+          touristTaxSummer: settings.touristTaxSummer,
+          touristTaxWinter: settings.touristTaxWinter,
+          touristTaxAccountId,
+          metadata: settings.metadata,
+        }),
+      ),
+    );
+    console.info(`Seed: "${HOTEL}" now says which account the tourist tax is owed to.`);
+  }
+  if (settings === null) {
     must(
       'bill settings',
       await asSystem(() =>
@@ -667,6 +1013,7 @@ async function seedBills(world: SeedWorld, legalEntityId: LegalEntityId): Promis
           },
           touristTaxSummer: money(TOURIST_TAX.summer, 'EUR'),
           touristTaxWinter: money(TOURIST_TAX.winter, 'EUR'),
+          touristTaxAccountId,
         }),
       ),
     );
@@ -674,6 +1021,14 @@ async function seedBills(world: SeedWorld, legalEntityId: LegalEntityId): Promis
       `Seed: set the bill settings of "${HOTEL}" (placeholder tax classes and tourist tax).`,
     );
   }
+}
+
+/**
+ * A few charges on the bills of guests in the house, **only while the
+ * hotel has no charge at all**.
+ */
+async function seedCharges(world: SeedWorld): Promise<void> {
+  const { userDb, unitId, deps, asSystem, read } = world;
 
   const anyCharge = await read((tx) =>
     tx

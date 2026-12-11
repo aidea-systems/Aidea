@@ -48,6 +48,7 @@ let flexible: string;
 async function cleanupTestData(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
     for (const table of [
+      'stay_invoices',
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
@@ -55,9 +56,26 @@ async function cleanupTestData(db: Database): Promise<void> {
       'rooms',
       'room_rate_plans',
       'room_types',
+      'receipt_taxes',
+      'receipt_lines',
+      'receipts',
+      'till_cash_movements',
+      'till_shifts',
+      'till_register_years',
+      'till_registers',
+      'till_settings',
+      'transaction_legs',
+      'transactions',
+      'staff_sessions',
+      'staff_business_units',
+      'staff_members',
       'business_unit_modules',
       'business_units',
+      'cash_registers',
+      'business_premises',
       'tax_classes',
+      'periods',
+      'accounts',
       'party_tax_ids',
       'parties',
       'legal_entities',
@@ -74,6 +92,7 @@ async function call(
   token: string,
   url: string,
   payload?: Json,
+  staffSession?: string,
 ): Promise<Answer> {
   const res = await app.inject({
     method,
@@ -81,6 +100,7 @@ async function call(
     headers: {
       authorization: `Bearer ${token}`,
       ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(staffSession === undefined ? {} : { 'x-staff-session': staffSession }),
     },
     ...(payload === undefined ? {} : { payload }),
   });
@@ -879,10 +899,15 @@ describe('the guest’s bill', () => {
         adults: 2,
       }),
     ]);
+    // Nothing is paid yet: all of it is still to pay, and no invoice exists.
+    expect(first.body).toMatchObject({ paid: 0, balance: 12066, invoices: [] });
     expect(first.body.bills).toEqual([
       {
         bill: 1,
         total: 12066,
+        paid: 0,
+        balance: 12066,
+        invoice: null,
         touristTax: 266,
         taxes: [
           {
@@ -1023,5 +1048,277 @@ describe('the guest’s bill', () => {
     expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
     expect((await call('GET', tokenB, rooms(hotel, `reservations/${id}/bill`))).status).toBe(404);
     expect((await call('GET', tokenB, rooms(hotel, 'bill-settings'))).status).toBe(404);
+    expect((await call('GET', tokenB, rooms(hotel, 'unpaid-stays'))).status).toBe(404);
+    const pay = await call('POST', tokenA, rooms(cafe, `reservations/${id}/bill/pay`), {});
+    expect([pay.status, pay.body.error]).toEqual([403, 'module_not_enabled']);
+  });
+
+  describe('paid at the reception', () => {
+    const PIN = '4821';
+    const OIB_RECEPTIONIST = '34567890125';
+    const till = (rest: string) => `/v1/business-units/${hotel}/till/${rest}`;
+    let touristTaxAccount: string;
+    let revenueAccount: string;
+    let registerId: string;
+    let receptionist: string;
+    let session: string;
+
+    /** The hotel's reception: accounts, the till's settings, a register, and a receptionist logged in. */
+    beforeEach(async () => {
+      const account = async (code: string, accountType: string) =>
+        String(
+          (
+            await created('/v1/accounts', {
+              legalEntityId: legalEntity,
+              code,
+              name: `Account ${code}`,
+              accountType,
+            })
+          ).id,
+        );
+      const cash = await account('1000', 'asset');
+      revenueAccount = await account('7500', 'revenue');
+      touristTaxAccount = await account('2480', 'liability');
+      const settingsOfTill = await call('PUT', tokenA, till('settings'), {
+        revenueAccountId: revenueAccount,
+        vatAccountId: await account('2400', 'liability'),
+        consumptionTaxAccountId: await account('2410', 'liability'),
+        cardReceivablesAccountId: await account('1200', 'asset'),
+      });
+      if (settingsOfTill.status !== 200) throw new Error('fixture: the till was not set up');
+      const premises = await created('/v1/business-premises', {
+        legalEntityId: legalEntity,
+        code: 'POSL1',
+        name: 'Hotel',
+        address: { street: 'Obala 1', postalCode: '32000', city: 'Vukovar', country: 'HR' },
+      });
+      const cashRegister = await created('/v1/cash-registers', {
+        businessPremisesId: premises.id,
+        code: '1',
+        name: 'Reception',
+        currency: 'EUR',
+        linkedAccountId: cash,
+      });
+      registerId = String(
+        (await created(till('registers'), { cashRegisterId: cashRegister.id })).id,
+      );
+      receptionist = String(
+        (
+          await created('/v1/staff', {
+            name: 'Marta',
+            pin: PIN,
+            oib: OIB_RECEPTIONIST,
+            businessUnitIds: [hotel],
+          })
+        ).id,
+      );
+      session = String(
+        (await created(`/v1/business-units/${hotel}/staff/${receptionist}/sessions`, { pin: PIN }))
+          .token,
+      );
+      const written = await put(settings({ touristTaxAccountId: touristTaxAccount }));
+      if (written.status !== 200) throw new Error('fixture: the bill settings were not written');
+    });
+
+    const countIn = async () => {
+      const opened = await call(
+        'POST',
+        tokenA,
+        till(`registers/${registerId}/shifts`),
+        { openingFloat: 10000 },
+        session,
+      );
+      if (opened.status !== 201) throw new Error(`fixture: the shift answered ${opened.status}`);
+    };
+    const payment = (overrides: Json = {}): Json => ({
+      clientRequestId: randomUUID(),
+      bill: 1,
+      paymentMethod: 'cash',
+      tillRegisterId: registerId,
+      ...overrides,
+    });
+    /** `staffSession: null` sends no staff session at all. */
+    const pay = (id: string, body: Json = payment(), staffSession: string | null = session) =>
+      call(
+        'POST',
+        tokenA,
+        rooms(hotel, `reservations/${id}/bill/pay`),
+        body,
+        staffSession ?? undefined,
+      );
+
+    it('ends the stay with an invoice that is a receipt of the till, once', async () => {
+      await countIn();
+      const id = await guestInHouse();
+
+      // A stay with something to pay is not ended by a plain check-out.
+      const plain = await post(`reservations/${id}/check-out`);
+      expect(plain.status).toBe(409);
+      expect(plain.body).toMatchObject({
+        error: 'BillNotSettled',
+        owed: { amount: 12066, currency: 'EUR' },
+      });
+
+      const body = payment();
+      const paid = await pay(id, body);
+      expect(paid.status).toBe(201);
+      expect(paid.body).toMatchObject({
+        repeated: false,
+        reservation: { id, status: 'checked-out' },
+        total: 12066,
+        paid: 12066,
+        balance: 0,
+        invoice: {
+          reservationId: id,
+          bill: 1,
+          receiptNumber: '1/POSL1/1',
+          issuedAt: NOW.toISOString(),
+          total: 12066,
+          currency: 'EUR',
+          paymentMethod: 'cash',
+        },
+      });
+      const invoice = paid.body.invoice as Json;
+      expect(paid.body.invoices).toEqual([invoice]);
+      expect(paid.body.bills).toMatchObject([{ bill: 1, paid: 12066, balance: 0, invoice }]);
+
+      // The receipt is the till's to show, with whose document it is and what is no revenue.
+      const receipt = await call('GET', tokenA, till(`receipts/${String(invoice.receiptId)}`));
+      expect(receipt.status).toBe(200);
+      expect(receipt.body).toMatchObject({
+        total: 12066,
+        totalPassThrough: 266,
+        sourceModule: 'accommodation',
+        sourceId: invoice.id,
+        operatorName: 'Marta',
+        fiscal: { mode: 'simulated' },
+      });
+      // And only accommodation may have it cancelled.
+      const cancel = await call(
+        'POST',
+        tokenA,
+        till(`receipts/${String(invoice.receiptId)}/cancel`),
+        { reason: 'Wrong guest', clientRequestId: randomUUID() },
+        session,
+      );
+      expect([cancel.status, cancel.body.error]).toEqual([409, 'ReceiptOwnedByModule']);
+
+      const again = await pay(id, body);
+      expect([again.status, again.body.repeated, (again.body.invoice as Json).id]).toEqual([
+        200,
+        true,
+        invoice.id,
+      ]);
+      const second = await pay(id);
+      expect(second.status).toBe(409);
+      expect(second.body).toMatchObject({
+        error: 'BillAlreadyInvoiced',
+        bill: 1,
+        receiptId: invoice.receiptId,
+      });
+      // The room's night is the hotel's revenue; the tourist tax is not.
+      const overview = await call(
+        'GET',
+        tokenA,
+        '/v1/overview?from=2026-12-10&to=2026-12-10&granularity=day',
+      );
+      const ofHotel = (overview.body.businessUnits as Json[]).find(
+        (line) => (line.businessUnit as Json).id === hotel,
+      );
+      expect(ofHotel?.totals).toMatchObject([{ currency: 'EUR', revenue: 10442, expenses: 0 }]);
+    });
+
+    it('is refused by the till as the till refuses a sale, and the guest stays in the house', async () => {
+      const id = await guestInHouse();
+      const answer = async (res: Promise<Answer>) => {
+        const { status, body } = await res;
+        return [status, body.error];
+      };
+
+      // Nobody has said who takes the payment: never 401, which would sign the app out.
+      expect(await answer(pay(id, payment(), null))).toEqual([403, 'staff_session_not_valid']);
+      expect(await answer(pay(id, payment(), 'not-a-session'))).toEqual([
+        403,
+        'staff_session_not_valid',
+      ]);
+      // The reception's drawer has not been counted in.
+      expect(await answer(pay(id))).toEqual([409, 'NoOpenShift']);
+      expect(await answer(pay(id, payment({ tillRegisterId: MISSING_UUID })))).toEqual([
+        404,
+        'till_register_not_found',
+      ]);
+
+      await countIn();
+      expect(await answer(pay(id, payment({ bill: 2 })))).toEqual([409, 'NothingToPay']);
+      expect(await answer(pay(MISSING_UUID))).toEqual([404, 'reservation_not_found']);
+      expect(await answer(pay(id, payment({ clientRequestId: 'again' })))).toEqual([
+        400,
+        'invalid_client_request_id',
+      ]);
+      expect(await answer(pay(id, payment({ tillRegisterId: 'nope' })))).toEqual([
+        400,
+        'invalid_till_register_id',
+      ]);
+      expect(await answer(pay(id, payment({ paymentMethod: 'transfer' })))).toEqual([
+        400,
+        'invalid_body',
+      ]);
+      // No amount travels with a payment: the server works the bill out.
+      expect(await answer(pay(id, payment({ amount: 12066 })))).toEqual([400, 'invalid_body']);
+
+      // Without the account the tourist tax is owed to, a bill with tourist tax cannot be invoiced.
+      await put(settings());
+      expect(await answer(pay(id))).toEqual([409, 'TouristTaxAccountNotSet']);
+      // It must be an account something can be owed to.
+      const wrong = await put(settings({ touristTaxAccountId: revenueAccount }));
+      expect([wrong.status, wrong.body.error, wrong.body.reason]).toEqual([
+        409,
+        'TouristTaxAccountNotUsable',
+        'not_a_liability',
+      ]);
+      expect((await put(settings({ touristTaxAccountId: 'nope' }))).body.error).toBe(
+        'invalid_account_id',
+      );
+
+      const bill = await get(`reservations/${id}/bill`);
+      expect(bill.body).toMatchObject({
+        reservation: { status: 'in-house' },
+        paid: 0,
+        balance: 12066,
+        invoices: [],
+      });
+      expect((await call('GET', tokenA, till('receipts'))).body.receipts).toEqual([]);
+    });
+
+    it('lets a guest leave without paying for a reason, and keeps the stay in sight until it is paid', async () => {
+      await countIn();
+      const id = await guestInHouse();
+      expect((await get('unpaid-stays')).body).toEqual({ stays: [] });
+
+      const blank = await post(`reservations/${id}/check-out`, { unpaidReason: '  ' });
+      expect([blank.status, blank.body.error]).toEqual([400, 'invalid_body']);
+      const left = await post(`reservations/${id}/check-out`, {
+        unpaidReason: '  The company pays by transfer ',
+      });
+      expect([left.status, left.body.status]).toEqual([200, 'checked-out']);
+
+      const waiting = await get('unpaid-stays');
+      expect(waiting.status).toBe(200);
+      expect(waiting.body.stays).toMatchObject([
+        {
+          reservation: { id, status: 'checked-out' },
+          owed: 12066,
+          currency: 'EUR',
+          bills: [1],
+          leftAt: NOW.toISOString(),
+          leftBy: USER_A,
+          reason: 'The company pays by transfer',
+        },
+      ]);
+
+      const paid = await pay(id, payment({ paymentMethod: 'card' }));
+      expect([paid.status, paid.body.balance]).toEqual([201, 0]);
+      expect((await get('unpaid-stays')).body).toEqual({ stays: [] });
+    });
   });
 });

@@ -2,6 +2,7 @@ import { type Money, isOk } from '@bi/core';
 import { withTenantTx } from '@bi/db';
 import {
   type CancelReceiptError,
+  type IssueDocumentError,
   type IssueReceiptError,
   type IssuedReceipt,
   NOT_FISCALIZED_NOTICE,
@@ -315,6 +316,42 @@ export function replyWithIssueError(reply: FastifyReply, e: IssueReceiptError): 
     case 'LedgerRefused':
       // The ledger's error can hold Money (a bigint), so it is not
       // spread; its kind says what is wrong with the till's setup.
+      return reply.code(409).send({ error: e.kind, kind: e.kind, reason: e.error.kind });
+  }
+}
+
+/**
+ * Exported for a module whose document the till refuses to issue a
+ * receipt for (a hotel guest's bill): the reasons a sale is refused for
+ * are answered as above, the ones only a document has as 409, because
+ * each says the venue's own setup is wrong and none is the caller's
+ * request.
+ */
+export function replyWithIssueDocumentError(
+  reply: FastifyReply,
+  e: IssueDocumentError,
+): FastifyReply {
+  switch (e.kind) {
+    case 'StaffSessionNotValid':
+    case 'StaffMemberHasNoOib':
+    case 'TillRegisterNotFound':
+    case 'TillRegisterNotUsable':
+    case 'NoOpenShift':
+      return replyWithOperatorOrRegisterError(reply, e);
+    case 'BusinessUnitNotFound':
+    case 'BusinessUnitInactive':
+      return replyWithUnitError(reply, e);
+    case 'NoLines':
+    case 'TillNotSetUp':
+    case 'LineCurrencyMismatch':
+    case 'TaxClassNotFound':
+    case 'PassThroughAccountNotUsable':
+    case 'ZeroTotal':
+    case 'DocumentAlreadyIssued':
+      return reply.code(409).send({ error: e.kind, ...e });
+    case 'AccountingPeriodClosed':
+      return replyWithPeriodClosed(reply, e);
+    case 'LedgerRefused':
       return reply.code(409).send({ error: e.kind, kind: e.kind, reason: e.error.kind });
   }
 }

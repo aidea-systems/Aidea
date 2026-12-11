@@ -7,6 +7,8 @@ import {
   type Room,
   type RoomBoardEntry,
   type RoomType,
+  type StayInvoice,
+  type UnpaidStay,
   formatReservationCode,
   nightsOf,
 } from '@bi/accommodation';
@@ -168,19 +170,50 @@ export function serializeBoardEntry(entry: RoomBoardEntry): Record<string, unkno
 }
 
 /**
+ * The record that a bill of a stay was paid: which receipt of the till
+ * is its invoice, with what stood on that receipt when it was issued.
+ * The receipt itself is read from the till
+ * (`GET .../till/receipts/:receiptId`).
+ */
+export function serializeStayInvoice(invoice: StayInvoice): Record<string, unknown> {
+  return {
+    id: invoice.id,
+    reservationId: invoice.reservationId,
+    bill: invoice.bill,
+    receiptId: invoice.receiptId,
+    // As printed: number/premises/register.
+    receiptNumber: invoice.receiptNumber,
+    issuedAt: invoice.issuedAt.toISOString(),
+    total: bigintToSafeNumber(invoice.total.amount, 'total'),
+    currency: invoice.total.currency,
+    paymentMethod: invoice.paymentMethod,
+  };
+}
+
+/**
  * A stay's bill. Every amount is a whole number of minor units in the
  * bill's `currency`, **VAT included**; a removal's is negative. Each of
  * `bills` has what it comes to, how much of that is tourist tax, and
  * the rest by pair of rates: gross, and the net, VAT and consumption
  * tax it splits into.
  *
+ * `paid` is what the invoices come to and `balance` what is still to
+ * pay, for each bill and for the stay. A bill with an invoice is
+ * settled: its balance is zero and nothing on it moves any more.
+ *
  * It carries the reservation, so the guest's name is in it: never log
- * it. **It is not an invoice**: nothing here has a number or was sent
- * to anyone.
+ * it. **The bill is not an invoice**: an invoice is a receipt of the
+ * till, named under `invoices` once the bill is paid.
  */
 export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknown> {
   const { bill } = stay;
   const amount = (m: Money, field: string) => bigintToSafeNumber(m.amount, field);
+  const invoiceOf = (part: number) => stay.invoices.find((invoice) => invoice.bill === part);
+  const paid = stay.invoices.reduce((sum, invoice) => sum + invoice.total.amount, 0n);
+  const balance = bill.bills.reduce(
+    (sum, part) => (invoiceOf(part.bill) === undefined ? sum + part.total.amount : sum),
+    0n,
+  );
   return {
     reservation: serializeReservation(stay.reservation),
     // The venue's own calendar date the bill was worked out for.
@@ -204,19 +237,28 @@ export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknow
     })),
     total: amount(bill.total, 'total'),
     touristTax: amount(bill.touristTax, 'touristTax'),
-    bills: bill.bills.map((part) => ({
-      bill: part.bill,
-      total: amount(part.total, 'total'),
-      touristTax: amount(part.touristTax, 'touristTax'),
-      taxes: part.taxes.map((tax) => ({
-        vatRateBp: tax.vatRateBp,
-        consumptionTaxRateBp: tax.consumptionTaxRateBp,
-        gross: amount(tax.gross, 'gross'),
-        net: amount(tax.net, 'net'),
-        vat: amount(tax.vat, 'vat'),
-        consumptionTax: amount(tax.consumptionTax, 'consumptionTax'),
-      })),
-    })),
+    paid: bigintToSafeNumber(paid, 'paid'),
+    balance: bigintToSafeNumber(balance, 'balance'),
+    invoices: stay.invoices.map(serializeStayInvoice),
+    bills: bill.bills.map((part) => {
+      const invoice = invoiceOf(part.bill);
+      return {
+        bill: part.bill,
+        total: amount(part.total, 'total'),
+        paid: invoice === undefined ? 0 : amount(invoice.total, 'paid'),
+        balance: invoice === undefined ? amount(part.total, 'balance') : 0,
+        invoice: invoice === undefined ? null : serializeStayInvoice(invoice),
+        touristTax: amount(part.touristTax, 'touristTax'),
+        taxes: part.taxes.map((tax) => ({
+          vatRateBp: tax.vatRateBp,
+          consumptionTaxRateBp: tax.consumptionTaxRateBp,
+          gross: amount(tax.gross, 'gross'),
+          net: amount(tax.net, 'net'),
+          vat: amount(tax.vat, 'vat'),
+          consumptionTax: amount(tax.consumptionTax, 'consumptionTax'),
+        })),
+      };
+    }),
     byDepartment: bill.byDepartment.map((row) => ({
       department: row.department,
       amount: amount(row.amount, 'amount'),
@@ -226,11 +268,32 @@ export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknow
   };
 }
 
+/**
+ * A stay that has ended with something still to invoice. `reason` is
+ * what the reception said when the guest left without paying, or null
+ * when one of two bills was paid and the other was not. Carries the
+ * guest's name: never log it.
+ */
+export function serializeUnpaidStay(stay: UnpaidStay): Record<string, unknown> {
+  return {
+    reservation: serializeReservation(stay.reservation),
+    owed: bigintToSafeNumber(stay.owed.amount, 'owed'),
+    currency: stay.owed.currency,
+    // The bills still to pay: 1 is A, 2 is B.
+    bills: stay.bills,
+    leftAt: stay.left.at,
+    leftBy: stay.left.by,
+    reason: stay.left.reason,
+  };
+}
+
 export function serializeBillSettings(settings: BillSettings): Record<string, unknown> {
   return {
     businessUnitId: settings.businessUnitId,
     roomTaxClassId: settings.roomTaxClassId,
     departmentTaxClasses: settings.departmentTaxClasses,
+    // The liability account the tourist tax is owed to, or null.
+    touristTaxAccountId: settings.touristTaxAccountId,
     // Per person per night: `summer` for nights from 1 April to 30 September.
     touristTax: {
       summer: bigintToSafeNumber(settings.touristTaxSummer.amount, 'touristTax.summer'),

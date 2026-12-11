@@ -212,3 +212,6 @@ export { type FiscalizeReceiptError, fiscalizeReceipt } from './services/fiscali
 // For modules that depend on the till: the implementation of `ReceiptIssuing`
 // from `@bi/till-api`.
 export { createReceiptIssuing } from './api/receipt-issuing.js';
+// Why a receipt for another module's document is refused, defined in
+// `@bi/till-api` and re-exported for `apps/api`, which answers it.
+export type { IssueDocumentError } from '@bi/till-api';

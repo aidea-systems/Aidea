@@ -82,6 +82,11 @@ import {
  *   - for each, a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set. Both
  *     have that one PIN.
  *
+ * And the hotel's reception (`RECEPTION`), made ready the same way,
+ * with nothing on a price list and no tables: a guest's invoice is a
+ * receipt of the till, issued at a register of the reception's own
+ * (ADR 0025). Its receptionist has the same PIN.
+ *
  * Everything goes through the modules' own services on the user-mode
  * connection, like requests would.
  *
@@ -230,6 +235,24 @@ export const DEMO_VENUES: readonly DemoVenue[] = [
   },
 ];
 
+/**
+ * The hotel's reception: a register of its own to issue guests'
+ * invoices at, and a receptionist with an OIB to issue them. It sells
+ * nothing over a counter, so it has no price list and no tables.
+ */
+export const RECEPTION: DemoVenue = {
+  name: 'Hotel Dunav',
+  priceList: [],
+  premises: {
+    code: 'POSL3',
+    name: 'Hotel Dunav, recepcija',
+    address: { street: 'Šetalište 4', postalCode: '31000', city: 'Osijek', country: 'HR' },
+  },
+  cashRegister: { code: '1', name: 'Recepcija' },
+  floor: [],
+  waiter: { name: 'Marta (demo)', oib: '33333333335' },
+};
+
 function must<T, E>(what: string, result: Result<T, E>): T {
   if (!isOk(result)) {
     throw new Error(`Seed: ${what} failed: ${JSON.stringify(result.error)}`);
@@ -244,7 +267,7 @@ export async function seedTillDemo(
   unitIds: ReadonlyMap<string, BusinessUnitId>,
   staffPin: string | undefined,
 ): Promise<void> {
-  for (const venue of DEMO_VENUES) {
+  for (const venue of [...DEMO_VENUES, RECEPTION]) {
     const unitId = unitIds.get(venue.name);
     if (unitId === undefined) {
       throw new Error(`Seed: the venue "${venue.name}" does not exist.`);

@@ -3,11 +3,14 @@ import {
   type BillNumber,
   CHARGE_DEPARTMENTS,
   type ChargeDepartment,
+  INVOICE_PAYMENT_METHODS,
+  type InvoicePaymentMethod,
   STAY_CHARGE_DESCRIPTION_MAX_LENGTH,
   STAY_CHARGE_DESCRIPTION_MIN_LENGTH,
   STAY_CHARGE_REASON_MAX_LENGTH,
 } from '@bi/accommodation';
 import {
+  type AccountId,
   type InvalidCurrencyError,
   type InvalidIdError,
   type Money,
@@ -15,15 +18,18 @@ import {
   type RoomReservationId,
   type StayChargeId,
   type TaxClassId,
+  type TillRegisterId,
   err,
   isOk,
   isValidUuid,
   money,
   ok,
+  parseAccountId,
   parseCurrency,
   parseRoomReservationId,
   parseStayChargeId,
   parseTaxClassId,
+  parseTillRegisterId,
 } from '@bi/core';
 import { z } from 'zod';
 
@@ -136,6 +142,51 @@ export function parseSplitBody(
 }
 
 // -----------------------------------------------------------------------------
+// POST .../reservations/:id/bill/pay
+// -----------------------------------------------------------------------------
+
+const payBodySchema = z
+  .object({
+    // The client's own id for this payment: a UUID.
+    clientRequestId: z.string(),
+    bill: billNumber,
+    paymentMethod: z.enum(INVOICE_PAYMENT_METHODS),
+    // The reception's register the receipt is issued at.
+    tillRegisterId: z.string(),
+  })
+  .strict();
+
+export type ParsedPayBody = {
+  clientRequestId: string;
+  bill: BillNumber;
+  paymentMethod: InvoicePaymentMethod;
+  tillRegisterId: TillRegisterId;
+};
+
+/** No amount is sent: what is paid is what the server works the bill out to. */
+export function parsePayBody(
+  raw: unknown,
+): Result<
+  ParsedPayBody,
+  | InvalidBody
+  | { kind: 'InvalidClientRequestId' }
+  | { kind: 'InvalidTillRegisterId'; details: InvalidIdError }
+> {
+  const shape = payBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  if (!isValidUuid(b.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
+  const register = parseTillRegisterId(b.tillRegisterId);
+  if (!isOk(register)) return err({ kind: 'InvalidTillRegisterId', details: register.error });
+  return ok({
+    clientRequestId: b.clientRequestId,
+    bill: b.bill,
+    paymentMethod: b.paymentMethod,
+    tillRegisterId: register.value,
+  });
+}
+
+// -----------------------------------------------------------------------------
 // PUT .../bill-settings
 // -----------------------------------------------------------------------------
 
@@ -149,6 +200,9 @@ const settingsBodySchema = z
       .optional(),
     // Per person per night, in minor units. `summer`: nights from 1 April to 30 September.
     touristTax: z.object({ summer: taxAmount, winter: taxAmount, currency: z.string() }).strict(),
+    // The liability account the tourist tax is owed to. Left out or
+    // null: none, and a bill with tourist tax on it cannot be invoiced.
+    touristTaxAccountId: z.string().nullable().optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
@@ -158,13 +212,15 @@ export type ParsedBillSettingsBody = {
   departmentTaxClasses: Partial<Record<ChargeDepartment, TaxClassId | null>>;
   touristTaxSummer: Money;
   touristTaxWinter: Money;
+  touristTaxAccountId?: AccountId;
   metadata?: Record<string, unknown>;
 };
 
 export type BillSettingsBodyError =
   | InvalidBody
   | { kind: 'InvalidCurrency'; details: InvalidCurrencyError }
-  | { kind: 'InvalidTaxClassId'; details: InvalidIdError };
+  | { kind: 'InvalidTaxClassId'; details: InvalidIdError }
+  | { kind: 'InvalidAccountId'; details: InvalidIdError };
 
 export function parseBillSettingsBody(
   raw: unknown,
@@ -189,11 +245,18 @@ export function parseBillSettingsBody(
     if (!isOk(id)) return err({ kind: 'InvalidTaxClassId', details: id.error });
     departmentTaxClasses[department] = id.value;
   }
+  let touristTaxAccountId: AccountId | undefined;
+  if (b.touristTaxAccountId !== undefined && b.touristTaxAccountId !== null) {
+    const account = parseAccountId(b.touristTaxAccountId);
+    if (!isOk(account)) return err({ kind: 'InvalidAccountId', details: account.error });
+    touristTaxAccountId = account.value;
+  }
   return ok({
     roomTaxClassId: room.value,
     departmentTaxClasses,
     touristTaxSummer: money(BigInt(b.touristTax.summer), currency.value),
     touristTaxWinter: money(BigInt(b.touristTax.winter), currency.value),
+    ...(touristTaxAccountId === undefined ? {} : { touristTaxAccountId }),
     ...(b.metadata === undefined ? {} : { metadata: b.metadata }),
   });
 }

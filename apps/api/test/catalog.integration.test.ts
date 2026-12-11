@@ -25,7 +25,7 @@ let superuserDb: Database;
 let tokenA: string;
 let tokenB: string;
 
-/** A company, a drinks tax class, a cafe (catalog on by its preset) and a hotel (catalog off). */
+/** A company, a drinks tax class, a cafe (catalog on by its preset) and a hotel (catalog switched off). */
 let legalEntityId: string;
 let drinksTax: string;
 let cafe: string;
@@ -169,7 +169,8 @@ beforeEach(async () => {
       })
     ).id,
   );
-  // A hotel's preset is empty, so this unit starts with the catalog off.
+  // Every preset has the catalog in it by now, so this unit has it
+  // switched off by hand: what depends on it first, then the catalog.
   hotel = String(
     (
       await created(tokenA, '/v1/business-units', {
@@ -179,10 +180,19 @@ beforeEach(async () => {
       })
     ).id,
   );
+  for (const moduleKey of ['accommodation', 'till', 'catalog']) {
+    const off = await call(
+      'POST',
+      tokenA,
+      `/v1/business-units/${hotel}/modules/${moduleKey}/disable`,
+      {},
+    );
+    if (off.status !== 200) throw new Error(`fixture: ${moduleKey} was not switched off`);
+  }
 });
 
 describe('the catalog behind its switch', () => {
-  it('is on for a cafe, whose preset contains it, and off for a hotel, whose preset does not', async () => {
+  it('is on for a cafe, whose preset contains it, and off for a venue that has it switched off', async () => {
     const on = await call('GET', tokenA, catalog(cafe, 'article-groups'));
     expect(on.status).toBe(200);
     expect(on.body).toEqual({ articleGroups: [], nextCursor: null });

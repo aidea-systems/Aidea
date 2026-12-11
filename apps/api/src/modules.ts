@@ -47,7 +47,9 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * sells) and `till` (ringing it up). A cafe and a restaurant also
  * serve tables and start with `table-service`; a night club sells at
  * the bar and has it switched on if it wants it. A hotel lets rooms
- * and starts with `accommodation`; its bar and its restaurant are
+ * and starts with `accommodation`, and with `till` and `catalog`
+ * because a guest's invoice is a receipt of the till, issued at the
+ * reception's own register (ADR 0025); its bar and its restaurant are
  * outlets, venues of their own with presets of their own. The presets
  * grow as more modules are built. A unit created before a module was added to its
  * preset does not gain it by itself; it is switched on for that unit.
@@ -57,7 +59,7 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * preset, throws, so the process refuses to boot.
  */
 export const presets: readonly Preset[] = [
-  { key: 'hotel', name: 'Hotel', modules: ['accommodation'] },
+  { key: 'hotel', name: 'Hotel', modules: ['catalog', 'till', 'accommodation'] },
   { key: 'cafe', name: 'Cafe', modules: ['catalog', 'till', 'table-service'] },
   { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till', 'table-service'] },
   { key: 'nightclub', name: 'Night club', modules: ['catalog', 'till'] },

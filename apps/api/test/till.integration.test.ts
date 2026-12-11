@@ -247,7 +247,9 @@ beforeEach(async () => {
       })
     ).id,
   );
-  // A cafe's preset switches on the catalog and the till; a hotel's is empty.
+  // A cafe's preset switches on the catalog and the till. So does every
+  // other preset by now, so the hotel has its till switched off by
+  // hand: accommodation, which depends on it, first.
   cafe = String(
     (await created('/v1/business-units', { legalEntityId, name: 'Caffe bar', industry: 'cafe' }))
       .id,
@@ -255,6 +257,15 @@ beforeEach(async () => {
   hotel = String(
     (await created('/v1/business-units', { legalEntityId, name: 'Hotel', industry: 'hotel' })).id,
   );
+  for (const moduleKey of ['accommodation', 'till']) {
+    const off = await call(
+      'POST',
+      tokenA,
+      `/v1/business-units/${hotel}/modules/${moduleKey}/disable`,
+      {},
+    );
+    if (off.status !== 200) throw new Error(`fixture: ${moduleKey} was not switched off`);
+  }
   const premises = await created('/v1/business-premises', {
     legalEntityId,
     code: 'POSL1',
@@ -298,7 +309,7 @@ beforeEach(async () => {
 });
 
 describe('the till behind its switch', () => {
-  it('is on for a cafe and off for a hotel, reads included', async () => {
+  it('is on for a cafe and off for a venue that has it switched off, reads included', async () => {
     // On, but not set up yet: the route answers for itself.
     const cafeSettings = await call('GET', tokenA, till(cafe, 'settings'));
     expect([cafeSettings.status, cafeSettings.body.error]).toEqual([

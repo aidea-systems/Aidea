@@ -218,7 +218,7 @@ beforeEach(async () => {
     ).id,
   );
   // A cafe's preset switches on the catalog, the till and table
-  // service; a hotel's is empty.
+  // service; a hotel's has no table service in it.
   cafe = String(
     (await created('/v1/business-units', { legalEntityId, name: 'Caffe bar', industry: 'cafe' }))
       .id,

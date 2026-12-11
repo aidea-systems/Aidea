@@ -13,6 +13,7 @@ import {
   type ReservationCursor,
   type ReservationListFilters,
   type ReservationStatus,
+  UNPAID_REASON_MAX_LENGTH,
 } from '@bi/accommodation';
 import {
   type InvalidIdError,
@@ -144,6 +145,32 @@ export function parseStatusBody(
   const shape = statusBodySchema.safeParse(raw ?? {});
   if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
   return ok(shape.data.note === undefined ? {} : { note: shape.data.note });
+}
+
+/**
+ * Check-out: a note, and the reason the guest leaves without paying
+ * when the stay's bill has something on it. Both trimmed here. A body
+ * may be left out.
+ */
+const checkOutBodySchema = z
+  .object({
+    note: z.string().trim().min(1).max(RESERVATION_NOTE_MAX_LENGTH).optional(),
+    unpaidReason: z.string().trim().min(1).max(UNPAID_REASON_MAX_LENGTH).optional(),
+  })
+  .strict();
+
+export function parseCheckOutBody(
+  raw: unknown,
+): Result<
+  { note?: string; unpaidReason?: string },
+  { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+> {
+  const shape = checkOutBodySchema.safeParse(raw ?? {});
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const body: { note?: string; unpaidReason?: string } = {};
+  if (shape.data.note !== undefined) body.note = shape.data.note;
+  if (shape.data.unpaidReason !== undefined) body.unpaidReason = shape.data.unpaidReason;
+  return ok(body);
 }
 
 /** Check-in: the room to put the guest in, if not the one held, and a note. A body may be left out. */

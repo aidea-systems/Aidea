@@ -243,8 +243,15 @@ async function main(): Promise<void> {
   );
 
   // The hotel's rooms, rate plans and, once, a spread of reservations
-  // around today.
-  await seedAccommodationDemo(userDb, tenantId, await unitIdsByName(userDb, tenantId), new Date());
+  // around today; its stays walked forward to today, each one that has
+  // ended paid at the reception's register when the PIN is set.
+  await seedAccommodationDemo(
+    userDb,
+    tenantId,
+    await unitIdsByName(userDb, tenantId),
+    process.env.BI_DEV_STAFF_PIN,
+    new Date(),
+  );
 
   // Control plane: who may sign in to the tenant. Both ids are given
   // explicitly; this is the one write here that RLS does not scope.

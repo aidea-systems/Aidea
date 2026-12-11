@@ -17,6 +17,7 @@ import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import { parseIdParam } from '../../validation/accommodation/lists.js';
 import {
   parseCheckInBody,
+  parseCheckOutBody,
   parseCreateReservationBody,
   parseListReservationsQuery,
   parseRoomBody,
@@ -45,7 +46,7 @@ import {
  *   POST .../accommodation/reservations
  *   POST .../accommodation/reservations/:id/confirm | cancel | no-show   { note? }
  *   POST .../accommodation/reservations/:id/check-in    { roomId?, note? }
- *   POST .../accommodation/reservations/:id/check-out   { note? }
+ *   POST .../accommodation/reservations/:id/check-out   { note?, unpaidReason? }
  *   GET  .../accommodation/reservations/:id/room-choices
  *   POST .../accommodation/reservations/:id/room        { roomId }
  *
@@ -68,9 +69,16 @@ import {
  * Check-in puts the guest in the house, in the room the reservation
  * holds or in another ready room of its type named in the body; the
  * room must be clean or inspected, in service and empty. Check-out
- * closes the stay and leaves the room dirty. Neither looks at a bill or
- * registers the guest with anyone: both are later slices (ADR 0024).
- * Asked again, each answers with the reservation as it is.
+ * closes the stay and leaves the room dirty. Neither registers the
+ * guest with anyone: that is a later slice (ADR 0024). Asked again,
+ * each answers with the reservation as it is.
+ *
+ * **A stay with something to pay is ended by paying its bill**
+ * (`POST .../bill/pay`, see bill.ts), not by check-out, which answers
+ * `409 BillNotSettled` with what is `owed`. A guest who leaves without
+ * paying at the desk (a company's stay, a dispute) is checked out with
+ * `unpaidReason`; the stay is then listed by `GET .../unpaid-stays`
+ * until it is invoiced.
  *
  * `room-choices` are the rooms a reservation could be moved or checked
  * in to, the held one first, each with the `status` it shows now and
@@ -218,7 +226,7 @@ export function registerReservationRoutes(
   app.post(`${BASE}/:id/check-out`, { preHandler }, async (request, reply) => {
     const path = parseIdParam(request.params, parseRoomReservationId);
     if (path.kind !== 'ok') return replyWithBadId(reply, 'reservation', path);
-    const body = parseStatusBody(request.body);
+    const body = parseCheckOutBody(request.body);
     if (!isOk(body)) {
       return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
     }

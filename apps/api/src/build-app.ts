@@ -163,13 +163,22 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         receipts: createReceiptIssuing(tillDeps),
       },
     });
-    // accommodation module: the rooms a venue lets and the reservations
-    // that hold them. It needs only the business unit, through org's
-    // -api interface, and the clock for the venue's "today".
+    // accommodation module: the rooms a venue lets, the reservations
+    // that hold them and the guests' bills. It reaches org and
+    // financial through their -api interfaces, and the till through
+    // `ReceiptIssuing`, like table service: a guest's invoice is a
+    // receipt of the till, issued with the till's own clock, ledger and
+    // fiscalization port (ADR 0025).
     await protectedScope.register(accommodationRoutes, {
       userDb: opts.userDb,
       guardDeps: { modules: modules.registry },
-      deps: { clock, businessUnits: businessUnitLookup, taxClasses: taxClassLookup },
+      deps: {
+        clock,
+        businessUnits: businessUnitLookup,
+        taxClasses: taxClassLookup,
+        accounts: accountLookup,
+        receipts: createReceiptIssuing(tillDeps),
+      },
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.

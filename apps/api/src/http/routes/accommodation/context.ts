@@ -10,6 +10,7 @@ import type {
   CreateRoomError,
   CreateRoomTypeError,
   MoveBillLinesError,
+  PayStayBillError,
   RatePlanLifecycleError,
   ReadGuestBillError,
   RemoveStayChargeError,
@@ -24,6 +25,7 @@ import type {
 } from '@bi/accommodation';
 import type { Database } from '@bi/db';
 import type { FastifyReply, preHandlerAsyncHookHandler } from 'fastify';
+import { bigintToSafeNumber } from '../../serialize/bigint.js';
 
 /**
  * What the accommodation route files share. Kept in its own file, with
@@ -64,7 +66,8 @@ export type AccommodationError =
   | AddStayChargeError
   | RemoveStayChargeError
   | MoveBillLinesError
-  | SetBillSettingsError;
+  | SetBillSettingsError
+  | PayStayBillError;
 
 /**
  * The status each error answers with, and for "not found" its
@@ -130,11 +133,25 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   BillLinesNotMovable: { status: 409 },
   UnknownBillLine: { status: 409 },
   TaxClassInactive: { status: 409 },
+  TouristTaxAccountNotUsable: { status: 409 },
+  BillNotSettled: { status: 409 },
+  BillAlreadyInvoiced: { status: 409 },
+  BillNotPayable: { status: 409 },
+  NothingToPay: { status: 409 },
+  TouristTaxAccountNotSet: { status: 409 },
+  // The till's refusal is answered by the route, as the till's own
+  // routes answer it; this line is for the table's completeness.
+  ReceiptRefused: { status: 409 },
 };
 
-/** A value of an error as it goes out: every `Date` an accommodation error carries is a calendar date. */
+/**
+ * A value of an error as it goes out: every `Date` an accommodation
+ * error carries is a calendar date, and an amount of money (what a stay
+ * still owes) is a whole number of minor units.
+ */
 function onTheWire(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === 'bigint') return bigintToSafeNumber(value, 'amount');
   if (Array.isArray(value)) return value.map(onTheWire);
   if (typeof value === 'object' && value !== null) {
     return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, onTheWire(inner)]));
