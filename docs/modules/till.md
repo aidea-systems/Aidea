@@ -190,7 +190,8 @@ The safe account and the paid-out account are in the till's settings. A kind who
 - `staff_member_id`, `operator_name`, `operator_oib` - who rang it up; name and OIB copied at issue. The name is the operator's mark on the receipt; the OIB goes to the tax authority and is not printed.
 - `payment_method` - `cash` or `card`.
 - `currency`, `total` - what the guest pays, tax included.
-- `total_net`, `total_vat`, `total_consumption_tax` - the three always add up to `total`.
+- `total_net`, `total_vat`, `total_consumption_tax`, `total_pass_through` - the four always add up to `total`. The last is zero on every receipt of a sale over the counter; see "A receipt for another module's document".
+- `source_module`, `source_id` - set together when the receipt was issued for another module's document: that module's key and the document's id.
 - `client_request_id` - an id the client makes up for each sale or cancellation it sends. A UUID.
 - `transaction_id` - the ledger entry.
 - `shift_id` - the till shift it was issued in.
@@ -199,7 +200,7 @@ The safe account and the paid-out account are in the till's settings. A kind who
 - Fiscal record: `fiscal_status` (`pending`, `fiscalized`), `fiscal_mode` (`simulated`; later `test`, `production`), `zki`, `jir`, `fiscalized_at`, `fiscal_attempts`, `fiscal_last_error`. `fiscal_mode` is set when the receipt is issued, from the fiscalization the server runs with, so that a receipt still `pending` already says what kind of receipt it is.
 - `created_at`.
 
-**Lines** (`receipt_lines`): `line_number`, `article_id`, `article_name` and `article_group_name` (copied; the group may be absent), `quantity` (a whole number from 1 to 9999), `unit_price` (tax included), `line_total`, `tax_class_id`, `vat_rate_bp`, `consumption_tax_rate_bp` (copied).
+**Lines** (`receipt_lines`): `line_number`, `article_id`, `article_name` and `article_group_name` (copied; the group may be absent), `quantity` (a whole number from 1 to 9999), `unit_price` (tax included), `line_total`, `tax_class_id`, `vat_rate_bp`, `consumption_tax_rate_bp` (copied). On a receipt for another module's document `article_id` is empty and `article_name` is the module's description of the line. A pass-through line also has no tax class and rates of zero, and names in `pass_through_account_id` the liability account it is owed to.
 
 **Tax lines** (`receipt_taxes`): one per combination of VAT rate and consumption tax rate that occurs on the receipt: `vat_rate_bp`, `consumption_tax_rate_bp`, `gross`, `net`, `vat`, `consumption_tax`.
 
@@ -208,7 +209,7 @@ The safe account and the paid-out account are in the till's settings. A kind who
 - A receipt, its lines and its tax lines are immutable. Only the fiscal record changes after issue. There is no delete. The database holds this itself: the application's roles may insert into the three tables and update the fiscal columns of a receipt, nothing else.
 - `(cash_register_id, number_year, number)` is unique, and the numbers of a register in a year have no gaps.
 - `(business_unit_id, client_request_id)` is unique: the same request sent twice yields one receipt.
-- `total` is the sum of the line totals and of the tax lines' `gross`; for each tax line `net + vat + consumption_tax = gross`. A receipt has at least one line and one tax line. The database checks all of this itself when the transaction commits.
+- `total` is the sum of the line totals. The tax lines' `gross` add up to `total` less `total_pass_through`, which is the sum of the pass-through lines; for each tax line `net + vat + consumption_tax = gross`. A receipt has at least one line, and at least one tax line unless everything on it is a pass-through amount. The database checks all of this itself when the transaction commits.
 - A sale's `total` is greater than zero and its quantities are positive. A cancellation's `total` is less than zero and its quantities are negative.
 - The receipt's currency is the cash register's, and every article on it is priced in that currency.
 - Every receipt has exactly one ledger entry. A sale's entry names the receipt as its cause. A cancellation's entry is the reversal of the entry of the receipt it cancels.
@@ -255,6 +256,20 @@ There is no time limit: a receipt can be cancelled on a later day. A cancellatio
 
 **Not built:** taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation, and changing the payment method without a cancellation (the rulebook has a message of its own for that, on the day of issue only).
 
+### A receipt for another module's document
+
+A module that depends on the till can have a receipt issued for a document of its own: `accommodation` for a guest's bill (ADR 0022, "Receipts for another module's document"; ADR 0025). It is the same receipt in every way but three.
+
+- **Its lines are given by the module**, in order: a description, a quantity from 1 to 9999, a price for one with tax in it, and a tax class of the unit's company. The till reads the class's rates and copies them, active or not: what the guest has had is charged.
+- **A line can be a pass-through amount**: a description, a quantity, an amount for one, and an account. It is neither revenue nor a base for VAT. The account must be an active, postable liability account of the unit's company.
+- **It names its document**: the module's key and the document's id. A document has one receipt; a second request for it is refused.
+
+Steps 1 to 3 and 6 to 10 of "Issuing a receipt" are unchanged: a staff session with an OIB, a set-up till, a usable register with an open shift, the number under the lock, the ledger entry, the rows. In step 5 the taxed lines are grouped and split as always, and the pass-through lines are added up beside them. In step 9 the entry gains a credit per pass-through account.
+
+It is called inside the module's own transaction and must be called last, like a tab's payment. Fiscalization follows the module's commit.
+
+**Cancelling it.** The till's own cancellation refuses a receipt that names another module's document (`ReceiptOwnedByModule`): only that module may ask, and no module can yet.
+
 ### Fiscalization
 
 The till calls a fiscalization port (ADR 0017). It has one implementation so far, a simulator.
@@ -275,7 +290,7 @@ The till calls a fiscalization port (ADR 0017). It has one implementation so far
 
 - **Sales**: the receipts' totals without tax (`total_net`: without VAT and without consumption tax). A cancellation counts with its negative amount on the day and in the hour it was made, not on the day of the sale it takes back. This is the rule the ledger and the owner's overview follow, so the day's sales here are the day's revenue there.
 - **Transactions**: sales issued, less cancellations issued. A sale rung up and cancelled within the day therefore counts as none.
-- **Items**: the pieces on the lines of those receipts; a cancellation's pieces are negative.
+- **Items**: the pieces on the lines of those receipts; a cancellation's pieces are negative. A pass-through line is not an item: a guest's tourist tax is not something sold.
 
 Gross takings, tax, and the split by payment method are not part of it; a shift's totals have those.
 
@@ -300,6 +315,8 @@ An article is named by its id. Its name and group are whatever the catalog says 
 
 **Range.** Given by the caller as two business dates, at most 366 days. The day that is still trading is the caller's to leave out or keep.
 
+A line that is no article is left out: a receipt for another module's document has lines the module described, and they belong to no article.
+
 ## What switching the module off does
 
 Every till route for that business unit answers `403 module_not_enabled`, reads included. Receipts and their ledger entries stay. A receipt that is still `pending` is still fiscalized: that duty does not end with a switch.
@@ -309,6 +326,7 @@ Every till route for that business unit answers `403 module_not_enabled`, reads 
 - **catalog.** Articles and their groups are read at the sale and copied onto the lines. `till` cannot be on while `catalog` is off.
 - **org.** The business unit (active, time zone, start of the business day) through `BusinessUnitLookup`; the staff session through `StaffSessionLookup`. Both from `@bi/org-api`.
 - **table-service.** It depends on the till, never the other way round: the till knows nothing about tables. A table that pays has its receipt issued through `ReceiptIssuing` in `@bi/till-api`, which is the sale step of "Issuing a receipt" run inside table service's own transaction, followed by fiscalization after its commit. One rule differs there: an article taken off sale since it was ordered is charged (ADR 0023, decision 4).
+- **accommodation.** Like table service, it depends on the till and the till knows nothing about it: a guest's bill is paid with a receipt issued for another module's document.
 - **financial.** Tax classes through `TaxClassLookup`; cash registers and premises through a lookup added with this module; the ledger through `LedgerPosting`. All from `@bi/financial-api`. `till` writes no financial table.
 
 ## HTTP

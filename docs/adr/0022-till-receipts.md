@@ -170,3 +170,20 @@ Left out of "Shifts" on purpose and decided with the user the same day.
 - **Booking cash out of a register ends a drift.** Until now the ledger's balance of a register's account only grew, because sales debited it and nothing ever credited it.
 
 **Not decided.** An expense category per payout, attaching the supplier's receipt, and cash received that is not a sale.
+
+## Receipts for another module's document (2026-12-11)
+
+ADR 0025 decided that a private guest's hotel invoice is a receipt of the till. The first user is `accommodation`; nothing below names it. Approved by the user on 2026-12-11.
+
+**What the Act says.** Nothing sets a hotel's invoice apart: the same message, the same number, the same rule for cancelling (see ADR 0025, "What the law says"). An amount charged on an invoice that is not consideration for the supply, and is shown separately, is not part of the tax base (Zakon o PDV-u, čl. 33 st. 3); the tourist tax is one. **Which element of the fiscalization message carries such an amount has not been verified.** The simulator takes it as its own figure beside the tax lines; the real client must settle it against Privitak 1 before it is written.
+
+**Decisions.**
+
+- **A receipt can be issued for another module's document**, through `@bi/till-api`, in that module's transaction. Everything that makes a receipt a receipt is unchanged and is the till's: the operator and their OIB, the register and its open shift, the number without gaps, the ledger entry, fiscalization after the commit.
+- **Its lines come from the module, not from the catalog.** A line is a description, a whole quantity, a price for one with tax in it and a tax class. The till reads the rates of the class itself, as it does for an article, and splits the tax its own way (decision 3). The module that asks is trusted for what the line is and what it costs, the way the catalog is trusted for an article. **This is the one place where an amount reaches a receipt from outside the till, and it reaches it from a module, never from a client.**
+- **A pass-through amount** is a line that is neither revenue nor a base for VAT: a description, a quantity, an amount for one, and the liability account it is owed to. It is on the receipt, in its total and in what the guest pays. It is in no tax line. In the ledger it is credited to the account named, and the till checks that the account is a liability account of the unit's company. The receipt keeps a fourth part beside net, VAT and consumption tax, and the four add up to the total.
+- **A receipt remembers the document it is for**: the module's key and the document's id, as the ledger does for its entries (decision 4). A document has one receipt.
+- **Such a receipt is cancelled only by its module.** A cancellation rung up at the till would leave the module believing its document was invoiced. So the till refuses it, as the ledger refuses to reverse a module's entry by hand. Until the module can ask for the cancellation, such a receipt cannot be cancelled at all; that is the next step and must exist before a real hotel uses this.
+- **Reports.** Sales by article leaves out lines that are no article. The trading day counts every receipt's net as sales, a pass-through amount never (it is not in the net), and counts as items only the pieces of taxed lines.
+
+**Not decided.** A receipt with the buyer's OIB, payment by bank transfer, and anything about advances: ADR 0025, steps 3 and 4.
