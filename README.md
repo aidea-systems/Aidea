@@ -149,7 +149,7 @@ pnpm db:seed
 - `packages/till` - till module: rings up articles in shifts, issues and cancels receipts, posting each sale to the ledger. Switchable per business unit. Fiscalization is simulated. See `docs/modules/till.md` and `docs/adr/0022`.
 - `packages/till-api` - the till module's public interface for other modules: having a receipt issued inside the caller's own transaction.
 - `packages/table-service` - table-service module: a venue's tables, and what each has ordered until it pays. Switchable per business unit. See `docs/modules/table-service.md` and `docs/adr/0023`.
-- `packages/accommodation` - accommodation module: a hotel's room types, rooms, rate plans and reservations, each reservation holding a room; checking guests in and out, the state of each room, the guest's bill, and paying it at departure: the invoice is a receipt of the till, issued at the reception's own register. Switchable per business unit; depends on `till`. See `docs/modules/accommodation.md`, `docs/adr/0024` and `docs/adr/0025`.
+- `packages/accommodation` - accommodation module: a hotel's room types, rooms, rate plans and reservations, each reservation holding a room; checking guests in and out, the state of each room, the guest's bill, paying it at departure and cancelling an invoice: the invoice is a receipt of the till, issued at the reception's own register, and so is its cancellation. Switchable per business unit; depends on `till`. See `docs/modules/accommodation.md`, `docs/adr/0024` and `docs/adr/0025`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
 

@@ -1071,15 +1071,15 @@ adapter.
 
 ---
 
-### Accommodation: a hotel invoice cannot be cancelled
+### Accommodation: an invoice is cancelled whole, by anyone at the desk, and the money goes back by hand
 
-**Why it's here.** Left out of paying at departure on purpose (2026-12-11; ADR 0025, "Paying at departure"). A stay's invoice is a receipt of the till issued for accommodation's document, and the till refuses to cancel such a receipt for anyone but the module it belongs to (`ReceiptOwnedByModule`). Accommodation has no operation that asks. So a bill paid by card that should have been cash, an invoice for the wrong guest, or a charge found wrong after payment cannot be put right.
+**Why it's here.** Built on 2026-12-11 (ADR 0025, "Cancelling an invoice"). A hotel invoice is cancelled as a whole and the bill is then paid again; part of an invoice cannot be taken back. Anyone at the reception with a PIN and an OIB may cancel, as at the till. Nothing records that the money went back: a cash invoice cancelled lowers what the open shift's drawer should hold, and a card is refunded on the terminal, outside the system. A cancellation is issued on the register that issued the invoice, in whatever shift is open there, however long ago the invoice was.
 
-**What it'd take.** `cancelStayInvoice` in accommodation: the till issues the cancellation (its `cancelReceipt` step, in the caller's transaction, named as accommodation's), the `stay_invoices` row is marked cancelled by a second row or a column, and the bill opens again so that it can be corrected and paid anew. It must decide whether the stay becomes in-house again (no) and what the unpaid list shows meanwhile. A reason is required, as at the till.
+**What it'd take.** An owner's approval before a cancellation, which belongs with roles and is already listed for the till; a partial cancellation, which the till does not have either; a refund recorded as a payment, which belongs with the financial core's Payment.
 
-**Cost of not fixing.** A wrong invoice stays wrong, in the ledger and in what would be sent to the tax authority.
+**Cost of not fixing.** A receptionist can cancel any invoice of any past stay and take its cash out of today's drawer; the cancellation names them and the reason, and the closing of the shift shows it, but nothing stops it.
 
-**Trigger.** Next for the hotel. **Must be closed before a real hotel issues an invoice with this.**
+**Trigger.** Roles; or the first hotel whose owner asks who may cancel.
 
 ---
 
@@ -1109,7 +1109,7 @@ adapter.
 
 ### Accommodation: a stay that left unpaid stays listed until it is invoiced
 
-**Why it's here.** Built on 2026-12-11. A guest may leave without paying at the desk, for a reason; the stay is then on the front desk's Unpaid tab until its bill has an invoice or nothing on it. There is no way to write a debt off, to send the bill to a company (an e-invoice, ADR 0025 step 4), or to take a transfer. Anyone at the reception may let a guest leave unpaid: there are no permissions yet.
+**Why it's here.** Built on 2026-12-11. A guest may leave without paying at the desk, for a reason; the stay is then on the front desk's Unpaid tab until its bill has an invoice or nothing on it. A stay whose invoice was cancelled, or that got a charge after it ended, is listed the same way. There is no way to write a debt off, to send the bill to a company (an e-invoice, ADR 0025 step 4), or to take a transfer. Anyone at the reception may let a guest leave unpaid: there are no permissions yet.
 
 **What it'd take.** Invoices to companies (step 4); a write-off with an owner's approval, which is an accounting decision for the user's accountant; a permission for leaving unpaid, with roles.
 
@@ -1241,7 +1241,7 @@ adapter.
 
 ### Web app: the hotel's three screens show less than the original's
 
-**Why it's here.** Moved on 2026-12-10 with accommodation, and brought closer on 2026-12-11 with paying at departure: the guest bill has its payments, paid and balance back, and check-out takes the payment. Still less than the original: Front desk has no expected time of arrival and no balance column; a bill is paid whole, by card or cash, with no deposit and no bank transfer; Reservations has no balance or guest profile; a room's drawer has its stays and no maintenance or consumption. `apps/web/README.md` lists each difference.
+**Why it's here.** Moved on 2026-12-10 with accommodation, and brought closer on 2026-12-11 with paying at departure: the guest bill has its payments, paid and balance back, and check-out takes the payment. Two things it has that the original has not: an invoice can be cancelled, and a charge can be added after check-out. Still less than the original: Front desk has no expected time of arrival and no balance column; a bill is paid whole, by card or cash, with no deposit and no bank transfer; Reservations has no balance or guest profile; a room's drawer has its stays and no maintenance or consumption. `apps/web/README.md` lists each difference.
 
 **What it'd take.** Each returns as built in the original (`aidea-systems/AIDEA-HoReCa`, commit `a878006`) with the step that gives it data: deposits with advances, bank transfers with invoices to companies, the guest's profile and what a clean used with guest registration and housekeeping, maintenance with its own module.
 
@@ -1322,6 +1322,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Accommodation: a hotel invoice cannot be cancelled` — closed 2026-12-11 (ADR 0025, "Cancelling an invoice"; ADR 0022, "Receipts for another module's document", as amended; accommodation migration 0004). `cancelStayInvoice` has the till issue the receipt that takes an invoice back, in accommodation's name, and marks the invoice's row cancelled in the same transaction. The bill is then open: it can be corrected and paid again. A charge can now be added after check-out too, on a bill with no standing invoice. What stayed open has its own entry: whole invoices only, anyone at the desk, money back by hand.
 
 - `Accommodation: a guest can be checked out owing anything` — closed 2026-12-11 by paying at departure (ADR 0025, "Paying at departure"; accommodation migration 0003, till migration 0004). Paying a stay's bill has the till issue the invoice, at the reception's register, and ends the stay in the same transaction; `checkOutGuest` refuses a stay with something to pay unless a reason is given, and such a stay is listed until it is invoiced. Stays checked out before this existed keep a bill with no invoice and are not on that list; they can be paid from the bill's page. What stayed open has its own entries: cancelling an invoice, paying before the stay ends, and stays that left unpaid.
 
