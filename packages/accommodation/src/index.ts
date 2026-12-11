@@ -108,9 +108,12 @@ export {
   nightsCharged,
 } from './domain/guest-bill.js';
 export {
+  INVOICE_CANCELLATION_REASON_MAX_LENGTH,
   INVOICE_PAYMENT_METHODS,
   type InvoicePaymentMethod,
   type StayInvoice,
+  type StayInvoiceCancellation,
+  isStanding,
 } from './domain/stay-invoice.js';
 
 // Reads.
@@ -246,3 +249,8 @@ export {
   type PayStayBillError,
   payStayBill,
 } from './services/pay-stay-bill.js';
+export {
+  type CancelStayInvoiceError,
+  type CancelledStayInvoice,
+  cancelStayInvoice,
+} from './services/cancel-stay-invoice.js';

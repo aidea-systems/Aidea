@@ -33,9 +33,9 @@ import {
 } from '../domain/guest-bill.js';
 import { sumOf } from '../domain/money-sum.js';
 import type { ReservationStatus } from '../domain/reservation.js';
-import { type LeftUnpaid, leftUnpaidOf } from '../domain/reservation.js';
+import { type LeftUnpaid, leftUnpaidOf, metadataWithLeftUnpaid } from '../domain/reservation.js';
 import { CHARGE_DEPARTMENTS, type ChargeDepartment } from '../domain/stay-charge.js';
-import type { StayInvoice } from '../domain/stay-invoice.js';
+import { type StayInvoice, isStanding } from '../domain/stay-invoice.js';
 import {
   findBillSettings,
   findStayChargeByClientRequestId,
@@ -52,6 +52,7 @@ import {
   findReservationDetails,
   listStaysLeftUnpaid,
   lockReservationById,
+  writeReservationMetadata,
 } from '../infrastructure/repositories/reservation-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
 import type { ReservationNotFoundError } from './change-reservation.js';
@@ -86,8 +87,13 @@ export type GuestBillOfStay = {
   /** The venue's own calendar date the bill was worked out for. */
   readonly today: Date;
   readonly bill: GuestBill;
-  /** The invoices of its bills: the receipts of the till it was paid with. Bill A before bill B. */
+  /**
+   * The **standing** invoices of its bills: the receipts of the till it
+   * was paid with, one per bill at most. Bill A before bill B.
+   */
   readonly invoices: readonly StayInvoice[];
+  /** Invoices of the stay that were cancelled, oldest first within a bill. Each bill they paid is open again, or paid anew. */
+  readonly cancelledInvoices: readonly StayInvoice[];
   /** The departments a charge can be added under at this venue: those with a tax class. */
   readonly chargeableDepartments: readonly ChargeDepartment[];
 };
@@ -159,12 +165,14 @@ export async function loadBill(
     charges,
     onSecondBill: await listSecondBillKeys(tx, reservation.id),
   };
+  const invoices = await listStayInvoices(tx, unit.id, reservation.id);
   return ok({
     stay: {
       reservation: details,
       today,
       bill: buildGuestBill({ ...input, rates }),
-      invoices: await listStayInvoices(tx, unit.id, reservation.id),
+      invoices: invoices.filter(isStanding),
+      cancelledInvoices: invoices.filter((invoice) => !isStanding(invoice)),
       chargeableDepartments: CHARGE_DEPARTMENTS.filter(
         (department) => settings.departmentTaxClasses[department] !== null,
       ),
@@ -233,8 +241,11 @@ async function openBill(
 /**
  * Why a charge was not added.
  *
- *   - `ChargeNotAllowed`: a charge is added only while the guest is in
- *     the house. `status` is the one the reservation has.
+ *   - `ChargeNotAllowed`: a charge is added while the guest is in the
+ *     house or after the stay has ended, never before it or for a stay
+ *     that never was. `status` is the one the reservation has.
+ *   - `BillAlreadyInvoiced`: the bill it would go on has a standing
+ *     invoice. After check-out a late charge goes on the other bill.
  *   - `DepartmentNotSetUp`: the venue's settings give the department no
  *     tax class, so nothing can be charged under it.
  *   - `InvalidAmount`: not more than zero.
@@ -248,7 +259,8 @@ export type AddStayChargeError =
   | { kind: 'ChargeNotAllowed'; id: RoomReservationId; status: ReservationStatus }
   | { kind: 'DepartmentNotSetUp'; department: ChargeDepartment }
   | { kind: 'InvalidAmount' }
-  | { kind: 'ClientRequestIdAlreadyUsed'; clientRequestId: string };
+  | { kind: 'ClientRequestIdAlreadyUsed'; clientRequestId: string }
+  | BillAlreadyInvoicedError;
 
 /**
  * Add a charge to a stay's bill (docs/modules/accommodation.md,
@@ -258,6 +270,12 @@ export type AddStayChargeError =
  * from the venue's settings and is dated with the venue's today.
  *
  * `bill: 2` puts it on the stay's second bill.
+ *
+ * A charge can also be added after check-out, onto a bill with no
+ * standing invoice: what housekeeping finds in the minibar after the
+ * guest has gone, or what a cancelled invoice left out (ADR 0025, "A
+ * charge can be added after check-out"). The stay is then marked as
+ * unpaid, so that it is listed until that bill is invoiced.
  *
  * Safe to repeat: a request with a `clientRequestId` the venue has
  * seen adds nothing and answers with the bill as it is and
@@ -304,8 +322,19 @@ export async function addStayCharge(
     }
 
     const { reservation } = details;
-    if (reservation.status !== 'in-house') {
+    if (reservation.status !== 'in-house' && reservation.status !== 'checked-out') {
       return err({ kind: 'ChargeNotAllowed', id: reservationId, status: reservation.status });
+    }
+    const invoiced = (await listStayInvoices(tx, businessUnitId, reservationId)).find(
+      (invoice) => isStanding(invoice) && invoice.bill === (input.bill ?? 1),
+    );
+    if (invoiced !== undefined) {
+      return err({
+        kind: 'BillAlreadyInvoiced',
+        id: reservationId,
+        bill: invoiced.bill,
+        receiptId: invoiced.receiptId,
+      });
     }
     const settings = await findBillSettings(tx, businessUnitId);
     if (settings === null) {
@@ -339,6 +368,19 @@ export async function addStayCharge(
         lineKey: `charge:${charge.id.toLowerCase()}`,
         bill: 2,
       });
+    }
+    // The stay has ended and now has something to invoice: it is listed until it is.
+    if (reservation.status === 'checked-out' && leftUnpaidOf(reservation.metadata) === null) {
+      await writeReservationMetadata(
+        tx,
+        reservationId,
+        metadataWithLeftUnpaid(reservation.metadata, {
+          at: deps.clock().toISOString(),
+          by: ctx.userId,
+          reason: null,
+          cancelledInvoice: null,
+        }),
+      );
     }
     return withBill(false);
   };
@@ -422,7 +464,7 @@ export async function removeStayCharge(
     const onSecond = await listSecondBillKeys(tx, reservationId);
     const billOfCharge: BillNumber = onSecond.has(`charge:${chargeId.toLowerCase()}`) ? 2 : 1;
     const invoiced = (await listStayInvoices(tx, businessUnitId, reservationId)).find(
-      (invoice) => invoice.bill === billOfCharge,
+      (invoice) => isStanding(invoice) && invoice.bill === billOfCharge,
     );
     if (invoiced !== undefined) {
       return err({

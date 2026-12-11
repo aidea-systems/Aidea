@@ -159,11 +159,16 @@ export function statusHistoryOf(metadata: Record<string, unknown>): ReservationS
 
 /**
  * The key in `metadata` that marks a stay which ended with something
- * still to invoice: `{ at, by, reason }`, where `reason` is what the
- * reception said when the guest left without paying, or `null` when
- * one of two bills was paid and the other was not. Removed when the
- * last bill is invoiced. It is what the front desk's list of unpaid
- * stays is read by.
+ * still to invoice: `{ at, by, reason, cancelledInvoice }`. It is what
+ * the front desk's list of unpaid stays is read by, and it is removed
+ * when every bill with something on it has a standing invoice.
+ *
+ *   - The guest left without paying: `reason` is what the reception
+ *     said.
+ *   - One of two bills was paid and the other was not, or a charge was
+ *     added after the stay had ended: `reason` is `null`.
+ *   - An invoice was cancelled: `reason` is why, and `cancelledInvoice`
+ *     its number as printed.
  */
 export const LEFT_UNPAID_KEY = 'left_unpaid';
 
@@ -172,6 +177,8 @@ export type LeftUnpaid = {
   readonly at: string;
   readonly by: string;
   readonly reason: string | null;
+  /** The number of the invoice whose cancellation opened the bill again, or `null`. */
+  readonly cancelledInvoice: string | null;
 };
 
 /** Longest reason for leaving without paying. Kept in `metadata`, so only the application holds it. */
@@ -185,14 +192,17 @@ export function leftUnpaidOf(metadata: Record<string, unknown>): LeftUnpaid | nu
     throw new Error('reservation: metadata.left_unpaid is not an object');
   }
   const r = raw as Record<string, unknown>;
+  // A mark written before invoices could be cancelled has no `cancelledInvoice`.
+  const cancelledInvoice = r.cancelledInvoice ?? null;
   if (
     typeof r.at !== 'string' ||
     typeof r.by !== 'string' ||
-    (r.reason !== null && typeof r.reason !== 'string')
+    (r.reason !== null && typeof r.reason !== 'string') ||
+    (cancelledInvoice !== null && typeof cancelledInvoice !== 'string')
   ) {
     throw new Error('reservation: metadata.left_unpaid is malformed');
   }
-  return { at: r.at, by: r.by, reason: r.reason };
+  return { at: r.at, by: r.by, reason: r.reason, cancelledInvoice };
 }
 
 /** A new `metadata` with the mark set, or with it removed when `mark` is `null`. Pure. */

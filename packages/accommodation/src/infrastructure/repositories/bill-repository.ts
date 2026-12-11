@@ -213,7 +213,7 @@ export async function writeBillOfLine(
 // Invoices.
 // ---------------------------------------------------------------------------
 
-/** The invoices of a stay, bill A before bill B. */
+/** The invoices of a stay, standing and cancelled, bill A before bill B and each bill's oldest first. */
 export async function listStayInvoices(
   tx: TenantTx,
   businessUnitId: BusinessUnitId,
@@ -228,8 +228,66 @@ export async function listStayInvoices(
         eq(stayInvoices.reservationId, reservationId),
       ),
     )
-    .orderBy(asc(stayInvoices.bill));
+    .orderBy(asc(stayInvoices.bill), asc(stayInvoices.issuedAt), asc(stayInvoices.createdAt));
   return rows.map(rowToStayInvoice);
+}
+
+/** An invoice of a stay by its id, or `null`: also for an invoice of another stay or venue. */
+export async function findStayInvoiceById(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  reservationId: RoomReservationId,
+  id: StayInvoiceId,
+): Promise<StayInvoice | null> {
+  const rows = await tx
+    .select()
+    .from(stayInvoices)
+    .where(
+      and(
+        eq(stayInvoices.id, id),
+        eq(stayInvoices.businessUnitId, businessUnitId),
+        eq(stayInvoices.reservationId, reservationId),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  return row ? rowToStayInvoice(row) : null;
+}
+
+/**
+ * Record that an invoice was cancelled by this receipt of the till.
+ * **The caller holds the reservation's row**, and the till has written
+ * the cancellation in this transaction: the trigger
+ * `stay_invoices_cancellation_check` looks for it, and refuses an
+ * invoice that is cancelled already.
+ */
+export async function markStayInvoiceCancelled(
+  tx: TenantTx,
+  id: StayInvoiceId,
+  data: {
+    at: Date;
+    by: string;
+    reason: string;
+    receiptId: ReceiptId;
+    receiptNumber: string;
+    clientRequestId: string;
+  },
+): Promise<StayInvoice> {
+  const updated = await tx
+    .update(stayInvoices)
+    .set({
+      cancelledAt: data.at,
+      cancelledBy: data.by,
+      cancellationReason: data.reason,
+      cancellationReceiptId: data.receiptId,
+      cancellationReceiptNumber: data.receiptNumber,
+      cancellationClientRequestId: data.clientRequestId,
+    })
+    .where(eq(stayInvoices.id, id))
+    .returning();
+  const row = updated[0];
+  if (!row) throw new Error(`markStayInvoiceCancelled: stay invoice ${id} is not there`);
+  return rowToStayInvoice(row);
 }
 
 /** The invoice a request with this client request id made in this business unit, or `null`. */

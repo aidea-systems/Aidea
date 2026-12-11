@@ -331,7 +331,7 @@ describe('a charge added by hand', () => {
     expect((await billOf(other.id)).lines.filter((l) => l.kind === 'charge')).toEqual([]);
   });
 
-  it('is refused when the guest is not in the house, the department has no tax class, or the amount is nothing', async () => {
+  it('is refused before the guest has come, when the department has no tax class, or when the amount is nothing', async () => {
     const waiting = await booked('Čeka', { roomId: h.room102 });
     expect(await charge(waiting.id, 'minibar', 1000n)).toEqual({
       kind: 'err',
@@ -353,9 +353,13 @@ describe('a charge added by hand', () => {
       'ReservationNotFound',
     );
 
+    // After check-out a charge can still be added, while the bill has no invoice
+    // (see cancelling.integration.test.ts): what was found in the minibar afterwards.
     must('check-out', await checkOut(ana.id));
-    expect(kindOf(await charge(ana.id, 'minibar', 500n))).toBe('ChargeNotAllowed');
-    expect((await billOf(ana.id)).lines.filter((l) => l.kind === 'charge')).toEqual([]);
+    expect(kindOf(await charge(ana.id, 'minibar', 500n))).toBe('ok');
+    expect(
+      (await billOf(ana.id)).lines.filter((l) => l.kind === 'charge').map((l) => cents(l.amount)),
+    ).toEqual([500n]);
   });
 
   it('is taken off by a second line with a reason, once, and stays on the bill', async () => {

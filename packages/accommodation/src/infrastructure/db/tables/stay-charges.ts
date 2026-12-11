@@ -87,4 +87,11 @@ export const stayInvoices = appSchema.table('stay_invoices', {
   clientRequestId: uuid('client_request_id').notNull(),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // Set together when the invoice is cancelled (migration 0004).
+  cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+  cancelledBy: uuid('cancelled_by'),
+  cancellationReason: text('cancellation_reason'),
+  cancellationReceiptId: receiptIdColumn('cancellation_receipt_id'),
+  cancellationReceiptNumber: text('cancellation_receipt_number'),
+  cancellationClientRequestId: uuid('cancellation_client_request_id'),
 });

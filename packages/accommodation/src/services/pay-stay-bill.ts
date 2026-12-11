@@ -101,7 +101,8 @@ export type PaidStayBill = GuestBillOfStay & {
  *
  * A payment ends the stay. A bill is paid whole, with one method, and
  * a split stay's second bill is a second payment. Once paid, a bill
- * does not move.
+ * does not move, unless its invoice is cancelled (`cancelStayInvoice`);
+ * it can then be paid again, which is a new invoice.
  *
  * `staffSessionToken` says who takes the payment: the Act wants that
  * person's OIB on the receipt (ADR 0025, "Who issues it"). Never log
@@ -160,7 +161,8 @@ export async function payStayBill(
       return isOk(after) ? ok({ ...after.value, invoice, repeated }) : err(after.error);
     };
 
-    // Repeat.
+    // Repeat. The answer is the invoice that request made, also if it
+    // was cancelled since: the request is not made again by repeating it.
     const existing = await findStayInvoiceByClientRequestId(tx, businessUnitId, clientRequestId);
     if (existing !== null) {
       if (existing.reservationId !== reservationId || existing.bill !== input.bill) {
@@ -280,7 +282,9 @@ export async function payStayBill(
       reservationId,
       metadataWithLeftUnpaid(
         metadata,
-        stillUnpaid ? { at: at.toISOString(), by: ctx.userId, reason: null } : null,
+        stillUnpaid
+          ? { at: at.toISOString(), by: ctx.userId, reason: null, cancelledInvoice: null }
+          : null,
       ),
     );
     return answer(invoice, false);

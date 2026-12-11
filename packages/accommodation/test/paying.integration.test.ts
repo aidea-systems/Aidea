@@ -689,7 +689,12 @@ describe('checking out with a bill', () => {
         ana.id,
         eur(24132n),
         [1],
-        { at: '2026-12-12T08:00:00.000Z', by: ACC_USER_A, reason: 'The company pays by transfer' },
+        {
+          at: '2026-12-12T08:00:00.000Z',
+          by: ACC_USER_A,
+          reason: 'The company pays by transfer',
+          cancelledInvoice: null,
+        },
       ],
     ]);
 
@@ -745,7 +750,6 @@ describe('what the database itself keeps of an invoice', () => {
 
   it('lets nobody change or delete it, and takes one per bill and per receipt', async () => {
     const ana = await inHouse('Ana Anić');
-    const other = await inHouse('Drugi', { roomId: h.room102 });
     at('2026-12-11T08:00:00Z');
     const paid = must('payment', await pay(ana.id));
     const id = paid.invoice.id;
@@ -769,9 +773,33 @@ describe('what the database itself keeps of an invoice', () => {
                  issued_at, total_amount, currency, payment_method, gen_random_uuid(), created_by
           from app.stay_invoices where id = ${id}`),
       );
-    const theirs = must('second payment', await pay(other.id)).invoice.receiptId;
-    // A second invoice for the bill; the same receipt for another bill; a third bill.
-    expect(await refusal(copy(ana.id, 1, theirs))).toBe('stay_invoices_reservation_bill_unique');
+    // A receipt of the till that is no invoice's, so that only the bill can be what is wrong.
+    const token = await logIn(userDb, clock, h.hotel, desk.receptionist);
+    const theirs = must(
+      'a spare receipt',
+      await inA((tx) =>
+        createReceiptIssuing(tillDeps(clock)).issueDocumentInTx(tx, {
+          businessUnitId: h.hotel,
+          staffSessionToken: token,
+          tillRegisterId: desk.tillRegisterId,
+          paymentMethod: 'cash',
+          clientRequestId: randomUUID(),
+          sourceModule: 'accommodation',
+          sourceId: randomUUID(),
+          lines: [
+            {
+              kind: 'pass_through',
+              description: 'Turistička pristojba',
+              quantity: 1,
+              unitAmount: eur(133n),
+              accountId: desk.accounts.touristTax,
+            },
+          ],
+        }),
+      ),
+    ).receiptId;
+    // A second standing invoice for the bill; the same receipt for another bill; a third bill.
+    expect(await refusal(copy(ana.id, 1, theirs))).toBe('stay_invoices_one_standing_per_bill');
     expect(await refusal(copy(ana.id, 2, paid.invoice.receiptId))).toBe(
       'stay_invoices_receipt_unique',
     );

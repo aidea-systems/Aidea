@@ -260,6 +260,7 @@ export async function checkOutGuest(
                 at: at.toISOString(),
                 by: ctx.userId,
                 reason: left,
+                cancelledInvoice: null,
               }),
       });
       await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
