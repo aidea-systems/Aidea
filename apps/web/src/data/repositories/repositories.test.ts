@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
+import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, StayGuestResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayInvoiceViewOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
@@ -212,6 +212,70 @@ describe('the users of Administration', () => {
     expect(view.users[0]?.grants).toEqual([
       { id: 'g1', roleId: 'front-office', at: 'hotel' },
       { id: 'g2', roleId: 'general-manager', at: 'hotel', withOutlets: true },
+    ])
+  })
+})
+
+describe('the guests of a stay', () => {
+  const guest: StayGuestResponse = {
+    id: 'g1',
+    givenName: 'Ana',
+    surname: 'Kovač',
+    sex: 'female',
+    dateOfBirth: '1988-05-02',
+    countryOfBirth: 'HRV',
+    cityOfBirth: 'Osijek',
+    citizenship: 'HRV',
+    countryOfResidence: 'DEU',
+    cityOfResidence: 'München',
+    residenceAddress: null,
+    documentType: 'passport',
+    documentNumber: 'P1234567',
+    documentErasedAt: null,
+    taxExemption: null,
+  }
+
+  it('reads a guest with a name to call them by and a date of birth as a calendar date', () => {
+    const view = stayGuestsViewOf({ guests: [guest], expected: 2, missing: 1 })
+
+    expect([view.expected, view.missing]).toEqual([2, 1])
+    expect(view.guests[0]).toMatchObject({ id: 'g1', name: 'Ana Kovač', citizenship: 'HRV', documentNumber: 'P1234567' })
+    const born = view.guests[0]?.dateOfBirth
+    expect([born?.getFullYear(), born?.getMonth(), born?.getDate()]).toEqual([1988, 4, 2])
+    expect(view.guests[0]).not.toHaveProperty('taxExemption')
+    expect(view.guests[0]).not.toHaveProperty('residenceAddress')
+  })
+
+  it('leaves out a document number that was erased, and keeps the basis of an exemption', () => {
+    const view = stayGuestsViewOf({ guests: [{ ...guest, documentNumber: null, documentErasedAt: '2026-12-12T08:00:00.000Z', taxExemption: 'work' }], expected: 1, missing: 0 })
+
+    expect(view.guests[0]).not.toHaveProperty('documentNumber')
+    expect(view.guests[0]?.taxExemption).toBe('work')
+  })
+
+  it('names the countries, Croatia first and the rest by name, and words the closed lists', () => {
+    const options = guestOptionsViewOf({
+      countries: [
+        { code: 'AUT', alpha2: 'AT' },
+        { code: 'DEU', alpha2: 'DE' },
+        { code: 'HRV', alpha2: 'HR' },
+        { code: 'ALB', alpha2: 'AL' },
+      ],
+      sexes: ['female', 'male'],
+      documentTypes: ['identity-card', 'passport', 'other'],
+      taxExemptions: ['disability', 'work'],
+    })
+
+    expect(options.countries).toEqual([
+      { code: 'HRV', name: 'Croatia' },
+      { code: 'ALB', name: 'Albania' },
+      { code: 'AUT', name: 'Austria' },
+      { code: 'DEU', name: 'Germany' },
+    ])
+    expect(options.documentTypes.map((entry) => entry.label)).toEqual(['Identity card', 'Passport', 'Another identity document'])
+    expect(options.taxExemptions).toEqual([
+      { value: 'disability', label: 'Disability of 70 % or more' },
+      { value: 'work', label: 'Staying for work' },
     ])
   })
 })

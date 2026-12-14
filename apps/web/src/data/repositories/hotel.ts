@@ -1,6 +1,6 @@
 import { format, parse } from 'date-fns'
 
-import { apiGet, apiPost } from '../api/http'
+import { apiGet, apiPatch, apiPost } from '../api/http'
 import type {
   BillDepartmentResponse,
   BookingOptionsResponse,
@@ -17,7 +17,11 @@ import type {
   RoomDetailResponse,
   RoomOutOfOrderResponse,
   RoomStatusResponse,
+  GuestOptionsResponse,
+  StayGuestResponse,
+  StayGuestsResponse,
   StayInvoiceResponse,
+  StaysToRegisterResponse,
   TillReceiptResponse,
   UnpaidStaysResponse,
 } from '../api/types'
@@ -885,3 +889,188 @@ export const completeHousekeepingTask = (unitId: string, taskId: string, issue?:
 
 /** Says that a cleaned room has been looked at. */
 export const inspectHousekeepingTask = (unitId: string, taskId: string): Promise<HousekeepingTaskView> => taskAction(unitId, taskId, 'inspect')
+
+/* ---------- The guests of a stay (apps/api, ADR 0027) ---------- */
+
+/** What a document is called here; the keys are the server's. */
+export const DOCUMENT_TYPE_LABELS: Readonly<Record<string, string>> = { 'identity-card': 'Identity card', passport: 'Passport', other: 'Another identity document' }
+
+/** The bases on which a guest pays no tourist tax, as the reception reads them; the keys are the server's. */
+export const TAX_EXEMPTION_LABELS: Readonly<Record<string, string>> = {
+  disability: 'Disability of 70 % or more',
+  'disability-companion': 'Companion of a person with a disability',
+  work: 'Staying for work',
+  'school-trip': 'School trip approved by the school',
+  'social-care': 'Placed by social care',
+  student: 'Pupil or student studying here',
+  'local-resident': 'Lives in this town',
+}
+
+export interface StayGuestView {
+  id: string
+  givenName: string
+  surname: string
+  /** "Ana Kovač". */
+  name: string
+  sex: 'female' | 'male'
+  dateOfBirth: Date
+  countryOfBirth: string
+  cityOfBirth: string
+  citizenship: string
+  countryOfResidence: string
+  cityOfResidence: string
+  residenceAddress?: string
+  documentType: string
+  /** Absent once it has been erased. */
+  documentNumber?: string
+  taxExemption?: string
+}
+
+export interface StayGuestsView {
+  guests: StayGuestView[]
+  expected: number
+  missing: number
+}
+
+/** What a guest is entered with. Dates are calendar dates; countries the three-letter codes of the options. */
+export interface StayGuestInput {
+  givenName: string
+  surname: string
+  sex: string
+  dateOfBirth: Date
+  countryOfBirth: string
+  cityOfBirth: string
+  citizenship: string
+  countryOfResidence: string
+  cityOfResidence: string
+  residenceAddress: string | null
+  documentType: string
+  documentNumber: string
+  taxExemption: string | null
+}
+
+const guestViewOf = (guest: StayGuestResponse): StayGuestView => ({
+  id: guest.id,
+  givenName: guest.givenName,
+  surname: guest.surname,
+  name: `${guest.givenName} ${guest.surname}`,
+  sex: guest.sex,
+  dateOfBirth: fromWire(guest.dateOfBirth),
+  countryOfBirth: guest.countryOfBirth,
+  cityOfBirth: guest.cityOfBirth,
+  citizenship: guest.citizenship,
+  countryOfResidence: guest.countryOfResidence,
+  cityOfResidence: guest.cityOfResidence,
+  ...(guest.residenceAddress === null ? {} : { residenceAddress: guest.residenceAddress }),
+  documentType: guest.documentType,
+  ...(guest.documentNumber === null ? {} : { documentNumber: guest.documentNumber }),
+  ...(guest.taxExemption === null ? {} : { taxExemption: guest.taxExemption }),
+})
+
+export const stayGuestsViewOf = (answer: StayGuestsResponse): StayGuestsView => ({ guests: answer.guests.map(guestViewOf), expected: answer.expected, missing: answer.missing })
+
+const guestBodyOf = (guest: StayGuestInput) => ({ ...guest, dateOfBirth: format(guest.dateOfBirth, DAY) })
+
+/** Why a guest's field is refused, in words. The server says which field and why, never what was typed. */
+const GUEST_FIELD_LABELS: Readonly<Record<string, string>> = {
+  givenName: 'The given name',
+  surname: 'The surname',
+  dateOfBirth: 'The date of birth',
+  countryOfBirth: 'The country of birth',
+  cityOfBirth: 'The town of birth',
+  citizenship: 'The citizenship',
+  countryOfResidence: 'The country of residence',
+  cityOfResidence: 'The town of residence',
+  residenceAddress: 'The address',
+  documentNumber: 'The document number',
+}
+const GUEST_FIELD_REASONS: Readonly<Record<string, string>> = {
+  empty_or_untrimmed: 'is missing',
+  too_long: 'is too long',
+  unknown_country: 'is not a country in the list',
+  in_the_future: 'is after today',
+  too_long_ago: 'is too long ago to be right',
+}
+
+const GUEST_REFUSALS = {
+  InvalidGuest: (answer: Record<string, unknown>) => `${GUEST_FIELD_LABELS[String(answer.field)] ?? 'One of the fields'} ${GUEST_FIELD_REASONS[String(answer.reason)] ?? 'cannot be right'}.`,
+  invalid_body: 'One of the fields is missing or is not written as it should be.',
+  GuestAlreadyOnStay: 'A guest with this document is already on this stay.',
+  StayIsFull: 'This stay has as many guests as a room can sleep.',
+  GuestsNotAllowed: 'This reservation was cancelled or its guest never came: nobody stays on it.',
+  DocumentNumberErased: 'The document number was erased after the departure was reported and cannot be written again.',
+  stay_guest_not_found: 'That guest is no longer on this stay.',
+  reservation_not_found: 'That reservation is no longer there.',
+} as const
+
+/** The guests entered on a stay, with how many people it expects. */
+export const listStayGuests = async (unitId: string, reservationId: string): Promise<StayGuestsView> =>
+  stayGuestsViewOf(await apiGet<StayGuestsResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/guests`))
+
+/** Enter a person on a stay, as read from their identity document. */
+export const addStayGuest = (unitId: string, reservationId: string, guest: StayGuestInput): Promise<StayGuestsView> =>
+  withSentences(() => apiPost<StayGuestsResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/guests`, guestBodyOf(guest)), GUEST_REFUSALS).then(stayGuestsViewOf)
+
+/** Correct a guest. Everything is sent again but a document number that was erased, which the server no longer takes. */
+export const updateStayGuest = (unitId: string, reservationId: string, guestId: string, guest: StayGuestInput, numberErased: boolean): Promise<StayGuestsView> => {
+  const { documentNumber, ...rest } = guestBodyOf(guest)
+  return withSentences(
+    () => apiPatch<StayGuestsResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/guests/${encodeURIComponent(guestId)}`, numberErased ? rest : { ...rest, documentNumber }),
+    GUEST_REFUSALS,
+  ).then(stayGuestsViewOf)
+}
+
+/** Take a guest off a stay: someone entered by mistake. */
+export const removeStayGuest = (unitId: string, reservationId: string, guestId: string): Promise<StayGuestsView> =>
+  withSentences(() => apiPost<StayGuestsResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/guests/${encodeURIComponent(guestId)}/remove`, {}), GUEST_REFUSALS).then(stayGuestsViewOf)
+
+export interface GuestOptionsView {
+  /** Every country by name, Croatia first. `code` is what is stored. */
+  countries: { code: string; name: string }[]
+  documentTypes: { value: string; label: string }[]
+  taxExemptions: { value: string; label: string }[]
+}
+
+/** The names of the countries in the reader's language; the server knows them by code only. */
+export function guestOptionsViewOf(answer: GuestOptionsResponse): GuestOptionsView {
+  const names = new Intl.DisplayNames(['en'], { type: 'region' })
+  const countries = answer.countries.map((country) => ({ code: country.code, name: names.of(country.alpha2) ?? country.code })).sort((a, b) => a.name.localeCompare(b.name))
+  // The country most guests of a Croatian hotel are from, and where the hotel is, comes first.
+  const home = countries.filter((country) => country.code === 'HRV')
+  return {
+    countries: [...home, ...countries.filter((country) => country.code !== 'HRV')],
+    documentTypes: answer.documentTypes.map((value) => ({ value, label: DOCUMENT_TYPE_LABELS[value] ?? value })),
+    taxExemptions: answer.taxExemptions.map((value) => ({ value, label: TAX_EXEMPTION_LABELS[value] ?? value })),
+  }
+}
+
+/** What a guest can be entered with. The same for every guest; read once per property. */
+export const getGuestOptions = async (unitId: string): Promise<GuestOptionsView> => guestOptionsViewOf(await apiGet<GuestOptionsResponse>(`${accommodation(unitId)}/guest-options`))
+
+/** A stay whose guests are not all entered. */
+export interface StayToRegisterView {
+  reservationId: string
+  code: string
+  guestName: string
+  roomNumber: string
+  /** Still in the house, or already gone. */
+  inHouse: boolean
+  checkedInAt?: Date
+  expected: number
+  entered: number
+  missing: number
+}
+
+/** The stays in the house, and those that left in the last week, whose guests are not all entered. */
+export const listStaysToRegister = async (unitId: string): Promise<StayToRegisterView[]> =>
+  (await apiGet<StaysToRegisterResponse>(`${accommodation(unitId)}/stays-to-register`)).stays.map((stay) => ({
+    reservationId: stay.reservationId,
+    code: stay.code,
+    guestName: stay.guestName,
+    roomNumber: stay.roomNumber,
+    inHouse: stay.status === 'in-house',
+    ...(stay.checkedInAt === null ? {} : { checkedInAt: new Date(stay.checkedInAt) }),
+    expected: stay.expected,
+    entered: stay.entered,
+    missing: stay.missing,
+  }))

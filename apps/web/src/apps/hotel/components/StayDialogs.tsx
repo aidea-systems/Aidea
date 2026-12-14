@@ -127,6 +127,10 @@ function CheckInForm({ reservation, choices, onClose }: { reservation: HotelRese
       <Field label="Notes" error={form.formState.errors.note?.message} hint="Optional. Kept with the stay: a late check-out agreed, an extra key.">
         {(control) => <Textarea {...control} rows={2} {...form.register('note')} />}
       </Field>
+      {/* Not in the original. Check-in does not wait for the guests' particulars: the law gives a day (apps/api, ADR 0027). */}
+      <p data-slot="check-in-guests" className="text-sm text-muted-foreground">
+        Each guest is entered from their identity document, in the reservation, now or within a day of arrival. Until all are, the stay is listed under To register.
+      </p>
     </FormDialog>
   )
 }

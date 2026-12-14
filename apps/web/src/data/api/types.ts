@@ -435,3 +435,60 @@ export interface HousekeepingBoardResponse {
   tasks: HousekeepingTaskResponse[]
   staff: { id: string; name: string; open: number; finished: number }[]
 }
+
+/** One guest of a stay, as the API reads them back. Personal data: shown at the reception, kept nowhere else. */
+export interface StayGuestResponse {
+  id: string
+  givenName: string
+  surname: string
+  sex: 'female' | 'male'
+  /** YYYY-MM-DD. */
+  dateOfBirth: string
+  /** ISO 3166-1 alpha-3, like the two other countries. */
+  countryOfBirth: string
+  cityOfBirth: string
+  citizenship: string
+  countryOfResidence: string
+  cityOfResidence: string
+  residenceAddress: string | null
+  documentType: string
+  /** Null once it has been erased, after the guest's departure was reported. */
+  documentNumber: string | null
+  documentErasedAt: string | null
+  /** The basis on which the guest pays no tourist tax, or null. */
+  taxExemption: string | null
+}
+
+/** GET .../accommodation/reservations/:id/guests, and the answer of every write to a stay's guests. */
+export interface StayGuestsResponse {
+  guests: StayGuestResponse[]
+  /** The people the reservation was made for. */
+  expected: number
+  missing: number
+}
+
+/** GET .../accommodation/guest-options: what a guest can be entered with. */
+export interface GuestOptionsResponse {
+  countries: { code: string; alpha2: string }[]
+  sexes: string[]
+  documentTypes: string[]
+  taxExemptions: string[]
+}
+
+/** GET .../accommodation/stays-to-register: stays whose guests are not all entered, the first to check in at the top. */
+export interface StaysToRegisterResponse {
+  stays: {
+    reservationId: string
+    code: string
+    guestName: string
+    roomNumber: string
+    status: string
+    arrival: string
+    departure: string
+    checkedInAt: string | null
+    checkedOutAt: string | null
+    expected: number
+    entered: number
+    missing: number
+  }[]
+}

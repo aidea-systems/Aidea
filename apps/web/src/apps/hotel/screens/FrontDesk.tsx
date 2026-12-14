@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney, formatNumber, formatPercent } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
-import { getFrontDesk, listUnpaidStays, type HotelReservationView, type UnpaidStayView } from '@/data/repositories'
+import { getFrontDesk, listStaysToRegister, listUnpaidStays, type HotelReservationView, type StayToRegisterView, type UnpaidStayView } from '@/data/repositories'
 import { ModuleTabs, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
@@ -43,6 +43,7 @@ export function FrontDesk() {
   const [walkIn, setWalkIn] = useState(false)
   const desk = useQuery({ queryKey: ['unit', unitId, 'front-desk'], queryFn: () => getFrontDesk(unitId) })
   const unpaid = useQuery({ queryKey: ['unit', unitId, 'unpaid-stays'], queryFn: () => listUnpaidStays(unitId) })
+  const toRegister = useQuery({ queryKey: ['unit', unitId, 'stays-to-register'], queryFn: () => listStaysToRegister(unitId) })
   const view = desk.data
   const now = demoNow()
   const canEdit = may('edit', 'front-desk')
@@ -189,6 +190,36 @@ export function FrontDesk() {
     },
   ]
 
+  const toRegisterColumns: DataTableColumn<StayToRegisterView>[] = [
+    {
+      id: 'guest',
+      header: 'Stay',
+      sortValue: (entry) => entry.guestName,
+      cell: (entry) => (
+        <span className="block min-w-0">
+          <span className="block truncate font-medium text-foreground">{entry.guestName}</span>
+          <span className="block truncate text-sm text-muted-foreground">
+            {entry.code} · room {entry.roomNumber}
+          </span>
+        </span>
+      ),
+    },
+    // The day the law gives runs from here.
+    { id: 'since', header: 'Checked in', hideOnPhone: true, sortValue: (entry) => entry.checkedInAt ?? 0, cell: (entry) => (entry.checkedInAt ? formatDateTime(entry.checkedInAt) : '—') },
+    { id: 'where', header: 'Now', hideOnPhone: true, cell: (entry) => <span className="text-muted-foreground">{entry.inHouse ? 'In the house' : 'Checked out'}</span> },
+    { id: 'entered', header: 'Guests entered', align: 'right', sortValue: (entry) => entry.missing, cell: (entry) => `${entry.entered} of ${entry.expected}` },
+    {
+      id: 'action',
+      header: 'Open',
+      align: 'right',
+      cell: (entry) => (
+        <Link to={`${linkTo('reservations')}?record=${entry.reservationId}`} className="text-sm font-medium text-primary hover:underline">
+          Enter guests
+        </Link>
+      ),
+    },
+  ]
+
   return (
     <div data-slot="front-desk" className="space-y-6">
       <PageHeader
@@ -294,6 +325,26 @@ export function FrontDesk() {
                 status={statusOf(desk)}
                 error={loadError('The departures', desk)}
                 empty={{ title: 'Every departure of today is checked out', description: 'A guest whose stay ends today appears here until check-out.' }}
+              />
+            ),
+          },
+          {
+            // Not in the original: the stays whose guests are not all entered yet (apps/api, ADR 0027).
+            id: 'to-register',
+            label: 'To register',
+            count: toRegister.data?.length,
+            content: (
+              <DataTable
+                label="Stays whose guests are not all entered"
+                rows={toRegister.data ?? []}
+                columns={toRegisterColumns}
+                getRowId={(entry) => entry.reservationId}
+                searchText={(entry) => `${entry.guestName} ${entry.code} ${entry.roomNumber}`}
+                searchPlaceholder="Search stays to register"
+                pageSize={12}
+                status={statusOf(toRegister)}
+                error={loadError('The stays to register', toRegister)}
+                empty={{ title: 'Every guest in the house is entered', description: 'A stay appears here from check-in until as many guests are entered as were booked. Each guest has to be reported within a day of arriving.' }}
               />
             ),
           },
