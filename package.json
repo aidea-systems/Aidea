@@ -25,6 +25,7 @@
     "db:generate": "pnpm --filter @bi/financial run db:generate",
     "db:seed": "pnpm --filter @bi/financial run db:seed",
     "db:seed:organization": "pnpm --filter @bi/api run db:seed:organization",
+    "users:add": "pnpm --filter @bi/api run users:add",
     "prepare": "husky"
   },
   "devDependencies": {

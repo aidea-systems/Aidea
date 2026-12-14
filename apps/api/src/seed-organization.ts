@@ -10,26 +10,28 @@ import {
   getServiceModeDb,
   getUserModeDb,
   tenants,
-  userTenantAccess,
   withExplicitTenant,
 } from '@bi/db';
 import { legalEntityLookup, listActiveLegalEntities } from '@bi/financial';
 import {
   type CreateBusinessUnitDeps,
   type CreateBusinessUnitInput,
+  type GrantPlace,
   MAX_LIST_LIMIT,
   createBusinessUnit,
   enableModule,
   listBusinessUnits,
 } from '@bi/org';
-import { createClient } from '@supabase/supabase-js';
+import type { RoleId } from './access.js';
 import { moduleRegistry, presets } from './modules.js';
 import { seedAccommodationDemo } from './seed-accommodation-demo.js';
 import { seedTillDemo } from './seed-till-demo.js';
 import { seedTillHistory } from './seed-till-history.js';
+import { allowIntoTenant, ensureSignInUser, giveRole } from './sign-in-accounts.js';
 
 /**
- * Development data for the web app: someone to sign in as, an
+ * Development data for the web app: people to sign in as (an owner, a
+ * receptionist, a housekeeper and a till's tablet; see `ACCOUNTS`), an
  * organization to see, and two venues whose tills are ready to sell
  * (`./seed-till-demo.ts`). Run after `pnpm db:seed`, which creates the
  * dev tenant's legal entity and its chart of accounts.
@@ -44,8 +46,9 @@ import { seedTillHistory } from './seed-till-history.js';
  * Idempotent, record by record: a business unit whose name exists is left
  * as it is, except that the modules of its industry's preset are switched
  * on if they are not (a unit seeded before a module joined its preset does
- * not gain it by itself); the sign-in user is created once and afterwards
- * only has its password set to the configured one.
+ * not gain it by itself); each sign-in account is created once and
+ * afterwards only has its password set to the configured one, and a
+ * role it already holds is left as it is.
  *
  * Business units go through `createBusinessUnit` on the user-mode
  * connection, like a request would, so RLS and the same checks apply. The
@@ -71,6 +74,25 @@ const UNITS: readonly UnitSeed[] = [
     businessDayStartHour: 18,
   },
 ];
+
+/**
+ * Who can sign in after a seed, and as what. `tag` is what goes after
+ * the plus sign in the address; `at` is the venue's name, or `null` for
+ * the group.
+ */
+const ACCOUNTS: readonly { tag: string | null; role: RoleId; at: string | null }[] = [
+  { tag: null, role: 'owner', at: null },
+  { tag: 'reception', role: 'front-office', at: 'Hotel Dunav' },
+  { tag: 'housekeeping', role: 'housekeeping', at: 'Hotel Dunav' },
+  { tag: 'till', role: 'till-device', at: 'Caffe bar Centar' },
+];
+
+/** `ana@example.com` with the tag `till` is `ana+till@example.com`. */
+function taggedAddress(email: string, tag: string): string {
+  const at = email.lastIndexOf('@');
+  if (at <= 0) throw new Error('BI_DEV_USER_EMAIL is not an email address.');
+  return `${email.slice(0, at)}+${tag}${email.slice(at)}`;
+}
 
 function required(name: string): string {
   const value = process.env[name];
@@ -162,38 +184,6 @@ async function enablePresetModules(
   }
 }
 
-/** The id of the sign-in user, created if there is none with that email. */
-async function ensureSignInUser(
-  supabaseUrl: string,
-  serviceRoleKey: string,
-  email: string,
-  password: string,
-): Promise<string> {
-  // Server-side admin client. The key stays in this process: it is never
-  // logged, and nothing built for a browser reads it.
-  const admin = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  // A local stack has a handful of users; one page is all of them.
-  const listed = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (listed.error) throw new Error(`Seed: listing users failed: ${listed.error.message}`);
-  const existing = listed.data.users.find((user) => user.email === email);
-
-  if (existing) {
-    // Make the configured password the one that works, whatever it was.
-    const updated = await admin.auth.admin.updateUserById(existing.id, { password });
-    if (updated.error) throw new Error(`Seed: updating the user failed: ${updated.error.message}`);
-    console.info(`Seed: sign-in user ${email} exists; password set to the configured one.`);
-    return existing.id;
-  }
-
-  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (created.error) throw new Error(`Seed: creating the user failed: ${created.error.message}`);
-  console.info(`Seed: created sign-in user ${email}.`);
-  return created.data.user.id;
-}
-
 async function main(): Promise<void> {
   const tenantId = required('BI_DEV_TENANT_ID');
   const supabaseUrl = required('SUPABASE_URL');
@@ -253,18 +243,32 @@ async function main(): Promise<void> {
     new Date(),
   );
 
-  // Control plane: who may sign in to the tenant. Both ids are given
-  // explicitly; this is the one write here that RLS does not scope.
-  const userId = await ensureSignInUser(supabaseUrl, serviceRoleKey, email, password);
-  const access = { userId, tenantId, roles: ['owner'], isActive: true };
-  await serviceDb
-    .insert(userTenantAccess)
-    .values(access)
-    .onConflictDoUpdate({
-      target: [userTenantAccess.userId, userTenantAccess.tenantId],
-      set: { roles: access.roles, isActive: access.isActive },
+  // Who may sign in, and what each may do (ADR 0026). The account in
+  // .env is the owner. Three more stand for the people and the device
+  // that hold narrower roles, so that a role can be seen at work: their
+  // addresses are the owner's with a tag after a plus sign, and they
+  // share its password.
+  const service = { supabaseUrl, serviceRoleKey };
+  const units = await unitIdsByName(userDb, tenantId);
+  for (const account of ACCOUNTS) {
+    const address = account.tag === null ? email : taggedAddress(email, account.tag);
+    const { userId, created } = await ensureSignInUser(service, address, password, {
+      resetPassword: true,
     });
-  console.info(`Seed: ${email} may sign in to tenant ${tenantId}.`);
+    await allowIntoTenant(serviceDb, userId, tenantId);
+    let place: GrantPlace = { kind: 'group' };
+    if (account.at !== null) {
+      const businessUnitId = units.get(account.at);
+      if (businessUnitId === undefined) {
+        throw new Error(`Seed: "${account.at}" does not exist, so nobody can hold a role there.`);
+      }
+      place = { kind: 'unit', businessUnitId, withOutlets: false };
+    }
+    await giveRole(userDb, tenantId, userId, account.role, place);
+    console.info(
+      `Seed: ${address} ${created ? 'created' : 'exists'}; holds "${account.role}" at ${account.at ?? 'the group'}.`,
+    );
+  }
 }
 
 main()

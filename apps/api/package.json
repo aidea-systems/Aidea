@@ -10,6 +10,7 @@
     "start": "node dist/main.js",
     "db:migrate": "tsx src/migrate.ts",
     "db:seed:organization": "tsx src/seed-organization.ts",
+    "users:add": "tsx src/add-user.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests"
   },
