@@ -17,7 +17,7 @@ import type { IndustryId } from '@/core/packs'
 const GROUP_SCREENS: readonly GroupScreen[] = ['portfolio']
 
 /** Administration screens that are here. */
-const ADMIN_SCREENS: readonly AdminScreen[] = ['organization', 'modules']
+const ADMIN_SCREENS: readonly AdminScreen[] = ['organization', 'users', 'modules']
 
 /**
  * Screens of a unit's application that are here, by application and by module

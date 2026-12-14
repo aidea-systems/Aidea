@@ -1,6 +1,6 @@
 import { createBrowserRouter, Outlet } from 'react-router'
 
-import { Modules, Organization } from '@/apps/admin'
+import { Modules, Organization, Users } from '@/apps/admin'
 import { Portfolio } from '@/apps/group'
 
 import { NoAccess } from './pages/NoAccess'
@@ -39,6 +39,7 @@ export const router = createBrowserRouter([
 
           { path: '/admin', element: <AdminIndex /> },
           { path: '/admin/organization', element: <RequireAdmin screen="organization"><Organization /></RequireAdmin> },
+          { path: '/admin/users', element: <RequireAdmin screen="users"><Users /></RequireAdmin> },
           { path: '/admin/modules', element: <RequireAdmin screen="modules"><Modules /></RequireAdmin> },
 
           { path: '/no-access', element: <NoAccess /> },

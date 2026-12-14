@@ -10,7 +10,7 @@ import { DataTable, PageHeader, RecordDrawer, ReservationStatusFlow, SchedulerGr
 import { Button } from '@/design/ui/button'
 import { Label } from '@/design/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design/ui/select'
-import { changeReservationRoom, getHotelBookingOptions, getHotelReservation, listHotelReservations, listRoomChoices, listRooms, setHotelReservationStatus, type HotelReservationView } from '@/data/repositories'
+import { changeReservationRoom, getHotelBookingOptions, getHotelReservation, getUserNames, listHotelReservations, listRoomChoices, listRooms, setHotelReservationStatus, type HotelReservationView } from '@/data/repositories'
 import { ModuleTabs, actionMessage, countOf, loadError, statusOf, statusOfAll, useRecordParam, useUnit } from '@/modules/shared'
 
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
@@ -243,8 +243,10 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
   const holdsRoom = reservation ? reservation.status === 'booked' || reservation.status === 'confirmed' || reservation.status === 'in-house' : false
   // A bill has something on it from check-in on.
   const bill = reservation && (reservation.status === 'in-house' || reservation.status === 'checked-out') ? linkTo(`reservations/${reservation.id}/bill`) : null
-  // The server records who by their id and has no directory of names: the screen can name the reader and the seed.
-  const nameOf = (id: string) => (id === userId ? userName : id === SYSTEM_USER ? 'Sample data' : 'Another user')
+  // The server records who by their id. The names come from the users' profiles; someone nobody has named
+  // yet, and anyone when the names cannot be read, is "Another user".
+  const names = useQuery({ queryKey: ['user-names'], queryFn: getUserNames, enabled: reservationId !== null, staleTime: 5 * 60_000 })
+  const nameOf = (id: string) => (id === SYSTEM_USER ? 'Sample data' : (names.data?.[id] ?? (id === userId ? userName : 'Another user')))
 
   const allowed = (transition: FlowTransition) => {
     if (!reservation || !canEdit) return false

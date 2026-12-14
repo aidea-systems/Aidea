@@ -82,6 +82,18 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     landing: ['housekeeping'],
   },
   {
+    // Not a role of the original: the account a till's tablet is signed in with (apps/api, ADR 0026).
+    // It includes no screen of this app; it is listed so that Administration can name and describe it.
+    // No action at all: with one, the access rules would let it open the unit it is granted at.
+    id: 'till-device',
+    label: 'Till device',
+    kind: 'platform',
+    summary: 'The account a till\'s tablet is signed in with. A register\'s work at one venue, in the till app. No screen here.',
+    modules: [],
+    categories: ['operational', 'financial'],
+    actions: [],
+  },
+  {
     // Sees Kitchen, Recipes and Food safety. No guest contact data, no finance beyond food cost.
     id: 'kitchen',
     label: 'Kitchen',

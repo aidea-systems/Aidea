@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
+import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
@@ -10,7 +10,7 @@ import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, housekeepingBoa
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
-import { personaOf } from './users'
+import { personaOf, userAccountViewOf, usersViewOf } from './users'
 
 /**
  * What the repositories make of the API's answers. The requests themselves are
@@ -135,7 +135,7 @@ describe('module switches', () => {
 
 describe('personaOf', () => {
   const session = { userId: 'user-1', email: 'ana@example.com' }
-  const me = (...grants: MeResponse['grants']): MeResponse => ({ userId: 'user-1', tenantId: 'tenant-1', grants })
+  const me = (...grants: MeResponse['grants']): MeResponse => ({ userId: 'user-1', tenantId: 'tenant-1', name: null, staffMember: null, grants })
 
   it('makes an owner at the group of a user who holds that role', () => {
     expect(personaOf(session, me({ id: 'g1', roleId: 'owner', at: 'tenant-1', withOutlets: false }), ORGANIZATION)).toEqual({
@@ -170,6 +170,12 @@ describe('personaOf', () => {
     expect(persona.grants).toEqual([{ roleId: 'till-device', at: 'club' }])
   })
 
+  it('calls the user by the name on their profile, when an owner has given one', () => {
+    const named = { ...me({ id: 'g1', roleId: 'front-office', at: 'hotel', withOutlets: false }), name: 'Ana Kovač' }
+
+    expect(personaOf(session, named, ORGANIZATION).name).toBe('Ana Kovač')
+  })
+
   it('says so when the user holds nothing', () => {
     expect(personaOf(session, me(), ORGANIZATION)).toMatchObject({ label: 'No role', summary: 'No role in this organization', grants: [] })
   })
@@ -181,6 +187,32 @@ describe('what a person is told when the organization cannot be loaded', () => {
     expect(describeFailure(new ApiError(403, 'not_permitted', { permission: 'unit.open' }))).toBe('This account can sign in but holds no role in the organization yet. Ask an owner to give it one.')
     expect(describeFailure(new ApiError(403, 'forbidden'))).toBe('This account has no access to an organization.')
     expect(describeFailure(new ApiError(500, 'internal'))).toBe('Nothing was lost. Try again.')
+  })
+})
+
+describe('the users of Administration', () => {
+  const grant = (over: Partial<UserGrantResponse> = {}): UserGrantResponse => ({ id: 'g1', userId: 'u1', roleId: 'front-office', at: 'hotel', withOutlets: false, grantedAt: '2026-12-14T08:00:00.000Z', revokedAt: null, ...over })
+
+  it('calls a user by their name, else by the address they were added with, else says nobody named them', () => {
+    const user = (name: string | null, email: string | null): UserResponse => ({ userId: 'u1', name, email, staffMember: null, grants: [] })
+
+    expect(userAccountViewOf(user('Ana Kovač', 'ana@example.com'))).toEqual({ id: 'u1', name: 'Ana Kovač', givenName: 'Ana Kovač', email: 'ana@example.com', grants: [] })
+    expect(userAccountViewOf(user(null, 'ana@example.com'))).toEqual({ id: 'u1', name: 'ana@example.com', email: 'ana@example.com', grants: [] })
+    expect(userAccountViewOf(user(null, null))).toEqual({ id: 'u1', name: 'Unnamed user', grants: [] })
+  })
+
+  it('keeps each grant with its own id, the staff member, and the roles on offer in the server\'s order', () => {
+    const view = usersViewOf({
+      roles: ['owner', 'front-office', 'till-device'],
+      users: [{ userId: 'u1', name: 'Ana', email: null, staffMember: { id: 's1', name: 'Ana K.' }, grants: [grant(), grant({ id: 'g2', roleId: 'general-manager', withOutlets: true })] }],
+    })
+
+    expect(view.roleIds).toEqual(['owner', 'front-office', 'till-device'])
+    expect(view.users[0]?.staffMember).toEqual({ id: 's1', name: 'Ana K.' })
+    expect(view.users[0]?.grants).toEqual([
+      { id: 'g1', roleId: 'front-office', at: 'hotel' },
+      { id: 'g2', roleId: 'general-manager', at: 'hotel', withOutlets: true },
+    ])
   })
 })
 

@@ -38,6 +38,10 @@ export interface ModuleStatesResponse {
 export interface MeResponse {
   userId: string
   tenantId: string
+  /** The name on the user's profile. Null until an owner gives one. */
+  name: string | null
+  /** The staff member this user is, when an owner has said so. */
+  staffMember: { id: string; name: string } | null
   grants: {
     /** Null only under the API's development bypass, which holds no grant. */
     id: string | null
@@ -47,6 +51,40 @@ export interface MeResponse {
     at: string
     withOutlets: boolean
   }[]
+}
+
+/** A grant as Administration > Users reads it: a role at a place, and since when. */
+export interface UserGrantResponse {
+  id: string
+  userId: string
+  roleId: string
+  /** The place as GET /v1/organization names it. */
+  at: string
+  withOutlets: boolean
+  grantedAt: string
+  revokedAt: string | null
+}
+
+/** One user of GET /v1/users, and the answer of PATCH /v1/users/:userId. */
+export interface UserResponse {
+  userId: string
+  name: string | null
+  /** The address the person was added with. Shown, never used. */
+  email: string | null
+  staffMember: { id: string; name: string } | null
+  grants: UserGrantResponse[]
+}
+
+/** GET /v1/users: for an owner. */
+export interface UsersResponse {
+  /** The roles that can be handed out, in the order to offer them. */
+  roles: string[]
+  users: UserResponse[]
+}
+
+/** GET /v1/user-names: who is who, for a history that says who made a change. */
+export interface UserNamesResponse {
+  users: { userId: string; name: string | null }[]
 }
 
 /** GET /v1/business-units/:unitId/staff-names: the people who work at a venue, by name, and nothing else about them. */

@@ -40,10 +40,10 @@ const NOTHING_OFF: Record<string, string[]> = {}
 const access = createAccess(OWNER, org, PACKS, NOTHING_OFF)
 
 describe('the owner in an app where little is connected', () => {
-  it('opens the two Administration screens that are here and no others', () => {
+  it('opens the three Administration screens that are here and no others', () => {
     expect(access.canOpenAdmin('organization')).toBe(true)
     expect(access.canOpenAdmin('modules')).toBe(true)
-    expect(access.canOpenAdmin('users')).toBe(false)
+    expect(access.canOpenAdmin('users')).toBe(true)
     expect(access.canOpenAdmin('integrations')).toBe(false)
   })
 
@@ -122,7 +122,7 @@ describe('the owner in an app where little is connected', () => {
 describe('people who hold narrower roles, as the server hands them out', () => {
   const holding = (...grants: PersonaView['grants']) => createAccess({ ...OWNER, id: 'user-3', grants }, org, PACKS, NOTHING_OFF)
   const labels = (who: ReturnType<typeof holding>, unitId: string) => who.navigation(unitId).flatMap((group) => group.items.map((item) => item.label))
-  const opensNothingAbove = (who: ReturnType<typeof holding>) => !who.canOpenGroup('portfolio') && !who.canOpenAdmin('organization') && !who.canOpenAdmin('modules')
+  const opensNothingAbove = (who: ReturnType<typeof holding>) => !who.canOpenGroup('portfolio') && !who.canOpenAdmin('organization') && !who.canOpenAdmin('users') && !who.canOpenAdmin('modules')
 
   it('gives the front office the reception\'s three screens at its hotel, and lands it on the front desk', () => {
     const reception = holding({ roleId: 'front-office', at: 'hotel' })
