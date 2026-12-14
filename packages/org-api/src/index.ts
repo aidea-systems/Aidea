@@ -10,3 +10,4 @@
 
 export type { BusinessUnitLookup, BusinessUnitSummary } from './business-unit-lookup.js';
 export type { StaffSessionHolder, StaffSessionLookup } from './staff-session-lookup.js';
+export type { StaffAtUnit, StaffDirectory } from './staff-directory.js';

@@ -28,6 +28,7 @@ import {
   parsePin,
   reactivateStaffMember,
   setStaffPin,
+  staffDirectory,
   updateStaffMember,
   verifyStaffPin,
 } from '../src/index.js';
@@ -356,6 +357,29 @@ describe('listStaffMembers', () => {
     const pageTwo = await list({}, pageOne.nextCursor, 2);
     expect(pageTwo.staffMembers.map((s) => s.id)).toEqual([marko.id]);
     expect(pageTwo.nextCursor).toBeNull();
+  });
+});
+
+describe('staffDirectory (the interface other modules call)', () => {
+  it('names the people who work at a venue, and says nothing else about them', async () => {
+    const marko = await staff({ name: 'Marko', businessUnitIds: [cafe, restaurant] });
+    const ana = await staff({ name: 'Ana', oib: oib(OIB_PERSON), businessUnitIds: [cafe] });
+    await staff({ name: 'Iva', businessUnitIds: [restaurant] });
+    const gone = await staff({ name: 'Zoran', businessUnitIds: [cafe] });
+    await asA(() => deactivateStaffMember(userDb, gone.id));
+
+    const at = (businessUnitId: BusinessUnitId, as: As = asA) =>
+      as(() => withTenantTx(userDb, (tx) => staffDirectory.listStaffAtUnit(tx, businessUnitId)));
+
+    // By name; a name and an id, and no OIB or PIN state.
+    expect(await at(cafe)).toEqual([
+      { id: ana.id, name: 'Ana' },
+      { id: marko.id, name: 'Marko' },
+    ]);
+    expect((await at(restaurant)).map((person) => person.name)).toEqual(['Iva', 'Marko']);
+    // Another tenant sees nobody, and a venue that is not there has nobody.
+    expect(await at(cafe, asB)).toEqual([]);
+    expect(await at(UNKNOWN_ID as BusinessUnitId)).toEqual([]);
   });
 });
 
