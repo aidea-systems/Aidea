@@ -97,6 +97,43 @@ Creating a sign-in account needs the Supabase service key and, for an invitation
 - A company's finance user cannot read the ledger's routes (decision 6).
 - Nothing is recorded about a refused request beyond the server's log.
 
+## Second stage: users, and handing roles out on a screen (2026-12-14)
+
+The first stage enforced roles and left two things to scripts: who a user is, and who holds what. This stage gives an owner a screen for both, Administration > Users, which the frontend has as a read-only list over sample data.
+
+### 11. What the organisation knows about a user is a row of its own
+
+A sign-in account belongs to the sign-in service: an id, an address, a password. The organisation needs two more things about the person behind it: a name to show, and, for some, which staff member they are. They are kept in `app.user_profiles`, one row per user and tenant, owned by `org`.
+
+- **The name** is what screens show wherever a user did something. Until an owner types one, the address the person was added with stands in for it.
+- **The address** is copied when the person is added, to be shown. It is never used to sign in and nothing checks it against the sign-in service. It is personal data and is not logged.
+- **The staff member**, optional, at most one user per staff member. This stage stores and shows the link and decides nothing by it. What it is for is the third stage: a receptionist signed in as themselves who needs no PIN, and a housekeeper's own rooms.
+
+The profile is not the door. Whether a user may enter the tenant is still the access row (ADR 0010), and what they may do is their grants. A profile without either describes someone who can do nothing.
+
+**A role can be handed only to a user who has a profile.** That is what keeps a role from being handed to an id that names nobody: the route that hands out a role takes a user of the organisation, not a UUID.
+
+### 12. Handing out and taking back are an owner's, asked at the group
+
+Four routes ask `access.manage` at the group, which only `owner` holds: list the users with what each holds, hand a role out, take a grant back, and change a user's name or staff member. An owner may hand out any role at any place, `owner` included, and may take back any grant, their own included; the rule of decision 7 is the one limit.
+
+A manager cannot hand out roles at their venue. It would be a narrower `access.manage`, asked at a venue, and nobody has asked for it.
+
+### 13. Names of users are one narrow read
+
+A reservation's history says who made each change, by user id. A receptionist is not an owner and may not list users with their roles. So there is a second read that returns each user's id and name and nothing else, for the roles whose screens show who did something (`users.names`).
+
+### 14. What the screen adds to the original
+
+The original lists users and role templates and changes nothing. Decided with the user: a user's drawer gains "Add role", "Take back" beside each role, an editable name, and "Link to staff member". The template of `till-device` is added to the web app's list so that the screen can describe a role it would otherwise not know; it opens no screen there.
+
+### What the second stage does not do
+
+- Nobody is invited or removed here. A person is still added by the command (decision 10); taking back every role closes everything to them, and their profile and their access row stay.
+- A user with a profile whose access row is switched off is still listed.
+- Nothing follows from the staff link yet.
+- A change of a name is not recorded as history; who was handed which role, and when it was taken back, is.
+
 ## Alternatives considered
 
 **Reading the `roles` array of the tenant access row.** It is a flat list per tenant. It cannot say "manager at this venue and staff at that one", which is the frontend's model and a common case in a group of venues.

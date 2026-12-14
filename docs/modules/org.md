@@ -16,6 +16,7 @@ The prose model for the `org` module. Code implements this document; when they d
 - **StaffMember** - a person who works at one or more business units and identifies themselves with a PIN. Implemented.
 - **StaffSession** - a staff member logged in at a business unit, from a PIN check until log-out. Implemented.
 - **AccessGrant** - a role a signed-in user holds at a place in the organisation: the group, a company or a venue. Implemented.
+- **UserProfile** - what the organisation knows about a signed-in user: a name, the address they were added with, and the staff member they are, if any. Implemented.
 
 ---
 
@@ -266,7 +267,37 @@ Neither operation checks that the user exists or may enter the tenant. That is t
 
 **Roles.** `org` does not know which roles exist or what they allow. It is handed `AccessRoles` (`has(roleId)`, `managesAccess(roleId)`) by the composition root, as it is handed the presets: a role names permissions in modules that depend on `org`. The list is `apps/api/src/access.ts`.
 
-**What it does not do yet.** No route hands out or takes back a grant; a command and the seed do (ADR 0026, decision 10). A user has no name here. Both arrive with Administration > Users.
+**Who may change grants.** Routes hand a role out and take one back for an owner (`access.manage`, asked at the group); the command `pnpm users:add` and the seed do it as the system actor. A role is handed only to a user who has a UserProfile in the tenant.
+
+---
+
+## UserProfile
+
+**Purpose.** A sign-in account is an id, an address and a password, and belongs to the sign-in service. The organisation needs to show a name where a user did something, and for some users to know which staff member they are. ADR 0026, decisions 11 to 14.
+
+**Fields** (`app.user_profiles`, one row per user and tenant).
+
+- `tenant_id`, `user_id` - together the primary key. `user_id` is an id of Supabase Auth; no foreign key. There is no generated id: a profile is addressed by its user, like `till_settings` by its business unit.
+- `display_name` - the name screens show. Null until someone gives one. Trimmed, 1 to 120 characters (`USER_NAME_MAX_LENGTH`).
+- `email` - the address the person was added with, to be shown. Null for a user who was there before profiles existed. Never used to sign in; nothing compares it with the sign-in service. Personal data: not logged.
+- `staff_member_id` - the staff member this user is, or null. Foreign key to `app.staff_members`.
+- `created_at`, `updated_at`.
+
+**Why no `is_active`.** The profile describes; it opens nothing. Whether the user may enter the tenant is `app.user_tenant_access`, and a second flag here would be a second answer to that question. A deliberate carve-out from ADR 0009's column set. Profiles are never deleted.
+
+**Invariants.**
+
+- One profile per user and tenant.
+- A staff member is linked to at most one user (unique partial index). The staff member is in the tenant and active when the link is made; a link survives the staff member being deactivated later.
+- A role is handed out only to a user with a profile (`grantRoleToUser`, below). `grantRole` itself does not ask: it is what the seed and the command call, after they have made the profile.
+
+**Operations.**
+
+- `ensureUserProfile(db, { userId, displayName?, email? })` - makes the profile if there is none; fills the name and the address where they are given and still empty. Never overwrites either. For the command that adds a person and for the seed.
+- `updateUserProfile(db, userId, fields)` - `UpdatableUserProfileFields` is `{ displayName, staffMemberId }`; each takes `null` to clear. `UserNotFound`, `StaffMemberNotFound` (missing, of another tenant, or inactive), `StaffMemberAlreadyLinked` (with the other user's id).
+- `listUsers(tx)` - every profile with the staff member's name and the user's standing grants, by name. No paging: an organisation has a handful of users and the screen needs them all, like the organisation tree.
+- `listUserNames(tx)` - each user's id and name, nothing else.
+- `grantRoleToUser(db, deps, input)` - `grantRole` behind one more check, `UserNotFound`, for callers that take the user from a request.
 
 ---
 
@@ -324,7 +355,12 @@ No response ever contains a PIN or its hash.
 
 Access:
 
-- `GET /v1/me` - who the caller is and what they hold: `{ userId, tenantId, grants: [{ id, roleId, at, withOutlets }] }`. `at` is the id of the place as `GET /v1/organization` names it: the group's id, a company's or a venue's. The web app builds its access rules from this answer.
+- `GET /v1/me` - who the caller is and what they hold: `{ userId, tenantId, name, staffMember, grants: [{ id, roleId, at, withOutlets }] }`. `name` and `staffMember` (`{ id, name }`) are the caller's profile's, each null when not set. `at` is the id of the place as `GET /v1/organization` names it: the group's id, a company's or a venue's. The web app builds its access rules from this answer.
+- `GET /v1/users` - for an owner: `{ roles, users }`. `roles` are the ids of the roles that can be handed out. Each user has `userId`, `name`, `email`, `staffMember` and `grants` (`id`, `roleId`, `at`, `withOutlets`, `grantedAt`), by name.
+- `PATCH /v1/users/:userId` - `{ name?, staffMemberId? }`, each `null` to clear. `404 user_not_found`, `404 staff_member_not_found`, `409 StaffMemberAlreadyLinked`.
+- `POST /v1/users/:userId/grants` - `{ roleId, at }`, where `at` is `{ kind: 'group' }`, `{ kind: 'company', legalEntityId }` or `{ kind: 'unit', businessUnitId, withOutlets? }`. `200` with the grant, which may be one the user already held. `400 unknown_role`, `404 user_not_found`, `404 place_not_found`, `409` for a closed place, an outlet asked "with outlets", or the same role there with the other reach.
+- `POST /v1/access-grants/:id/revoke` - `200` with the grant as it then is. `404 grant_not_found`, `409 LastAccessManager`.
+- `GET /v1/user-names` - `{ users: [{ userId, name }] }`, for the roles whose screens say who did something.
 
 **The access check.** Every authenticated route is listed in one table, `apps/api/src/http/route-access.ts`, with the permission it asks and where: at the venue in its path, at the group, anywhere (the route then returns only what the caller reaches), or nothing but being signed in. A route missing from the table, or a line that names no route, stops the process from starting. The check runs before the handler and before the module guard: it reads the caller's standing grants, and for a route asked at a venue the venue itself. It answers `400` for a venue id that is not a UUID, `404 business_unit_not_found`, and `403 not_permitted` with the permission's name. Roles and their permissions are in `apps/api/src/access.ts`; ADR 0026 says why they are there and not here.
 
