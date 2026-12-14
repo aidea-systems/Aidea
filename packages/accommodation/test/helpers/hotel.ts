@@ -42,6 +42,7 @@ import {
   createStaffMember,
   orgModule,
   parsePin,
+  staffDirectory,
   staffSessionLookup,
   startStaffSession,
 } from '@bi/org';
@@ -133,6 +134,7 @@ export function accommodationDeps(
     taxClasses: taxClassLookup,
     accounts: accountLookup,
     receipts: createReceiptIssuing(tillDeps(clock, fiscalization)),
+    staff: staffDirectory,
   };
 }
 

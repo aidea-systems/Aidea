@@ -254,3 +254,29 @@ export {
   type CancelledStayInvoice,
   cancelStayInvoice,
 } from './services/cancel-stay-invoice.js';
+export { housekeepingTasks } from './infrastructure/db/tables/housekeeping-tasks.js';
+export {
+  HOUSEKEEPING_ISSUE_MAX_LENGTH,
+  HOUSEKEEPING_TASK_KINDS,
+  HOUSEKEEPING_TASK_STATUSES,
+  type HousekeepingTask,
+  type HousekeepingTaskKind,
+  type HousekeepingTaskStatus,
+  isOpenTask,
+  tasksOnBoard,
+} from './domain/housekeeping-task.js';
+export {
+  type AssignHousekeepingTaskError,
+  type CompleteHousekeepingTaskError,
+  type HousekeepingBoard,
+  type HousekeepingBoardTask,
+  type HousekeepingStaff,
+  type InspectHousekeepingTaskError,
+  type StartHousekeepingTaskError,
+  assignHousekeepingTask,
+  completeHousekeepingTask,
+  inspectHousekeepingTask,
+  readHousekeepingBoard,
+  readHousekeepingTask,
+  startHousekeepingTask,
+} from './services/housekeeping.js';

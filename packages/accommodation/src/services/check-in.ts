@@ -35,6 +35,7 @@ import {
 import type { AccommodationDeps } from './accommodation-deps.js';
 import type { ReservationNotFoundError } from './change-reservation.js';
 import { loadBill, unpaidBills } from './guest-bill.js';
+import { roomNeedsCleaning } from './housekeeping-steps.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -264,6 +265,11 @@ export async function checkOutGuest(
               }),
       });
       await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
+      await roomNeedsCleaning(tx, ctx, {
+        businessUnitId,
+        roomId: current.roomId,
+        reservationId: id,
+      });
     }
 
     const details = await findReservationDetails(tx, businessUnitId, id);

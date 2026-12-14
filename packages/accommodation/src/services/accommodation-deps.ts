@@ -1,5 +1,5 @@
 import type { AccountLookup, TaxClassLookup } from '@bi/financial-api';
-import type { BusinessUnitLookup } from '@bi/org-api';
+import type { BusinessUnitLookup, StaffDirectory } from '@bi/org-api';
 import type { ReceiptIssuing } from '@bi/till-api';
 
 /**
@@ -20,4 +20,6 @@ export type AccommodationDeps = {
   accounts: AccountLookup;
   /** The till, which issues the invoice when a bill is paid (ADR 0025, decision 1). */
   receipts: ReceiptIssuing;
+  /** Who works at a venue, for giving a room to clean to someone. */
+  staff: StaffDirectory;
 };

@@ -25,7 +25,8 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * superuser because the application roles have no DELETE (ADR 0009).
  *
  * Children first: a stay's invoices, charges and moved lines reference
- * reservations, and an invoice a receipt; reservations reference rooms,
+ * reservations, and an invoice a receipt; housekeeping tasks reference
+ * rooms, reservations and staff; reservations reference rooms,
  * room types and rate plans; rooms reference room types. Then the
  * till's tables, the ledger, org's staff and units, and the financial
  * fixtures, in the order packages/till uses. One transaction, so the
@@ -40,6 +41,7 @@ export async function cleanupAccommodationTestData(superuserDb: Database): Promi
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
+      'housekeeping_tasks',
       'room_reservations',
       'rooms',
       'room_rate_plans',

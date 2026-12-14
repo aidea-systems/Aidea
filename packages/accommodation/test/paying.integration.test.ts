@@ -272,6 +272,13 @@ describe('paying a stay’s bill', () => {
       checkedOutAt: clock.now,
     });
     expect(await roomState(h.room101)).toBe('dirty');
+    // And has its clean to do, named for the stay that left it.
+    const tasks = await inA((tx) =>
+      tx.execute(sql`select status, reservation_id from app.housekeeping_tasks`),
+    );
+    expect(tasks.map((row) => ({ ...row }))).toEqual([
+      { status: 'pending', reservation_id: ana.id },
+    ]);
     expect(paid.bill.total).toEqual(total);
     expect(paid.invoices).toEqual([paid.invoice]);
     expect(unpaidBills(paid)).toEqual([]);

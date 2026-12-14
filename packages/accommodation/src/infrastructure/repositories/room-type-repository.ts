@@ -168,3 +168,15 @@ export async function listActiveRoomTypes(
     .orderBy(roomTypes.sortOrder, roomTypes.name, roomTypes.id);
   return rows.map(rowToRoomType);
 }
+
+/** Every room type of a business unit, in use or not. For naming the type of a room that may be out of use. */
+export async function listRoomTypesOfUnit(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+): Promise<RoomType[]> {
+  const rows = await tx
+    .select()
+    .from(roomTypes)
+    .where(eq(roomTypes.businessUnitId, businessUnitId));
+  return rows.map(rowToRoomType);
+}

@@ -26,6 +26,7 @@ import {
 } from '../infrastructure/repositories/room-repository.js';
 import { findRoomTypeById } from '../infrastructure/repositories/room-type-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
+import { roomCleanedByHand, roomNeedsCleaning } from './housekeeping-steps.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -92,8 +93,11 @@ export type SetRoomHousekeepingStatusError =
  * (docs/modules/accommodation.md, "The state of a room"). Setting what
  * it already is changes nothing.
  *
- * This is the one operation housekeeping will use when it is built.
- * Until then the reception marks a room clean by hand (ADR 0024).
+ * This is how the reception says so by hand ("Mark as clean"). The
+ * room's housekeeping task goes with it: `clean` finishes the task that
+ * was still to do, `inspected` finishes and inspects it, `dirty` writes
+ * one (ADR 0024, "Housekeeping: cleaning tasks"). Housekeeping's own
+ * way is the task (`completeHousekeepingTask`).
  *
  * A room with a guest in it may be given a state too: it shows as
  * occupied whatever it is, and becomes `dirty` at check-out.
@@ -111,12 +115,19 @@ export async function setRoomHousekeepingStatus(
   return withTenantTx(db, async (tx): Promise<Outcome> => {
     const opened = await openRoom(tx, deps, businessUnitId, roomId);
     if (!isOk(opened)) return err(opened.error);
-    const { room, today } = opened.value;
+    const { room, now, today } = opened.value;
     if (room.outOfOrder !== null) {
       return err({ kind: 'RoomOutOfOrder', id: roomId, number: room.number });
     }
     if (room.housekeepingStatus !== status) {
+      const ctx = getCurrentTenantContext();
       await writeRoomHousekeepingStatus(tx, roomId, status);
+      // The room's task goes the same way, whoever takes it.
+      if (status === 'dirty') {
+        await roomNeedsCleaning(tx, ctx, { businessUnitId, roomId, reservationId: null });
+      } else {
+        await roomCleanedByHand(tx, ctx, roomId, status, now);
+      }
     }
     return ok(await refreshed(tx, businessUnitId, roomId, today));
   });
@@ -244,7 +255,15 @@ export async function returnRoomToService(
     const opened = await openRoom(tx, deps, businessUnitId, roomId);
     if (!isOk(opened)) return err(opened.error);
     const { room, today } = opened.value;
-    if (room.outOfOrder !== null) await writeRoomOutOfOrder(tx, roomId, null);
+    if (room.outOfOrder !== null) {
+      await writeRoomOutOfOrder(tx, roomId, null);
+      // It comes back dirty, so it has a clean to do.
+      await roomNeedsCleaning(tx, getCurrentTenantContext(), {
+        businessUnitId,
+        roomId,
+        reservationId: null,
+      });
+    }
     return ok(await refreshed(tx, businessUnitId, roomId, today));
   });
 }

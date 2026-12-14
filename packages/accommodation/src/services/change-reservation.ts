@@ -32,6 +32,7 @@ import {
   writeRoomHousekeepingStatus,
 } from '../infrastructure/repositories/room-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
+import { roomNeedsCleaning } from './housekeeping-steps.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -193,7 +194,14 @@ export async function changeReservationRoom(
       }
       await writeReservationRoom(tx, id, roomId);
       // The room the guest was in needs a clean before the next one.
-      if (inHouse) await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
+      if (inHouse) {
+        await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
+        await roomNeedsCleaning(tx, getCurrentTenantContext(), {
+          businessUnitId,
+          roomId: current.roomId,
+          reservationId: id,
+        });
+      }
     }
 
     const details = await findReservationDetails(tx, businessUnitId, id);

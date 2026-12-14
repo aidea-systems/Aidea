@@ -172,9 +172,27 @@ export async function listActiveRooms(
   return rows.map(rowToRoom);
 }
 
+/** Every room of a business unit, in use or not, in door-number order. Not paginated. */
+export async function listRoomsOfUnit(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+): Promise<Room[]> {
+  const rows = await tx
+    .select()
+    .from(rooms)
+    .where(eq(rooms.businessUnitId, businessUnitId))
+    .orderBy(...byNumber);
+  return rows.map(rowToRoom);
+}
+
 /**
  * Set how clean a room is. **The caller holds the venue's booking
  * lock**: whether a guest can go into a room is decided from this.
+ *
+ * **A caller that makes a room dirty, or clean by hand, also keeps the
+ * room's housekeeping task in step** (`roomNeedsCleaning`,
+ * `roomCleanedByHand` in services/housekeeping-steps.ts): a room is
+ * dirty exactly when it has a task that is still to do.
  */
 export async function writeRoomHousekeepingStatus(
   tx: TenantTx,

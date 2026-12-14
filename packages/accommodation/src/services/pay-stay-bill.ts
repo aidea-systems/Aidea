@@ -44,6 +44,7 @@ import {
   loadBill,
   unpaidBills,
 } from './guest-bill.js';
+import { roomNeedsCleaning } from './housekeeping-steps.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -261,6 +262,7 @@ export async function payStayBill(
       });
       await writeCheckOut(tx, reservationId, { at, metadata });
       await writeRoomHousekeepingStatus(tx, current.roomId, 'dirty');
+      await roomNeedsCleaning(tx, ctx, { businessUnitId, roomId: current.roomId, reservationId });
     }
     const invoice = await insertStayInvoice(tx, {
       id: invoiceId,
