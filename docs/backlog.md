@@ -987,6 +987,54 @@ adapter.
 
 ---
 
+### Accommodation: guests are reported to a simulator, not to eVisitor
+
+**Why it's here.** Built on 2026-12-14 (ADR 0027, decision 6). Every report of a guest goes to `createSimulatedGuestRegistration`, which refuses what eVisitor is documented to refuse and reports to nobody. The screens say so. A hotel using this registers its guests in eVisitor by hand as well.
+
+**What it'd take.** A client of eVisitor's Web API behind `GuestRegistrationPort`: log-in with the hotel's credentials and an API key (test platform first), its code lists (towns of Croatia, document types, kinds of service, ways of arrival, payment categories allowed for the establishment), the establishment's code per venue, the border crossing and date for a resident outside the EU, cancelling a report, and the mode in `apps/api/src/guest-registration.ts`. And how a hotel gets test credentials, which was not found.
+
+**Cost of not fixing.** Double entry at the reception. A guest not registered in eVisitor within a day is an offence of the hotel (Zakon o turističkoj pristojbi, čl. 27).
+
+**Trigger.** The first real hotel; or a decision to connect to eVisitor's test platform.
+
+---
+
+### Accommodation: a pending report is sent again only when someone asks
+
+**Why it's here.** Built on 2026-12-14. A report that was refused or found the register unreachable stays pending until something else about the stay happens or someone presses "Send again". Nothing tries again on a schedule; the same gap as a pending fiscal receipt.
+
+**What it'd take.** A job that sends what is pending, with a limit and a backoff, run where the API runs.
+
+**Cost of not fixing.** A report that failed at midnight waits for the morning shift; the law gives a day.
+
+**Trigger.** A real eVisitor client; or a hotel whose reception is not staffed at night.
+
+---
+
+### Accommodation: three rules of the tourist tax are ours, not the law's
+
+**Why it's here.** Decided on 2026-12-14 (ADR 0027, decision 4). The Act does not say on which day a person's age is counted, nor how half of an amount is rounded. We count age on the day of arrival and round a half cent up. And a booked adult not yet entered is charged the whole amount.
+
+**What it'd take.** An answer from the client's accountant or the tourist board, and a change of `taxOfGuest` or `halfOf` if it differs.
+
+**Cost of not fixing.** A cent per night here and there, or a teenager charged half a night too long. eVisitor works the hotel's obligation out itself from the reports, and the two figures are not compared.
+
+**Trigger.** Before the first real guest is invoiced.
+
+---
+
+### Accommodation: a guest joins and leaves with the stay
+
+**Why it's here.** Built on 2026-12-14. A guest's arrival and departure are the stay's check-in and check-out. A guest who comes a day later, or leaves a day early, is reported with the stay's moments and charged the tourist tax for every night of it.
+
+**What it'd take.** An arrival and a departure per guest, defaulting to the stay's; the tax worked out per guest per night they were there; the reports sent per guest.
+
+**Cost of not fixing.** A wrong night or two in the register and on the bill, for families and groups that do not arrive together.
+
+**Trigger.** The first hotel that asks.
+
+---
+
 ### Accommodation: the dates, the room type and the guest of a reservation cannot be changed
 
 **Why it's here.** Decided for the first slice on 2026-12-10 (ADR 0024). After it is made a reservation changes only its status and its room; the database grants an update of nothing else. A guest who moves a stay by a day is cancelled and booked again, with a new code.
@@ -1003,11 +1051,11 @@ adapter.
 
 **Why it's here.** Surfaced on 2026-12-10. A reservation holds a name and, when given, an e-mail and a phone number. They are never logged, but they are kept for good: nothing deletes or blanks them, and the application's roles cannot (no delete, and the guest columns cannot be updated).
 
-**What it'd take.** A decision on how long a stay's personal data is needed (the bill and guest registration will each bring a legal period of their own; **not checked**), and an audited erasure that blanks the guest of old reservations without removing the stay from the figures. CLAUDE.md already says erasure is a separate operation, not ordinary CRUD.
+**What it'd take.** A decision on how long a stay's personal data is needed (the tourist board keeps eVisitor's for ten years, rulebook čl. 7 st. 6; nothing says how long a hotel keeps its own copy, and the guest-book rulebook with its two years ends on 1 January 2027), and an audited erasure that blanks the guest of old reservations without removing the stay from the figures. CLAUDE.md already says erasure is a separate operation, not ordinary CRUD.
 
 **Cost of not fixing.** None on demo data. On real guests it is a GDPR question from the first reservation.
 
-**Trigger.** Before the first real guest is entered; at the latest with guest registration (the fourth slice).
+**Trigger.** Before the first real guest is entered. Guest registration (ADR 0027) added a stay's guests with their documents' particulars; only the document number is erased, after the departure is reported. The rest is kept for good like the reservation's name.
 
 ---
 
@@ -1020,18 +1068,6 @@ adapter.
 **Cost of not fixing.** None for a reception: a handful of reservations a minute.
 
 **Trigger.** A connection to a booking site, where many requests for one hotel can arrive at once.
-
----
-
-### Accommodation: a guest is checked in without being registered
-
-**Why it's here.** Decided for the second slice on 2026-12-10 (ADR 0024, "Arrivals and departures"). `checkInGuest` records no identity document and reports nothing to eVisitor. Croatian law requires a guest to be registered within a short time of arrival; what exactly it requires **has not been checked**.
-
-**What it'd take.** The fourth slice: the guest's particulars and document at check-in, a port to eVisitor with a simulator behind it (as fiscalization has), and a check of the law before any of it is designed.
-
-**Cost of not fixing.** None on demo data. A real hotel using this check-in would still have to register every guest in eVisitor by hand.
-
-**Trigger.** Before a real hotel uses it; the fourth slice.
 
 ---
 
@@ -1164,18 +1200,6 @@ adapter.
 **Cost of not fixing.** Reservations left `confirmed` for stays that never happened, and a room that cannot be sold for any night of such a stay until someone marks the no-show.
 
 **Trigger.** The guest's bill, where a no-show is often charged; or the first real reception.
-
----
-
-### Accommodation: the tourist tax is charged for adults only, and nobody is exempt
-
-**Why it's here.** Decided for the first step of the guest's bill on 2026-12-10 (ADR 0025, decision 5). The law charges half the tourist tax for ages 12 to 18 and exempts children under 12 and some others (Zakon o turističkoj pristojbi, čl. 5 and 6). A reservation holds a count of adults and a count of children and no ages, so every child is treated as under 12 and every adult pays.
-
-**What it'd take.** The guests' particulars per stay, which guest registration brings, and the tax worked out per person from them, with the reason for an exemption shown on the invoice as the law asks (čl. 16 st. 2).
-
-**Cost of not fixing.** A hotel with a guest aged 12 to 18 collects less than it owes the tourist board, and one with an exempt adult collects too much. On demo data, nothing.
-
-**Trigger.** Guest registration (the fourth slice); before a real hotel issues an invoice.
 
 ---
 
@@ -1398,6 +1422,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Accommodation: a guest is checked in without being registered` and `Accommodation: the tourist tax is charged for adults only, and nobody is exempt` — closed 2026-12-14 by ADR 0027 (accommodation migrations 0006 and 0007): a stay's guests with the particulars the eVisitor rulebook lists, the tourist tax worked out per person with the basis of each exemption on the invoice, and the reports through a port with a simulator. What is left is in the entries "guests are reported to a simulator", "a pending report is sent again only when someone asks", "three rules of the tourist tax are ours", "a guest joins and leaves with the stay".
 
 - `Roles: no screen hands out or takes back a role` and `Web app: a reservation's history names only the person reading it` — closed 2026-12-14 by the second stage of roles (ADR 0026, decisions 11 to 14; org migration 0008). `app.user_profiles` holds a name per user and an optional staff member; an owner lists users and hands roles out and takes them back in Administration > Users; `GET /v1/user-names` gives the roles whose screens show a history each user's name. What is left is the entry "Roles: a person cannot be removed, and nothing follows from the staff link".
 
