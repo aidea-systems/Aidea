@@ -12,6 +12,7 @@ import {
   BILL_LINE_KEY_PATTERN,
   type BillRates,
   type GuestBillInput,
+  INVOICE_WORDS,
   buildGuestBill,
   chargeKey,
   invoiceLinesOf,
@@ -23,6 +24,7 @@ import {
 } from './guest-bill.js';
 import type { Reservation } from './reservation.js';
 import type { ChargeDepartment, StayCharge } from './stay-charge.js';
+import { type TaxPerson, halfOf, taxOfGuest } from './tourist-tax.js';
 
 const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const eur = (cents: bigint): Money => money(cents, 'EUR');
@@ -97,6 +99,7 @@ const bill = (overrides: Partial<Parameters<typeof buildGuestBill>[0]> = {}) =>
     settings,
     charges: [],
     onSecondBill: new Set(),
+    guests: [],
     rates: RATES,
     ...overrides,
   });
@@ -162,14 +165,18 @@ describe('the tourist tax of a night', () => {
 });
 
 describe('a guest’s bill', () => {
-  it('has a room night and its tourist tax for every night charged, per adult', () => {
+  it('has a room night and its tourist tax for every night charged, per booked adult while no guest is entered', () => {
     const b = bill();
+    const payers = (l: (typeof b.lines)[number]) =>
+      l.touristTax === null
+        ? null
+        : l.touristTax.parts.map((p) => [cents(p.unitAmount), p.persons]);
     expect(b.nights).toBe(2);
-    expect(b.lines.map((l) => [l.key, l.kind, l.department, cents(l.amount), l.adults])).toEqual([
+    expect(b.lines.map((l) => [l.key, l.kind, l.department, cents(l.amount), payers(l)])).toEqual([
       ['night:2026-12-10', 'night', 'room', 11800n, null],
-      ['tourist-tax:2026-12-10', 'tourist-tax', 'tourist-tax', 266n, 2],
+      ['tourist-tax:2026-12-10', 'tourist-tax', 'tourist-tax', 266n, [[133n, 2]]],
       ['night:2026-12-11', 'night', 'room', 11800n, null],
-      ['tourist-tax:2026-12-11', 'tourist-tax', 'tourist-tax', 266n, 2],
+      ['tourist-tax:2026-12-11', 'tourist-tax', 'tourist-tax', 266n, [[133n, 2]]],
     ]);
     expect(cents(b.total)).toBe(24132n);
     expect(cents(b.touristTax)).toBe(532n);
@@ -303,6 +310,7 @@ describe('the lines of an invoice', () => {
     settings,
     charges: [],
     onSecondBill: new Set(),
+    guests: [],
     ...overrides,
   });
   const invoice = (input: GuestBillInput, billNumber: 1 | 2 = 1) =>
@@ -430,5 +438,176 @@ describe('the name of a line', () => {
     expect(isMovable({ kind: 'night' })).toBe(true);
     expect(isMovable({ kind: 'charge' })).toBe(true);
     expect(isMovable({ kind: 'removal' })).toBe(false);
+  });
+});
+
+describe('tourist tax per person, on a bill and on its invoice', () => {
+  // The stay arrives on 10 December 2026: ages are counted on that day.
+  const born = (iso: string, taxExemption: TaxPerson['taxExemption'] = null): TaxPerson => ({
+    dateOfBirth: day(iso),
+    taxExemption,
+  });
+  const adult = born('1988-05-02');
+  const teenager = born('2012-06-01'); // 14
+  const child = born('2018-03-03'); // 8
+  const taxLines = (guests: TaxPerson[], overrides: Partial<Reservation> = {}) =>
+    bill({ reservation: stay('in-house', overrides), guests }).lines.filter(
+      (line) => line.kind === 'tourist-tax',
+    );
+
+  it('charges each guest by age: whole, half from 12 to 17, nothing under 12', () => {
+    const [first] = taxLines([adult, adult, teenager, child], { adults: 2 });
+
+    // 1.33 twice, and half of 1.33 with the half cent rounded up: 0.67.
+    expect(cents(first?.amount ?? eur(0n))).toBe(133n + 133n + 67n);
+    expect(first?.touristTax).toEqual({
+      parts: [
+        { unitAmount: eur(133n), persons: 2, reduced: false },
+        { unitAmount: eur(67n), persons: 1, reduced: true },
+      ],
+      exempt: [{ basis: 'child-under-12', persons: 1 }],
+    });
+  });
+
+  it('counts age on the day of arrival, for the whole stay', () => {
+    // Twelve on the day of arrival pays half; twelve the day after pays nothing, on every night.
+    const twelveToday = born('2014-12-10');
+    const twelveTomorrow = born('2014-12-11');
+    const eighteenToday = born('2008-12-10');
+
+    expect(taxOfGuest(twelveToday, day('2026-12-10'))).toEqual({ pays: 'half' });
+    expect(taxOfGuest(twelveTomorrow, day('2026-12-10'))).toEqual({
+      pays: 'nothing',
+      basis: 'child-under-12',
+    });
+    expect(taxOfGuest(eighteenToday, day('2026-12-10'))).toEqual({ pays: 'full' });
+    const nights = taxLines([twelveTomorrow], { adults: 0 });
+    expect(nights.map((line) => cents(line.amount))).toEqual([0n, 0n]);
+  });
+
+  it('charges nothing to a guest with a basis of exemption, and says which', () => {
+    const [first] = taxLines(
+      [adult, born('1970-01-01', 'disability'), born('1972-01-01', 'disability-companion')],
+      { adults: 3 },
+    );
+
+    expect(cents(first?.amount ?? eur(0n))).toBe(133n);
+    expect(first?.touristTax?.exempt).toEqual([
+      { basis: 'disability', persons: 1 },
+      { basis: 'disability-companion', persons: 1 },
+    ]);
+  });
+
+  it('charges the booked adults nobody has entered yet, so that a bill is never too low', () => {
+    const amounts = (guests: TaxPerson[], adults: number) =>
+      cents(taxLines(guests, { adults })[0]?.amount ?? eur(0n));
+
+    // Two adults booked. Nobody entered: both pay. One entered: the other still pays.
+    expect(amounts([], 2)).toBe(266n);
+    expect(amounts([adult], 2)).toBe(266n);
+    // The child is entered and the adults are not: the child takes no adult's place.
+    expect(amounts([child], 2)).toBe(266n);
+    // A booked adult turns out to be 14: half, and no whole amount beside it.
+    expect(amounts([adult, teenager], 2)).toBe(200n);
+    // An exempt adult accounts for an adult.
+    expect(amounts([born('1970-01-01', 'work')], 1)).toBe(0n);
+    // More people than were booked: each pays for themselves.
+    expect(amounts([adult, adult, adult], 2)).toBe(399n);
+  });
+
+  it('keeps a line of zero when everyone is exempt, and none where the venue charges no tax', () => {
+    const exemptOnly = taxLines([born('1970-01-01', 'work')], { adults: 1 });
+    const noTax = bill({
+      reservation: stay('in-house'),
+      guests: [adult, child],
+      settings: { ...settings, touristTaxWinter: eur(0n) },
+    }).lines.filter((line) => line.kind === 'tourist-tax');
+
+    expect(exemptOnly.map((line) => [cents(line.amount), line.touristTax?.exempt])).toEqual([
+      [0n, [{ basis: 'work', persons: 1 }]],
+      [0n, [{ basis: 'work', persons: 1 }]],
+    ]);
+    expect(noTax).toEqual([]);
+  });
+
+  it('rounds half of an odd amount up, and halves an even one exactly', () => {
+    expect([133n, 134n, 1n, 0n].map((amount) => cents(halfOf(eur(amount))))).toEqual([
+      67n,
+      67n,
+      1n,
+      0n,
+    ]);
+    expect(() => halfOf(eur(-1n))).toThrow(/negative/);
+  });
+
+  it('puts on the invoice a line per amount, in person-nights, and a line of zero per basis', () => {
+    const lines = invoiceLinesOf(
+      pricedBillLines({
+        reservation: stay('checked-out', { adults: 2 }),
+        today: day('2026-12-20'),
+        checkedOutOn: day('2026-12-13'),
+        settings,
+        charges: [],
+        onSecondBill: new Set(),
+        guests: [adult, born('1975-01-01', 'disability'), teenager, child],
+      }),
+      1,
+      'Family',
+    ).filter((line) => line.kind === 'tourist-tax');
+
+    // Three nights. One adult whole, one teenager half, one exempt adult, one child.
+    expect(lines).toEqual([
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba',
+        quantity: 3,
+        unitAmount: eur(133n),
+      },
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba, umanjena 50 % (od 12 do 18 godina)',
+        quantity: 3,
+        unitAmount: eur(67n),
+      },
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba, ne plaća se: osoba s invaliditetom od 70 % i većim',
+        quantity: 3,
+        unitAmount: eur(0n),
+      },
+      {
+        kind: 'tourist-tax',
+        description: 'Turistička pristojba, ne plaća se: dijete do 12 godina',
+        quantity: 3,
+        unitAmount: eur(0n),
+      },
+    ]);
+    // Every description fits a line of a receipt.
+    expect(Object.values(INVOICE_WORDS.exemptions).every((words) => words.length <= 60)).toBe(true);
+  });
+
+  it('puts the tax of a night that was moved to bill B on the invoice of bill B', () => {
+    const input: GuestBillInput = {
+      reservation: stay('checked-out', { adults: 1 }),
+      today: day('2026-12-20'),
+      checkedOutOn: day('2026-12-13'),
+      settings,
+      charges: [],
+      onSecondBill: new Set(['tourist-tax:2026-12-11']),
+      guests: [adult, child],
+    };
+    const tax = (billNumber: 1 | 2) =>
+      invoiceLinesOf(pricedBillLines(input), billNumber, 'Family')
+        .filter((line) => line.kind === 'tourist-tax')
+        .map((line) => [line.quantity, cents(line.unitAmount)]);
+
+    expect(tax(1)).toEqual([
+      [2, 133n],
+      [2, 0n],
+    ]);
+    expect(tax(2)).toEqual([
+      [1, 133n],
+      [1, 0n],
+    ]);
   });
 });

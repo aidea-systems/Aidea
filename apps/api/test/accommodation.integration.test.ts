@@ -1039,7 +1039,7 @@ describe('the guest’s bill', () => {
         description: null,
         amount: 11800,
         bill: 1,
-        adults: null,
+        touristTax: null,
         chargeId: null,
         removesChargeId: null,
         reason: null,
@@ -1049,7 +1049,7 @@ describe('the guest’s bill', () => {
         key: 'tourist-tax:2026-12-10',
         kind: 'tourist-tax',
         amount: 266,
-        adults: 2,
+        touristTax: { parts: [{ unitAmount: 133, persons: 2, reduced: false }], exempt: [] },
       }),
     ]);
     // Nothing is paid yet: all of it is still to pay, and no invoice exists.

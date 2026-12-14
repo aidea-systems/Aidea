@@ -54,6 +54,7 @@ import {
   lockReservationById,
   writeReservationMetadata,
 } from '../infrastructure/repositories/reservation-repository.js';
+import { listStandingGuests } from '../infrastructure/repositories/stay-guest-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
 import type { ReservationNotFoundError } from './change-reservation.js';
 import {
@@ -164,6 +165,8 @@ export async function loadBill(
     settings,
     charges,
     onSecondBill: await listSecondBillKeys(tx, reservation.id),
+    // The tourist tax is worked out per person from the guests entered (ADR 0027).
+    guests: await listStandingGuests(tx, reservation.id),
   };
   const invoices = await listStayInvoices(tx, unit.id, reservation.id);
   return ok({

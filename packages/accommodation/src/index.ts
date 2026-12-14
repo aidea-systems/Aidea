@@ -314,3 +314,12 @@ export {
   removeStayGuest,
   updateStayGuest,
 } from './services/stay-guests.js';
+export {
+  type ExemptionBasis,
+  FULL_TAX_FROM_AGE,
+  HALF_TAX_FROM_AGE,
+  type TouristTaxOfNight,
+  halfOf,
+  taxOfGuest,
+  touristTaxOfNight,
+} from './domain/tourist-tax.js';

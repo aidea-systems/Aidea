@@ -5,13 +5,19 @@ import {
   type StayChargeId,
   type TaxClassId,
   isZero,
-  multiply,
+  money,
   splitTaxInclusive,
 } from '@bi/core';
 import { type BillSettings, touristTaxPerPerson } from './bill-settings.js';
 import { sumOf } from './money-sum.js';
 import type { Reservation } from './reservation.js';
 import { CHARGE_DEPARTMENTS, type StayCharge } from './stay-charge.js';
+import {
+  type ExemptionBasis,
+  type TaxPerson,
+  type TouristTaxOfNight,
+  touristTaxOfNight,
+} from './tourist-tax.js';
 
 /**
  * The guest's bill: what a stay owes (docs/modules/accommodation.md,
@@ -63,7 +69,12 @@ export type BillLine = {
   readonly description: string | null;
   readonly amount: Money;
   readonly bill: BillNumber;
-  readonly adults: number | null;
+  /**
+   * For a tourist tax line: what the night's tax is made of, who pays at
+   * which amount and who pays nothing on which basis (ADR 0027, decision
+   * 4). `null` for every other line.
+   */
+  readonly touristTax: Pick<TouristTaxOfNight, 'parts' | 'exempt'> | null;
   readonly chargeId: StayChargeId | null;
   readonly removesChargeId: StayChargeId | null;
   readonly reason: string | null;
@@ -167,16 +178,17 @@ export type GuestBillInput = {
   charges: readonly StayCharge[];
   /** The keys of the lines that were moved to bill B. */
   onSecondBill: ReadonlySet<string>;
+  /** The guests that stand on the stay: what the tourist tax is worked out from. */
+  guests: readonly TaxPerson[];
 };
 
 /**
  * A line of a bill with what an invoice needs beside it: the tax class
- * its rates come from (none for the tourist tax), and for the tourist
- * tax the amount for one person.
+ * its rates come from (none for the tourist tax, whose amounts per
+ * person are on the line itself).
  */
 export type PricedBillLine = BillLine & {
   readonly taxClassId: TaxClassId | null;
-  readonly perPerson: Money | null;
 };
 
 /**
@@ -209,27 +221,33 @@ export function pricedBillLines(input: GuestBillInput): PricedBillLine[] {
       department: 'room',
       amount: reservation.rate,
       bill: billOf(nightKey(night)),
-      adults: null,
+      touristTax: null,
       taxClassId: settings.roomTaxClassId,
-      perPerson: null,
       order: 0,
     });
     const perPerson = touristTaxPerPerson(settings, night);
     if (perPerson.currency !== currency) {
       throw new Error(`guest bill: tourist tax in ${perPerson.currency} on a bill in ${currency}`);
     }
-    const tax = multiply(perPerson, BigInt(reservation.adults));
-    if (!isZero(tax)) {
+    // A venue that charges no tourist tax has no line for it, whoever stays.
+    if (isZero(perPerson)) continue;
+    const tax = touristTaxOfNight({
+      perPerson,
+      arrival: reservation.arrival,
+      adults: reservation.adults,
+      guests: input.guests,
+    });
+    // A line of zero stands when someone is exempt: the invoice must show the basis.
+    if (tax.parts.length > 0 || tax.exempt.length > 0) {
       lines.push({
         ...base,
         key: touristTaxKey(night),
         kind: 'tourist-tax',
         department: 'tourist-tax',
-        amount: tax,
+        amount: tax.amount,
         bill: billOf(touristTaxKey(night)),
-        adults: reservation.adults,
+        touristTax: { parts: tax.parts, exempt: tax.exempt },
         taxClassId: null,
-        perPerson,
         order: 1,
       });
     }
@@ -252,13 +270,12 @@ export function pricedBillLines(input: GuestBillInput): PricedBillLine[] {
       amount: charge.amount,
       // A removal is on the bill of the charge it takes off.
       bill: billOf(chargeKey(charge.removesChargeId ?? charge.id)),
-      adults: null,
+      touristTax: null,
       chargeId: charge.id,
       removesChargeId: charge.removesChargeId,
       reason: charge.reason,
       removed: removedIds.has(charge.id),
       taxClassId: charge.taxClassId,
-      perPerson: null,
       order: 2 + index,
     });
   });
@@ -345,7 +362,7 @@ export function buildGuestBill(
   return {
     currency,
     nights: lines.filter((line) => line.kind === 'night').length,
-    lines: lines.map(({ taxClassId: _taxClassId, perPerson: _perPerson, ...line }) => line),
+    lines: lines.map(({ taxClassId: _taxClassId, ...line }) => line),
     total: sumOf(
       currency,
       bills.map((part) => part.total),
@@ -374,6 +391,22 @@ export const INVOICE_WORDS = {
   roomNight: 'Noćenje',
   accommodation: 'Smještaj',
   touristTax: 'Turistička pristojba',
+  // čl. 6 of the Act: "osobe od navršenih 12 do 18 godina" pay it "umanjenu za 50 %".
+  touristTaxReduced: 'Turistička pristojba, umanjena 50 % (od 12 do 18 godina)',
+  // Followed by a colon and the basis. "Ne plaća se" covers both the
+  // exemptions of čl. 5 and someone who lives in the town, who is not a
+  // payer at all (čl. 4).
+  touristTaxNotPaid: 'Turistička pristojba, ne plaća se',
+  exemptions: {
+    'child-under-12': 'dijete do 12 godina',
+    disability: 'osoba s invaliditetom od 70 % i većim',
+    'disability-companion': 'pratitelj osobe s invaliditetom',
+    work: 'boravak zbog obavljanja poslova',
+    'school-trip': 'školski paket-aranžman',
+    'social-care': 'smještaj u okviru socijalne skrbi',
+    student: 'učenik ili student',
+    'local-resident': 'prebivalište u mjestu boravka',
+  },
   departments: {
     minibar: 'Minibar',
     restaurant: 'Restoran',
@@ -381,10 +414,10 @@ export const INVOICE_WORDS = {
     laundry: 'Praonica rublja',
     other: 'Ostalo',
   },
-} as const satisfies { departments: Record<(typeof CHARGE_DEPARTMENTS)[number], string> } & Record<
-  string,
-  unknown
->;
+} as const satisfies {
+  departments: Record<(typeof CHARGE_DEPARTMENTS)[number], string>;
+  exemptions: Record<ExemptionBasis, string>;
+} & Record<string, unknown>;
 
 /**
  * One line of an invoice as accommodation asks the till for it: a
@@ -444,24 +477,49 @@ export function invoiceLinesOf(
     });
   }
 
-  const personNights = new Map<bigint, { unitAmount: Money; quantity: number }>();
+  // The tourist tax of the bill's nights, added up over them: one line
+  // per amount (the whole, and the half), then a line of zero per basis
+  // on which someone pays nothing, because the invoice must show the
+  // basis (Zakon o turističkoj pristojbi, čl. 16 st. 2). Quantities are
+  // person-nights.
+  const paying = new Map<string, { unitAmount: Money; reduced: boolean; quantity: number }>();
+  const exempt = new Map<ExemptionBasis, number>();
   for (const line of own) {
     if (line.kind !== 'tourist-tax') continue;
-    if (line.perPerson === null || line.adults === null) {
-      throw new Error('invoiceLinesOf: a tourist tax line without its amount per person');
+    if (line.touristTax === null) {
+      throw new Error('invoiceLinesOf: a tourist tax line without what it is made of');
     }
-    const at = personNights.get(line.perPerson.amount) ?? {
-      unitAmount: line.perPerson,
-      quantity: 0,
-    };
-    personNights.set(line.perPerson.amount, { ...at, quantity: at.quantity + line.adults });
+    for (const part of line.touristTax.parts) {
+      const key = `${part.reduced ? 'half' : 'full'}:${part.unitAmount.amount}`;
+      const at = paying.get(key) ?? {
+        unitAmount: part.unitAmount,
+        reduced: part.reduced,
+        quantity: 0,
+      };
+      paying.set(key, { ...at, quantity: at.quantity + part.persons });
+    }
+    for (const { basis, persons } of line.touristTax.exempt) {
+      exempt.set(basis, (exempt.get(basis) ?? 0) + persons);
+    }
   }
-  for (const { unitAmount, quantity } of personNights.values()) {
+  // The whole amounts before the halves; within each, in the order the nights come.
+  const byAmount = [...paying.values()].sort((a, b) => Number(a.reduced) - Number(b.reduced));
+  for (const { unitAmount, reduced, quantity } of byAmount) {
     invoice.push({
       kind: 'tourist-tax',
-      description: INVOICE_WORDS.touristTax,
+      description: reduced ? INVOICE_WORDS.touristTaxReduced : INVOICE_WORDS.touristTax,
       quantity,
       unitAmount,
+    });
+  }
+  const currency = own[0]?.amount.currency;
+  for (const [basis, quantity] of exempt) {
+    if (currency === undefined) break;
+    invoice.push({
+      kind: 'tourist-tax',
+      description: `${INVOICE_WORDS.touristTaxNotPaid}: ${INVOICE_WORDS.exemptions[basis]}`,
+      quantity,
+      unitAmount: money(0n, currency),
     });
   }
 

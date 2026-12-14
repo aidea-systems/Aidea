@@ -593,12 +593,41 @@ const paymentViewOf = (invoice: StayInvoiceResponse): StayPaymentView => ({
     : { cancelled: { at: new Date(invoice.cancellation.at), reason: invoice.cancellation.reason, receiptId: invoice.cancellation.receiptId, receiptNumber: invoice.cancellation.receiptNumber } }),
 })
 
+/** The bases on which a guest pays no tourist tax, in words; the keys are the server's (apps/api, ADR 0027). */
+const TAX_EXEMPTION_WORDS: Readonly<Record<string, string>> = {
+  disability: 'Disability of 70 % or more',
+  'disability-companion': 'Companion of a person with a disability',
+  work: 'Staying for work',
+  'school-trip': 'School trip approved by the school',
+  'social-care': 'Placed by social care',
+  student: 'Pupil or student studying here',
+  'local-resident': 'Lives in this town',
+}
+
+const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
+
+/**
+ * "Tourist tax, 2 people, 1 at half (12 to 17); 1 exempt: child under 12".
+ * Who pays nothing is named with the basis, as the invoice names it.
+ */
+function touristTaxDescription(tax: GuestBillResponse['lines'][number]['touristTax']): string {
+  if (tax === null) return 'Tourist tax'
+  const full = tax.parts.filter((part) => !part.reduced).reduce((sum, part) => sum + part.persons, 0)
+  const half = tax.parts.filter((part) => part.reduced).reduce((sum, part) => sum + part.persons, 0)
+  const paying = [...(full > 0 ? [people(full)] : []), ...(half > 0 ? [`${half} at half (12 to 17)`] : [])]
+  const exempt = tax.exempt.map((entry) => `${entry.persons} exempt: ${(EXEMPTION_WORDS[entry.basis] ?? entry.basis).toLowerCase()}`)
+  return ['Tourist tax', ...(paying.length > 0 ? [paying.join(', ')] : []), ...exempt].join(', ').replace(/, (\d+ exempt)/g, '; $1')
+}
+
+/** The bases on which nobody pays, as a bill line names them; the keys are the server's. */
+const EXEMPTION_WORDS: Readonly<Record<string, string>> = { 'child-under-12': 'Child under 12', ...TAX_EXEMPTION_WORDS }
+
 /** From the API's bill to the view the screen reads. Exported for its test. */
 export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
   const reservation = reservationViewOf(bill.reservation)
   const describe = (line: GuestBillResponse['lines'][number]): string => {
     if (line.kind === 'night') return `Room night, ${reservation.roomTypeName}`
-    if (line.kind === 'tourist-tax') return `Tourist tax, ${line.adults ?? 0} ${line.adults === 1 ? 'adult' : 'adults'}`
+    if (line.kind === 'tourist-tax') return touristTaxDescription(line.touristTax)
     if (line.kind === 'removal') return `Taken off: ${line.description ?? ''}${line.reason ? ` (${line.reason})` : ''}`
     return line.description ?? ''
   }
@@ -896,15 +925,7 @@ export const inspectHousekeepingTask = (unitId: string, taskId: string): Promise
 export const DOCUMENT_TYPE_LABELS: Readonly<Record<string, string>> = { 'identity-card': 'Identity card', passport: 'Passport', other: 'Another identity document' }
 
 /** The bases on which a guest pays no tourist tax, as the reception reads them; the keys are the server's. */
-export const TAX_EXEMPTION_LABELS: Readonly<Record<string, string>> = {
-  disability: 'Disability of 70 % or more',
-  'disability-companion': 'Companion of a person with a disability',
-  work: 'Staying for work',
-  'school-trip': 'School trip approved by the school',
-  'social-care': 'Placed by social care',
-  student: 'Pupil or student studying here',
-  'local-resident': 'Lives in this town',
-}
+export const TAX_EXEMPTION_LABELS = TAX_EXEMPTION_WORDS
 
 export interface StayGuestView {
   id: string

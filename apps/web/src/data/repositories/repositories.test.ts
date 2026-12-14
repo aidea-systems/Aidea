@@ -216,6 +216,68 @@ describe('the users of Administration', () => {
   })
 })
 
+describe('a tourist tax line of a bill', () => {
+  const reservationResponseForTax: ReservationResponse = {
+    id: 'res-9',
+    businessUnitId: 'hotel',
+    code: 'R-00009',
+    guestName: 'Ana Anić',
+    guestEmail: null,
+    guestPhone: null,
+    adults: 2,
+    children: 2,
+    roomTypeId: 'family',
+    roomTypeName: 'Family',
+    roomId: 'room-301',
+    roomNumber: '301',
+    arrival: '2026-12-12',
+    departure: '2026-12-14',
+    nights: 2,
+    ratePlanId: 'flexible',
+    ratePlanName: 'Flexible',
+    rate: { amount: 14396, currency: 'EUR' },
+    channel: 'Direct website',
+    requests: null,
+    status: 'in-house',
+    checkedInAt: null,
+    checkedOutAt: null,
+    history: [],
+  }
+  const lineOf = (touristTax: GuestBillResponse['lines'][number]['touristTax']) =>
+    guestBillViewOf({
+      reservation: { ...reservationResponseForTax, status: 'in-house', checkedInAt: '2026-12-12T14:30:00.000Z' },
+      today: '2026-12-12',
+      currency: 'EUR',
+      nights: 1,
+      lines: [{ key: 'tourist-tax:2026-12-12', kind: 'tourist-tax', date: '2026-12-12', department: 'tourist-tax', description: null, amount: 200, bill: 1, touristTax, chargeId: null, removesChargeId: null, reason: null, removed: false }],
+      total: 200,
+      touristTax: 200,
+      paid: 0,
+      balance: 200,
+      invoices: [],
+      cancelledInvoices: [],
+      bills: [{ bill: 1, total: 200, paid: 0, balance: 200, invoice: null, touristTax: 200, taxes: [] }],
+      byDepartment: [{ department: 'tourist-tax', amount: 200 }],
+      chargeableDepartments: [],
+    }).lines[0]?.description
+
+  it('says who pays, who pays half, and who pays nothing and why', () => {
+    expect(
+      lineOf({
+        parts: [
+          { unitAmount: 133, persons: 1, reduced: false },
+          { unitAmount: 67, persons: 1, reduced: true },
+        ],
+        exempt: [
+          { basis: 'child-under-12', persons: 2 },
+          { basis: 'disability', persons: 1 },
+        ],
+      }),
+    ).toBe('Tourist tax, 1 person, 1 at half (12 to 17); 2 exempt: child under 12; 1 exempt: disability of 70 % or more')
+    expect(lineOf({ parts: [], exempt: [{ basis: 'work', persons: 1 }] })).toBe('Tourist tax; 1 exempt: staying for work')
+  })
+})
+
 describe('the guests of a stay', () => {
   const guest: StayGuestResponse = {
     id: 'g1',
@@ -613,7 +675,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       description: null,
       amount: 14396,
       bill: 1,
-      adults: null,
+      touristTax: null,
       chargeId: null,
       removesChargeId: null,
       reason: null,
@@ -627,7 +689,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       nights: 1,
       lines: [
         line({}),
-        line({ key: 'tourist-tax:2026-12-12', kind: 'tourist-tax', department: 'tourist-tax', amount: 266, adults: 2 }),
+        line({ key: 'tourist-tax:2026-12-12', kind: 'tourist-tax', department: 'tourist-tax', amount: 266, touristTax: { parts: [{ unitAmount: 133, persons: 2, reduced: false }], exempt: [] } }),
         line({ key: `charge:${CHARGE}`, kind: 'charge', department: 'minibar', description: 'Two beers', amount: 1000, bill: 2, chargeId: CHARGE, removed: true }),
         line({ key: `charge:${REMOVAL}`, kind: 'removal', department: 'minibar', description: 'Two beers', amount: -1000, bill: 2, chargeId: REMOVAL, removesChargeId: CHARGE, reason: 'Entered twice' }),
         line({ key: 'charge:550e8400-e29b-41d4-a716-446655440002', kind: 'charge', department: 'laundry', description: 'Two shirts', amount: 900, chargeId: '550e8400-e29b-41d4-a716-446655440002' }),
@@ -651,7 +713,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     expect(bill.touristTax).toBe(2.66)
     expect(bill.lines.map((entry) => [entry.department, entry.description, entry.amount, entry.bill])).toEqual([
       ['Room', 'Room night, Standard Double', 143.96, 1],
-      ['Tourist tax', 'Tourist tax, 2 adults', 2.66, 1],
+      ['Tourist tax', 'Tourist tax, 2 people', 2.66, 1],
       ['Minibar', 'Two beers', 10, 2],
       ['Minibar', 'Taken off: Two beers (Entered twice)', -10, 2],
       ['Laundry', 'Two shirts', 9, 1],

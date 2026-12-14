@@ -250,7 +250,18 @@ export function serializeGuestBill(stay: GuestBillOfStay): Record<string, unknow
       description: line.description,
       amount: amount(line.amount, 'amount'),
       bill: line.bill,
-      adults: line.adults,
+      // For the tourist tax: who pays at which amount, and who pays nothing on which basis (ADR 0027).
+      touristTax:
+        line.touristTax === null
+          ? null
+          : {
+              parts: line.touristTax.parts.map((part) => ({
+                unitAmount: amount(part.unitAmount, 'unitAmount'),
+                persons: part.persons,
+                reduced: part.reduced,
+              })),
+              exempt: line.touristTax.exempt,
+            },
       chargeId: line.chargeId,
       removesChargeId: line.removesChargeId,
       reason: line.reason,

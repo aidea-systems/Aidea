@@ -25,6 +25,7 @@ import {
   type CreateReservationInput,
   type InvoicePaymentMethod,
   addStayCharge,
+  addStayGuest,
   checkInGuest,
   checkOutGuest,
   createReservation,
@@ -323,6 +324,53 @@ describe('paying a stay’s bill', () => {
       ['credit', desk.accounts.consumptionTax, 23n, null],
       // Owed on to the tourist board: not the hotel's revenue.
       ['credit', desk.accounts.touristTax, 798n, null],
+    ]);
+  });
+
+  it('puts on the invoice the tourist tax per person, with a line of zero for each basis of exemption', async () => {
+    // Two booked in a double; a third, a child, came along. The tax follows who came.
+    const family = await inHouse('Obitelj', { adults: 2 });
+    const enter = (givenName: string, dateOfBirth: string, documentNumber: string, extra = {}) =>
+      asA(() =>
+        addStayGuest(userDb, deps(), {
+          businessUnitId: h.hotel,
+          reservationId: family.id,
+          particulars: {
+            givenName,
+            surname: 'Horvat',
+            sex: 'female',
+            dateOfBirth: day(dateOfBirth),
+            countryOfBirth: 'HRV',
+            cityOfBirth: 'Osijek',
+            citizenship: 'HRV',
+            countryOfResidence: 'AUT',
+            cityOfResidence: 'Wien',
+            residenceAddress: null,
+            documentType: 'passport',
+            documentNumber,
+            taxExemption: null,
+            ...extra,
+          },
+        }),
+      );
+    must('mother', await enter('Ana', '1985-01-01', 'P1'));
+    must('father', await enter('Ivo', '1983-01-01', 'P2', { taxExemption: 'work' }));
+    must('daughter', await enter('Eva', '2019-06-01', 'P3'));
+    at('2026-12-13T08:00:00Z');
+
+    const paid = must('payment', await pay(family.id));
+
+    const { receipt, lines } = await receiptOf(paid.invoice.receiptId);
+    // Three nights: one guest pays 1.33 a night, two pay nothing.
+    expect(receipt.totalPassThrough).toEqual(eur(399n));
+    expect(
+      lines
+        .filter((l) => l.passThroughAccountId !== null)
+        .map((l) => [l.articleName, l.quantity, l.unitPrice.amount, l.lineTotal.amount]),
+    ).toEqual([
+      ['Turistička pristojba', 3, 133n, 399n],
+      ['Turistička pristojba, ne plaća se: boravak zbog obavljanja poslova', 3, 0n, 0n],
+      ['Turistička pristojba, ne plaća se: dijete do 12 godina', 3, 0n, 0n],
     ]);
   });
 

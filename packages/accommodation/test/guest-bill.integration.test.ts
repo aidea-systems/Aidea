@@ -17,6 +17,7 @@ import {
   type ChargeDepartment,
   type CreateReservationInput,
   addStayCharge,
+  addStayGuest,
   checkInGuest,
   checkOutGuest,
   createReservation,
@@ -165,6 +166,11 @@ const move = (reservationId: RoomReservationId, lines: string[], bill: BillNumbe
 const kindOf = <E extends { kind: string }>(r: { kind: 'ok' } | { kind: 'err'; error: E }) =>
   r.kind === 'ok' ? 'ok' : r.error.kind;
 const cents = (amount: Money) => amount.amount;
+/** How many people pay a tourist tax line, at any amount; `null` for any other line. */
+const payers = (line: { touristTax: { parts: readonly { persons: number }[] } | null }) =>
+  line.touristTax === null
+    ? null
+    : line.touristTax.parts.reduce((sum, part) => sum + part.persons, 0);
 
 describe('a stay’s bill', () => {
   it('is empty until the guest comes, then grows a night and its tourist tax at a time', async () => {
@@ -182,7 +188,7 @@ describe('a stay’s bill', () => {
     );
     const firstNight = await billOf(ana.id);
     expect(
-      firstNight.lines.map((l) => [l.key, l.department, cents(l.amount), l.adults, l.bill]),
+      firstNight.lines.map((l) => [l.key, l.department, cents(l.amount), payers(l), l.bill]),
     ).toEqual([
       ['night:2026-12-10', 'room', 11800n, null, 1],
       // Two adults at the winter amount, 1.33.
@@ -250,7 +256,7 @@ describe('a stay’s bill', () => {
     expect(
       bill.lines
         .filter((l) => l.kind === 'tourist-tax')
-        .map((l) => [l.key, cents(l.amount), l.adults]),
+        .map((l) => [l.key, cents(l.amount), payers(l)]),
     ).toEqual([
       ['tourist-tax:2027-03-31', 266n, 2],
       // From 1 April the summer amount, 2.00 a person. The two children pay nothing.
@@ -265,6 +271,65 @@ describe('a stay’s bill', () => {
     expect(await readBill(UNKNOWN_ID as RoomReservationId)).toEqual({
       kind: 'err',
       error: { kind: 'ReservationNotFound', id: UNKNOWN_ID },
+    });
+  });
+});
+
+describe('the tourist tax of the guests entered', () => {
+  const person = (givenName: string, dateOfBirth: string, documentNumber: string, extra = {}) => ({
+    givenName,
+    surname: 'Horvat',
+    sex: 'female' as const,
+    dateOfBirth: day(dateOfBirth),
+    countryOfBirth: 'HRV',
+    cityOfBirth: 'Osijek',
+    citizenship: 'HRV',
+    countryOfResidence: 'AUT',
+    cityOfResidence: 'Wien',
+    residenceAddress: null,
+    documentType: 'passport' as const,
+    documentNumber,
+    taxExemption: null,
+    ...extra,
+  });
+  const enter = (reservationId: Parameters<typeof billOf>[0], guest: ReturnType<typeof person>) =>
+    asA(() =>
+      addStayGuest(userDb, deps(), { businessUnitId: h.hotel, reservationId, particulars: guest }),
+    );
+
+  it('follows the people entered: a teenager pays half, a child and an exempt guest nothing', async () => {
+    const family = await inHouse('Obitelj Horvat', {
+      roomTypeId: h.family,
+      adults: 2,
+      children: 2,
+    });
+    const tax = async () => cents((await billOf(family.id)).touristTax);
+    // Nobody entered: the two booked adults pay, 1.33 each.
+    expect(await tax()).toBe(266n);
+
+    must('mother', await enter(family.id, person('Ana', '1985-01-01', 'P1')));
+    // One adult entered, the other still counted.
+    expect(await tax()).toBe(266n);
+    must('son', await enter(family.id, person('Ivo', '2011-06-01', 'P2')));
+    must('daughter', await enter(family.id, person('Eva', '2019-06-01', 'P3')));
+    // The second booked adult turned out to be fifteen: 1.33 and 0.67.
+    expect(await tax()).toBe(200n);
+    must(
+      'grandmother',
+      await enter(family.id, person('Mira', '1950-01-01', 'P4', { taxExemption: 'disability' })),
+    );
+    expect(await tax()).toBe(200n);
+
+    const [line] = (await billOf(family.id)).lines.filter((l) => l.kind === 'tourist-tax');
+    expect(line?.touristTax).toEqual({
+      parts: [
+        { unitAmount: eur(133n), persons: 1, reduced: false },
+        { unitAmount: eur(67n), persons: 1, reduced: true },
+      ],
+      exempt: [
+        { basis: 'child-under-12', persons: 1 },
+        { basis: 'disability', persons: 1 },
+      ],
     });
   });
 });

@@ -335,8 +335,15 @@ export interface GuestBillResponse {
     description: string | null
     amount: number
     bill: 1 | 2
-    /** For the tourist tax: how many people it was charged for. */
-    adults: number | null
+    /**
+     * For the tourist tax: who pays at which amount (`reduced` is the half
+     * for ages 12 to 17), and who pays nothing on which basis. Null for
+     * every other line.
+     */
+    touristTax: {
+      parts: { unitAmount: number; persons: number; reduced: boolean }[]
+      exempt: { basis: string; persons: number }[]
+    } | null
     chargeId: string | null
     removesChargeId: string | null
     reason: string | null
