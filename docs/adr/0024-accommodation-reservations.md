@@ -124,3 +124,44 @@ In the frontend a room is made clean by housekeeping's tasks, the fourth slice. 
 ### One lock, still
 
 Check-in, check-out, a move, the cleaning state and out of order all take the venue's booking lock. Each of them changes what "a room a guest can go into" means for the others, and a reception does a few of them a minute.
+
+## Housekeeping: cleaning tasks (2026-12-14)
+
+The first step of the fourth slice. Approved by the user on 2026-12-14. It is the frontend's Housekeeping, its supervisor board, without what nothing records yet.
+
+### A room that is dirty has a task
+
+A **housekeeping task** is one clean of one room. One is written whenever a room becomes dirty, in the same transaction as what made it so: a guest checks out or pays and leaves, a guest in the house is moved out of the room, a room comes back into service, or someone says by hand that a room is dirty. A room has at most one task that is still to do, so a room that is dirty already gets no second one.
+
+So the board is never short of a room: **a room is `dirty` exactly when it has a task that is not finished**. The migration writes a task for every room that is dirty when it runs.
+
+**Ours:** the frontend makes its tasks in a generator. That a task is written with the event that dirtied the room, and that the two cannot drift apart, is this module's rule.
+
+### Four states, the frontend's
+
+`pending` (to clean), `in-progress`, `done` (to inspect) and `inspected`. Finishing a task makes the room `clean`; inspecting it makes the room `inspected`, the state the second slice kept in the model and nothing set. Both are ready for a guest: an inspection is recorded, not required.
+
+Inspecting a task changes the room only while the room is still as that clean left it. If a guest has come and gone since, the room is dirty again with a task of its own, and the old task's inspection is a record and nothing more.
+
+### "Mark as clean" stays, and finishes the task (chosen by default)
+
+The room's drawer keeps the button the second slice added. The user was asked whether it should stay and did not say; it stays, as proposed, because a task can lag behind the room. Setting a room's state by hand moves its task with it: `clean` finishes the task, `inspected` finishes and inspects it, `dirty` writes one. There is one path, whoever takes it.
+
+### Departure cleans only, for now
+
+The frontend also has stayover cleans, for rooms whose guest is staying on. How often an occupied room is cleaned is the hotel's own rule (every day, every few days, on request). The user was asked and did not say, so this step has no stayover cleans: every task is the full clean of an empty room. The kind is stored, with one value, so that the second arrives as data.
+
+### Who cleans, and who says so
+
+A task can be given to a staff member of the venue (`org`'s staff, through its `-api` package). The assignment is a name on the board: a staff member is not a sign-in account, so nobody is shown "their" rooms yet.
+
+Every change is made by whoever is signed in, and their user id is kept on the task. So the supervisor board is where a task is started, finished and inspected. The frontend's "My rooms", a room attendant's own list on a phone, waits for accounts and roles; without it the board gets two buttons the original's board does not have, "Start" and "Mark as cleaned".
+
+### Left out
+
+Checklists and Room standards; what a clean used, and Linen; lost and found; maintenance faults; stayover cleans; "My rooms". Each has its own data to decide first.
+
+### Locks
+
+Finishing and inspecting change whether a guest can go into a room, so they take the venue's booking lock, like every other change of a room's state, and then the task's row. Assigning and starting take the task's row only.
+

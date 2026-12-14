@@ -78,7 +78,7 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 
 **The state of a room** (second slice).
 
-- `housekeeping_status` - `clean`, `inspected` or `dirty`. A new room is `clean`. Nothing sets `inspected` yet; it is housekeeping's.
+- `housekeeping_status` - `clean`, `inspected` or `dirty`. A new room is `clean`. It follows the room's housekeeping task (see "HousekeepingTask"): a room is `dirty` exactly when it has a task that is not finished.
 - `out_of_order_since`, `out_of_order_reason`, `out_of_order_by` - set together while the room is out of order, empty otherwise. The reason is 1 to 200 characters.
 
 **What a screen shows** is one status, worked out when the room is read and stored nowhere:
@@ -92,7 +92,42 @@ A room is **ready** when that status is `clean` or `inspected`: a guest can go i
 - A room is set out of order with a reason, and not while a guest is in it. Every reservation that holds it is moved to another room of the type that is free for its nights; if one cannot be moved, nothing is changed and the answer says which reservations are in the way.
 - A room out of order takes no reservation and no guest. Returning it to service leaves it `dirty`.
 - A room with a guest in it cannot be deactivated, like one that is held.
-- Only the present is kept. Earlier out-of-order periods and earlier cleaning states are not recorded.
+- Only the present is kept of out of order: earlier periods are not recorded. Earlier cleans are, as housekeeping tasks.
+
+## HousekeepingTask
+
+**Purpose.** One clean of one room: who is to do it, and how far it is (ADR 0024, "Housekeeping: cleaning tasks").
+
+**Fields.**
+
+- `id`, `tenant_id`, `business_unit_id`, `room_id`.
+- `kind` - `checkout`: the full clean of an empty room. The only kind so far; a clean for a guest who is staying on comes with the hotel's rule for it.
+- `status` - `pending`, `in-progress`, `done` or `inspected`.
+- `reservation_id` - the stay whose guest left the room, when that is what dirtied it. Empty otherwise.
+- `assignee_staff_member_id` - the staff member it is given to. Optional.
+- `started_at`; `completed_at`, `completed_by`; `inspected_at`, `inspected_by` - when each step was taken and which signed-in user said so.
+- `issue` - something the clean found, in words, at most 500 characters. Optional.
+- `created_by`, `created_at`, `updated_at`.
+
+**Invariants.**
+
+- **A room has at most one task that is `pending` or `in-progress`**, and has one exactly when it is `dirty`. A task is written in the transaction that makes a room dirty: a check-out, a payment that ends a stay, a guest moved out of the room, a room returned to service, a room said to be dirty by hand. A room that already has such a task gets no second one.
+- `completed_at` is set exactly when the task is `done` or `inspected`; `inspected_at` exactly when it is `inspected`.
+- A task is never deleted, and of a task only its progress changes: status, assignee, the moments, the issue.
+- A task and its room are of one business unit.
+
+**What can be done with a task.**
+
+- `assignHousekeepingTask` - give it to a staff member who works at the venue, or to nobody. Only while it is `pending` or `in-progress`.
+- `startHousekeepingTask` - `pending` becomes `in-progress`. Asked again, nothing changes.
+- `completeHousekeepingTask` - `pending` or `in-progress` becomes `done`, with an optional `issue`, and **the room becomes `clean`**.
+- `inspectHousekeepingTask` - `done` becomes `inspected`, and the room becomes `inspected` if it is still `clean`. Asked again, nothing changes.
+
+Setting a room's cleaning state by hand (`setRoomHousekeepingStatus`) goes the same way: `clean` finishes the room's task, `inspected` finishes and inspects it, `dirty` writes one.
+
+**The board** (`readHousekeepingBoard`) is what housekeeping looks at for the venue's calendar date: every task still to do, whatever day it is from; the tasks finished today; a task finished earlier that still waits for its inspection, while its room is as that clean left it; and the tasks inspected today. Each with its room, the room's status, who has it, and whether **a guest is due into the room today or was due earlier**, which is worked out and stored nowhere. Beside them, the venue's staff, each with how many rooms they still have and how many they finished today.
+
+A guest's name is not on the board.
 
 ## RatePlan
 
@@ -382,6 +417,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `GET room-board` - the rooms as the reception sees them. `GET room-board/:roomId` - one room with its stays.
 - `POST rooms/:id/housekeeping-status` with `status`; `POST rooms/:id/out-of-order` with `reason`; `POST rooms/:id/return-to-service`.
 - `GET front-desk`.
+- `GET housekeeping` - the board. `POST housekeeping/tasks/:id/assign` with `staffMemberId` (or `null`); `POST housekeeping/tasks/:id/start`; `POST housekeeping/tasks/:id/complete` with an optional `issue`; `POST housekeeping/tasks/:id/inspect`.
 - `GET reservations?from=&to=&status=`, `GET reservations/:id`, `POST reservations`.
 - `POST reservations/:id/{confirm,cancel,no-show}` with an optional `note`.
 - `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
