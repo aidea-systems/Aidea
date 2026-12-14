@@ -1143,15 +1143,27 @@ adapter.
 
 ---
 
-### Accommodation: rooms are marked clean by hand, and nothing inspects
+### Accommodation: housekeeping has departure cleans only, and nobody has "their" rooms
 
-**Why it's here.** Decided with the user on 2026-12-10. In the frontend a room becomes clean through housekeeping's tasks; until those exist the reception presses "Mark as clean" in the room's drawer, a button the original does not have. `inspected` is a state the model holds and nothing sets. Who cleaned a room and when is not recorded.
+**Why it's here.** Built on 2026-12-14 as the first step of housekeeping (ADR 0024, "Housekeeping: cleaning tasks"). Two things were asked of the user and not answered, and were built as proposed: there are no stayover cleans, because how often an occupied room is cleaned is the hotel's own rule; and "Mark as clean" stays in a room's drawer. A room attendant is a staff member, not a sign-in account, so the frontend's "My rooms" (the attendant's own list on a phone) did not move, and the supervisor board is where a room is started and marked as cleaned.
 
-**What it'd take.** Housekeeping (the fourth slice): tasks per room, which call the same `setRoomHousekeepingStatus`. Then ask the user whether the button stays for the reception or goes.
+**What it'd take.** The user's rule for stayover cleans (every day, every few days, on request), then a second kind of task and how it comes to exist without a nightly job. Accounts or a PIN step for attendants, then "My rooms" as built in the original. Then ask again whether "Mark as clean" stays.
 
-**Cost of not fixing.** A receptionist has to remember to mark rooms clean, or the desk offers other rooms and then none.
+**Cost of not fixing.** A room is cleaned only between guests as far as the system knows. Whoever is signed in ticks rooms off for everyone; who cleaned is a name the supervisor chose, and who said so is the signed-in user.
 
-**Trigger.** Housekeeping.
+**Trigger.** The user's answer on stayover cleans; server-side roles.
+
+---
+
+### Accommodation: a clean has no checklist, uses nothing, and finds nothing but a note
+
+**Why it's here.** Left out of the first step of housekeeping on 2026-12-14. The frontend's task has a checklist (Tasks and checklists), a room standard and what the clean used (Room standards, Linen, inventory), and beside the board a lost-and-found register and maintenance faults. Here a finished clean carries an optional note and nothing else; a note is not a maintenance request and nobody is told of it.
+
+**What it'd take.** Each has its own data to decide first: checklists are a shared module of the frontend; consumables need an inventory; maintenance is a module of its own. Lost and found is self-contained and small.
+
+**Cost of not fixing.** A broken lamp reported by a clean is a line in the task's drawer. Nothing counts what cleaning uses.
+
+**Trigger.** The frontend's Tasks and checklists, Inventory or Maintenance; or a hotel that asks for lost and found.
 
 ---
 
@@ -1322,6 +1334,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Accommodation: rooms are marked clean by hand, and nothing inspects` — closed 2026-12-14 by housekeeping tasks (ADR 0024, "Housekeeping: cleaning tasks"; accommodation migration 0005). A task is written in the transaction that makes a room dirty, so a room is dirty exactly when it has a task still to do; finishing it makes the room clean and inspecting it makes the room inspected. Who finished and inspected each clean, and when, is on the task. "Mark as clean" stays and finishes the room's task. What stayed open has its own entries: departure cleans only and no attendant's own list; no checklist, consumables, lost and found or maintenance.
 
 - `Accommodation: a hotel invoice cannot be cancelled` — closed 2026-12-11 (ADR 0025, "Cancelling an invoice"; ADR 0022, "Receipts for another module's document", as amended; accommodation migration 0004). `cancelStayInvoice` has the till issue the receipt that takes an invoice back, in accommodation's name, and marks the invoice's row cancelled in the same transaction. The bill is then open: it can be corrected and paid again. A charge can now be added after check-out too, on a bill with no standing invoice. What stayed open has its own entry: whole invoices only, anyone at the desk, money back by hand.
 
