@@ -107,7 +107,9 @@ export async function readHousekeepingBoard(
     candidates,
     today,
     dateOf,
-    (roomId) => rooms.get(roomId)?.room.housekeepingStatus === 'clean',
+    // Clean and empty: once a guest is in the room, or it is out of
+    // order, nobody is going to look at how it was left.
+    (roomId) => rooms.get(roomId)?.status === 'clean',
   );
   const people = await deps.staff.listStaffAtUnit(tx, businessUnitId);
   const nameOf = new Map(people.map((person) => [person.id, person.name]));

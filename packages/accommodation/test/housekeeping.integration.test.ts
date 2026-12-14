@@ -475,6 +475,17 @@ describe('the board', () => {
     must('inspect', await inspect((await taskOf('102')).task.id));
     at('2026-12-13T08:00:00Z');
     expect(await onBoard()).toEqual([['101', 'pending']]);
+
+    // A clean nobody looked at leaves the board once a guest is in the room.
+    must('complete', await complete((await taskOf('101')).task.id));
+    at('2026-12-14T08:00:00Z');
+    expect(await onBoard()).toEqual([['101', 'done']]);
+    await inHouse('Novi', {
+      roomId: h.room101,
+      arrival: day('2026-12-14'),
+      departure: day('2026-12-16'),
+    });
+    expect(await onBoard()).toEqual([]);
   });
 });
 

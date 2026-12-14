@@ -96,12 +96,13 @@ export function rowToHousekeepingTask(
  *   - every task still to do, whatever day it is from;
  *   - the tasks finished today;
  *   - a task finished earlier that still waits for its inspection,
- *     while its room is as that clean left it: `clean`, and no later
- *     task of the room among those given;
+ *     while its room is as that clean left it: clean and empty, and no
+ *     later task of the room among those given;
  *   - the tasks inspected today.
  *
  * `dateOf` gives the venue's calendar date of a moment, and `isClean`
- * says whether a room is `clean` now. The order given is kept.
+ * says whether a room shows as `clean` now: cleaned, in service and
+ * with nobody in it. The order given is kept.
  */
 export function tasksOnBoard(
   tasks: readonly HousekeepingTask[],

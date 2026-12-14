@@ -125,7 +125,7 @@ A room is **ready** when that status is `clean` or `inspected`: a guest can go i
 
 Setting a room's cleaning state by hand (`setRoomHousekeepingStatus`) goes the same way: `clean` finishes the room's task, `inspected` finishes and inspects it, `dirty` writes one.
 
-**The board** (`readHousekeepingBoard`) is what housekeeping looks at for the venue's calendar date: every task still to do, whatever day it is from; the tasks finished today; a task finished earlier that still waits for its inspection, while its room is as that clean left it; and the tasks inspected today. Each with its room, the room's status, who has it, and whether **a guest is due into the room today or was due earlier**, which is worked out and stored nowhere. Beside them, the venue's staff, each with how many rooms they still have and how many they finished today.
+**The board** (`readHousekeepingBoard`) is what housekeeping looks at for the venue's calendar date: every task still to do, whatever day it is from; the tasks finished today; a task finished earlier that still waits for its inspection, while its room is as that clean left it (clean, in service and with nobody in it); and the tasks inspected today. Each with its room, the room's status, who has it, and whether **a guest is due into the room today or was due earlier**, which is worked out and stored nowhere. Beside them, the venue's staff, each with how many rooms they still have and how many they finished today.
 
 A guest's name is not on the board.
 
