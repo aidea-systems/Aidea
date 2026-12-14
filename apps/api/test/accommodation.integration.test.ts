@@ -52,6 +52,7 @@ async function cleanupTestData(db: Database): Promise<void> {
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
+      'housekeeping_tasks',
       'room_reservations',
       'rooms',
       'room_rate_plans',
@@ -763,6 +764,154 @@ describe('arrivals and departures', () => {
     }
     const other = await call('GET', tokenB, rooms(hotel, 'front-desk'));
     expect(other.status).toBe(404);
+  });
+});
+
+describe('housekeeping', () => {
+  const tasks = async () => (await get('housekeeping')).body.tasks as Json[];
+  const stepOn = (id: unknown, action: string, body: Json = {}) =>
+    post(`housekeeping/tasks/${String(id)}/${action}`, body);
+  const answer = async (res: Promise<Answer>) => {
+    const { status, body } = await res;
+    return [status, body.error];
+  };
+  /** A guest who came today and has left: room 101 is to clean. This venue keeps no bills. */
+  const roomToClean = async () => {
+    const id = String(
+      (
+        await created(
+          rooms(hotel, 'reservations'),
+          stay({ arrival: '2026-12-10', departure: '2026-12-12', roomId: room101 }),
+        )
+      ).id,
+    );
+    for (const action of ['check-in', 'check-out']) {
+      const done = await post(`reservations/${id}/${action}`);
+      if (done.status !== 200) throw new Error(`fixture ${action} answered ${done.status}`);
+    }
+    return id;
+  };
+  const person = async (name: string, businessUnitIds: string[]) =>
+    String((await created('/v1/staff', { name, pin: '4821', businessUnitIds })).id);
+
+  it('lists the room a guest has left, and takes its clean from given to inspected', async () => {
+    const empty = await get('housekeeping');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toEqual({ today: '2026-12-10', tasks: [], staff: [] });
+
+    const reservationId = await roomToClean();
+    const mira = await person('Mira', [hotel]);
+
+    const board = await get('housekeeping');
+    expect(board.body.staff).toEqual([{ id: mira, name: 'Mira', open: 0, finished: 0 }]);
+    expect(board.body.tasks).toEqual([
+      expect.objectContaining({
+        roomId: room101,
+        roomNumber: '101',
+        floor: 1,
+        roomTypeName: 'Double',
+        roomStatus: 'dirty',
+        kind: 'checkout',
+        status: 'pending',
+        priority: false,
+        reservationId,
+        assigneeStaffMemberId: null,
+        assigneeName: null,
+        startedAt: null,
+        completedAt: null,
+        issue: null,
+      }),
+    ]);
+    // The guest's name is not housekeeping's to see.
+    expect(JSON.stringify(board.body)).not.toContain('Ana Anić');
+    const id = (board.body.tasks as Json[])[0]?.id;
+
+    const given = await stepOn(id, 'assign', { staffMemberId: mira });
+    expect(given.status).toBe(200);
+    expect(given.body).toMatchObject({ id, assigneeStaffMemberId: mira, assigneeName: 'Mira' });
+    const begun = await stepOn(id, 'start');
+    expect(begun.body).toMatchObject({ status: 'in-progress', startedAt: NOW.toISOString() });
+
+    const finished = await stepOn(id, 'complete', { issue: '  A lamp does not work ' });
+    expect(finished.status).toBe(200);
+    expect(finished.body).toMatchObject({
+      status: 'done',
+      roomStatus: 'clean',
+      completedAt: NOW.toISOString(),
+      completedBy: USER_A,
+      issue: 'A lamp does not work',
+    });
+    // The reception sees the room ready.
+    const ready = (await get('room-board')).body.rooms as Json[];
+    expect(ready.find((room) => room.id === room101)?.status).toBe('clean');
+
+    const looked = await stepOn(id, 'inspect');
+    expect(looked.body).toMatchObject({
+      status: 'inspected',
+      roomStatus: 'inspected',
+      inspectedBy: USER_A,
+    });
+    expect((await get('housekeeping')).body.staff).toEqual([
+      { id: mira, name: 'Mira', open: 0, finished: 1 },
+    ]);
+  });
+
+  it('finishes the task when the reception marks the room clean by hand', async () => {
+    await roomToClean();
+    const marked = await post(`rooms/${room101}/housekeeping-status`, { status: 'clean' });
+    expect(marked.status).toBe(200);
+    expect(await tasks()).toMatchObject([
+      { roomNumber: '101', status: 'done', completedBy: USER_A, roomStatus: 'clean' },
+    ]);
+  });
+
+  it('refuses what is malformed, missing or out of turn', async () => {
+    await roomToClean();
+    const id = (await tasks())[0]?.id;
+    const stranger = await person('Stranac', [cafe]);
+
+    expect(await answer(stepOn(id, 'assign', {}))).toEqual([400, 'invalid_body']);
+    expect(await answer(stepOn(id, 'assign', { staffMemberId: 'nobody' }))).toEqual([
+      400,
+      'invalid_staff_member_id',
+    ]);
+    // Someone who works at another venue of the company is not given a room here.
+    expect(await answer(stepOn(id, 'assign', { staffMemberId: stranger }))).toEqual([
+      409,
+      'StaffMemberNotAtVenue',
+    ]);
+    expect(await answer(stepOn(id, 'inspect'))).toEqual([409, 'HousekeepingTaskNotFinished']);
+    expect(await answer(stepOn(id, 'complete', { issue: ' ' }))).toEqual([400, 'invalid_body']);
+    expect(await answer(stepOn(id, 'complete', { minutes: 20 }))).toEqual([400, 'invalid_body']);
+    expect(await answer(stepOn('nope', 'start'))).toEqual([400, 'invalid_housekeeping_task_id']);
+    expect(await answer(stepOn(MISSING_UUID, 'start'))).toEqual([
+      404,
+      'housekeeping_task_not_found',
+    ]);
+    expect((await tasks())[0]).toMatchObject({ status: 'pending', assigneeStaffMemberId: null });
+
+    await stepOn(id, 'complete');
+    expect(await answer(stepOn(id, 'start'))).toEqual([409, 'HousekeepingTaskNotOpen']);
+    expect(await answer(stepOn(id, 'assign', { staffMemberId: null }))).toEqual([
+      409,
+      'HousekeepingTaskNotOpen',
+    ]);
+  });
+
+  it('is behind the switch and the tenant like the rest', async () => {
+    await roomToClean();
+    const id = (await tasks())[0]?.id;
+    const off = await call('GET', tokenA, rooms(cafe, 'housekeeping'));
+    expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
+    expect((await call('GET', tokenB, rooms(hotel, 'housekeeping'))).status).toBe(404);
+    const theirs = await call(
+      'POST',
+      tokenB,
+      rooms(hotel, `housekeeping/tasks/${String(id)}/complete`),
+      {},
+    );
+    expect(theirs.status).toBe(404);
+    expect((await tasks())[0]?.status).toBe('pending');
   });
 });
 

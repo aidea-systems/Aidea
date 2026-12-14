@@ -1,6 +1,8 @@
 import {
   type BillSettings,
   type GuestBillOfStay,
+  type HousekeepingBoard,
+  type HousekeepingBoardTask,
   type RatePlan,
   type Reservation,
   type ReservationDetails,
@@ -323,5 +325,52 @@ export function serializeBillSettings(settings: BillSettings): Record<string, un
     metadata: settings.metadata,
     createdAt: settings.createdAt.toISOString(),
     updatedAt: settings.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * A housekeeping task as the board shows it: with its room, the one
+ * status a screen shows for the room, who has it, and whether a guest
+ * is due into the room today or was due earlier. `completedBy` and
+ * `inspectedBy` are signed-in users' ids. No guest's name is in it.
+ */
+export function serializeHousekeepingTask(entry: HousekeepingBoardTask): Record<string, unknown> {
+  const { task } = entry;
+  return {
+    id: task.id,
+    businessUnitId: task.businessUnitId,
+    roomId: task.roomId,
+    roomNumber: entry.roomNumber,
+    floor: entry.floor,
+    roomTypeName: entry.roomTypeName,
+    roomStatus: entry.roomStatus,
+    kind: task.kind,
+    status: task.status,
+    priority: entry.priority,
+    reservationId: task.reservationId,
+    assigneeStaffMemberId: task.assigneeStaffMemberId,
+    assigneeName: entry.assigneeName,
+    startedAt: iso(task.startedAt),
+    completedAt: iso(task.completedAt),
+    completedBy: task.completedBy,
+    issue: task.issue,
+    inspectedAt: iso(task.inspectedAt),
+    inspectedBy: task.inspectedBy,
+    createdAt: task.createdAt.toISOString(),
+    updatedAt: task.updatedAt.toISOString(),
+  };
+}
+
+/** The housekeeping board: the venue's own date, its tasks oldest first, and its staff with their rooms. */
+export function serializeHousekeepingBoard(board: HousekeepingBoard): Record<string, unknown> {
+  return {
+    today: calendar(board.today),
+    tasks: board.tasks.map(serializeHousekeepingTask),
+    staff: board.staff.map((person) => ({
+      id: person.id,
+      name: person.name,
+      open: person.open,
+      finished: person.finished,
+    })),
   };
 }

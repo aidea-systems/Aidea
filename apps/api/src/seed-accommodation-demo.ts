@@ -64,6 +64,7 @@ import {
   endStaffSession,
   listStaffMembers,
   parsePin,
+  staffDirectory,
   staffSessionLookup,
   startStaffSession,
 } from '@bi/org';
@@ -342,6 +343,7 @@ export async function seedAccommodationDemo(
     taxClasses: taxClassLookup,
     accounts: accountLookup,
     receipts: createReceiptIssuing(tillDeps),
+    staff: staffDirectory,
   };
 
   // --- What the hotel lets. -------------------------------------------------

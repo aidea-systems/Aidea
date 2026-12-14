@@ -1,15 +1,18 @@
 import type {
   AccommodationDeps,
   AddStayChargeError,
+  AssignHousekeepingTaskError,
   CancelStayInvoiceError,
   ChangeReservationRoomError,
   ChangeReservationStatusError,
   CheckInError,
   CheckOutError,
+  CompleteHousekeepingTaskError,
   CreateRatePlanError,
   CreateReservationError,
   CreateRoomError,
   CreateRoomTypeError,
+  InspectHousekeepingTaskError,
   MoveBillLinesError,
   PayStayBillError,
   RatePlanLifecycleError,
@@ -20,6 +23,7 @@ import type {
   SetBillSettingsError,
   SetRoomHousekeepingStatusError,
   SetRoomOutOfOrderError,
+  StartHousekeepingTaskError,
   UpdateRatePlanError,
   UpdateRoomError,
   UpdateRoomTypeError,
@@ -69,7 +73,11 @@ export type AccommodationError =
   | MoveBillLinesError
   | SetBillSettingsError
   | PayStayBillError
-  | CancelStayInvoiceError;
+  | CancelStayInvoiceError
+  | AssignHousekeepingTaskError
+  | StartHousekeepingTaskError
+  | CompleteHousekeepingTaskError
+  | InspectHousekeepingTaskError;
 
 /**
  * The status each error answers with, and for "not found" its
@@ -93,6 +101,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   ReservationNotFound: { status: 404, error: 'reservation_not_found' },
   StayChargeNotFound: { status: 404, error: 'stay_charge_not_found' },
   StayInvoiceNotFound: { status: 404, error: 'stay_invoice_not_found' },
+  HousekeepingTaskNotFound: { status: 404, error: 'housekeeping_task_not_found' },
   TaxClassNotFound: { status: 404, error: 'tax_class_not_found' },
 
   NegativeRate: { status: 400 },
@@ -102,6 +111,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   InvalidAmount: { status: 400 },
   InvalidTouristTax: { status: 400 },
   InvalidCancellationReason: { status: 400 },
+  InvalidIssue: { status: 400 },
 
   RoomTypeNameAlreadyExists: { status: 409 },
   CannotUpdateInactiveRoomType: { status: 409 },
@@ -144,6 +154,9 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   NothingToPay: { status: 409 },
   TouristTaxAccountNotSet: { status: 409 },
   InvoiceAlreadyCancelled: { status: 409 },
+  HousekeepingTaskNotOpen: { status: 409 },
+  HousekeepingTaskNotFinished: { status: 409 },
+  StaffMemberNotAtVenue: { status: 409 },
   // The till's refusals are answered by the routes, as the till's own
   // routes answer them; these lines are for the table's completeness.
   ReceiptRefused: { status: 409 },

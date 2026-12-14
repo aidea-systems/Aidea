@@ -8,7 +8,7 @@ import {
   legalEntityLookup,
   taxClassLookup,
 } from '@bi/financial';
-import { type Preset, businessUnitLookup, staffSessionLookup } from '@bi/org';
+import { type Preset, businessUnitLookup, staffDirectory, staffSessionLookup } from '@bi/org';
 import { type FiscalizationPort, type TillDeps, createReceiptIssuing } from '@bi/till';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { createFiscalization } from './fiscalization.js';
@@ -178,6 +178,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         taxClasses: taxClassLookup,
         accounts: accountLookup,
         receipts: createReceiptIssuing(tillDeps),
+        staff: staffDirectory,
       },
     });
     // The owner's overview belongs to no module: it reads business units
