@@ -9,6 +9,7 @@ import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
+import { describeFailure } from './session'
 import { personaOf } from './users'
 
 /**
@@ -171,6 +172,15 @@ describe('personaOf', () => {
 
   it('says so when the user holds nothing', () => {
     expect(personaOf(session, me(), ORGANIZATION)).toMatchObject({ label: 'No role', summary: 'No role in this organization', grants: [] })
+  })
+})
+
+describe('what a person is told when the organization cannot be loaded', () => {
+  it('names the two causes they can act on, and is calm about the rest', () => {
+    // Signed in, may enter, and holds no role: the server refuses the organization tree itself.
+    expect(describeFailure(new ApiError(403, 'not_permitted', { permission: 'unit.open' }))).toBe('This account can sign in but holds no role in the organization yet. Ask an owner to give it one.')
+    expect(describeFailure(new ApiError(403, 'forbidden'))).toBe('This account has no access to an organization.')
+    expect(describeFailure(new ApiError(500, 'internal'))).toBe('Nothing was lost. Try again.')
   })
 })
 
