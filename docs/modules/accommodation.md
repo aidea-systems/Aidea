@@ -23,6 +23,7 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 - **BillSettings** - what a venue's bills need to know: the tourist tax, and the tax class of each department.
 - **StayCharge** - something added to a stay's bill by hand: a minibar, a laundry.
 - **StayInvoice** - which receipt of the till a bill of a stay became when it was paid.
+- **StayGuest** - one person of a stay, with the particulars the law asks a hotel to record and report.
 
 ## Decisions that shape the model (2026-12-10)
 
@@ -32,7 +33,7 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 - **Nights are calendar dates of the venue.** A stay from the 10th to the 12th is two nights, the 10th and the 11th; the room is free for someone else from the 12th.
 - **A cancelled reservation frees its room and stays on record.** So does one whose guest did not come.
 - **Whoever is signed in may make and change reservations**, until the server has roles. A reservation records who.
-- **A guest is a name and, if given, an e-mail address and a phone number.** No identity document is stored. Guest registration (eVisitor) is not built and what the law asks of it has not been checked.
+- **A reservation's guest is a name and, if given, an e-mail address and a phone number.** The people who actually stay are its StayGuests, entered at the reception (ADR 0027).
 
 ---
 
@@ -245,6 +246,85 @@ It can be done on any day: before the departure date the room is free again from
 
 A stay with something to pay does not end this way: paying its bill ends it ("Paying a bill"), and what this operation asks of a bill is in "Checking out with a bill".
 
+## The guests of a stay
+
+**Read ADR 0027 before changing any of this.** It has what the Tourist Tax Act, the eVisitor rulebook and the new Hospitality Act ask, article by article, and what is not verified.
+
+### StayGuest
+
+**Purpose.** One person who sleeps in the hotel on a reservation. The law asks that each be recorded and reported, and the tourist tax is owed per person.
+
+**Fields** (`app.stay_guests`).
+
+- `id` - UUID. `StayGuestId` in `@bi/core`. It is also the identifier of the guest's report to eVisitor.
+- `tenant_id`, `business_unit_id`, `reservation_id` - whose guest. A composite foreign key keeps a guest in the venue of the reservation.
+- `given_name`, `surname` - trimmed, 1 to 80 characters each.
+- `sex` - `female` or `male`, the two values the report takes.
+- `date_of_birth` - a calendar date.
+- `country_of_birth`, `citizenship`, `country_of_residence` - three capital letters, an ISO 3166-1 alpha-3 code. The database checks the shape; the list is `COUNTRIES` in the module.
+- `city_of_birth`, `city_of_residence` - text, 1 to 100 characters.
+- `residence_address` - street and number. Optional, up to 200 characters.
+- `document_type` - `identity-card`, `passport` or `other` (paired with `DOCUMENT_TYPES`).
+- `document_number` - 1 to 40 characters. **Null once it has been erased**, with `document_erased_at` saying when; the two are null together or not at all.
+- `tax_exemption` - the basis on which the guest pays no tourist tax, or null: `disability`, `disability-companion`, `work`, `school-trip`, `social-care`, `student`, `local-resident` (paired with `TAX_EXEMPTIONS`). A child's exemption and the half for ages 12 to 17 follow from the date of birth and are not stored.
+- `removed_at`, `removed_by` - null while the guest stands. A guest entered by mistake is marked, never deleted.
+- `created_at`, `created_by`, `updated_at`.
+- The report's columns (third step): `registration_mode`; for the arrival `arrival_report_status` (`pending` or `accepted`), `arrival_report_attempts`, `arrival_report_error`, `arrival_reported_at`; the same four for the departure.
+
+**All of it is personal data.** Never log a guest's name, date of birth, address or document. An error names a guest by id.
+
+**Invariants.**
+
+- A guest belongs to one reservation of the venue. Nobody is added to a reservation that is `cancelled` or a `no-show`.
+- At most 20 standing guests on a reservation (the largest a room type can sleep).
+- One person is on a stay once: the same document type, number and country of residence cannot be entered twice among its standing guests.
+- A date of birth is not after the venue's today and not more than 130 years before it.
+- A guest whose arrival report was accepted cannot be removed.
+- Guests are never deleted. The application roles may insert and update; no delete.
+
+**Operations.** Each takes the reservation's row first (`lockReservationById`), like every write to a bill.
+
+- `addStayGuest(db, deps, { businessUnitId, reservationId, ...particulars })`.
+- `updateStayGuest(db, deps, { businessUnitId, reservationId, guestId, ...fields })` - a partial update over `UpdatableStayGuestFields`: every particular. The document number of a guest whose number was erased cannot be written again.
+- `removeStayGuest(db, deps, { businessUnitId, reservationId, guestId })` - marks the guest. Repeating it changes nothing.
+- `listStayGuests(tx, businessUnitId, reservationId)` - the standing guests in the order they were entered, with how many people the reservation expects and how many are still missing.
+
+**Complete.** A stay expects `adults + children` people. It is complete when that many guests stand on it. Check-in, check-out and payment do not wait for it (ADR 0027, decision 2).
+
+### Stays to register
+
+`readStaysToRegister(tx, deps, businessUnitId)`: the stays that are in the house, or were checked out in the last seven days, and still need something: a guest not entered, or (third step) a report that is pending. Each with its room, the lead name, how many are missing, and how many reports are pending. Oldest check-in first: it is the one closest to the 24 hours.
+
+### Tourist tax per person
+
+For a night, the stay's tourist tax is the sum over its people (`touristTaxOfNight`, pure, `domain/tourist-tax.ts`):
+
+- for each standing guest: nothing when they have a `tax_exemption` or are under 12; half the night's amount when they are 12 to 17; the whole amount otherwise. **Age is counted on the stay's arrival date**;
+- for the people not entered: the whole amount for each booked adult not accounted for by a standing guest of 12 or more. Booked children not entered pay nothing, as before guests existed.
+
+`halfOf(money)` is the amount divided by two with a half cent rounded up. It lives in the module because it is this module's rounding rule.
+
+A bill's tourist tax line carries what it is made of: how many people at which amount, and how many are exempt on which basis. The invoice turns that into one line per amount and **one line of zero per basis of exemption**, with its person-nights, because the Act asks that the basis be on the invoice (ADR 0027, decision 5). The words are Croatian (`INVOICE_WORDS`).
+
+A bill therefore changes when a guest is entered or corrected. A bill with a standing invoice does not: its invoice says what was charged.
+
+### Reporting guests
+
+`GuestRegistrationPort` (`domain/guest-registration.ts`) has `reportArrival(report)` and `reportDeparture(report)`, each answering `accepted`, `rejected` with a reason, or `unavailable`. The composition root hands it over as `deps.guestRegistration`; the only implementation is `createSimulatedGuestRegistration`, and `mode` is `simulated`.
+
+- **After the commit, never inside it.** `reportGuestsAfterCommit(db, deps, businessUnitId, reservationId)` reads what is pending, calls the port with no transaction open, and records each outcome. It never throws: a check-in or a check-out that succeeded stays succeeded.
+- An arrival is pending for every standing guest of a stay that is in the house or was. A departure is pending once the stay is checked out and the arrival was accepted.
+- Anything but `accepted` leaves the report pending, counts the attempt and keeps the reason in `*_report_error`.
+- Correcting a guest whose arrival was accepted makes the arrival pending again: the report is sent whole.
+- **When a departure is accepted the document number is erased** (ADR 0027, decision 3).
+- `retryGuestReports(db, deps, { businessUnitId, reservationId })` is the same step, asked for from the screen.
+
+The simulator refuses what the real interface is documented to refuse: a departure before the arrival, a departure in the future, a person already reported at the venue and not yet departed, a country it does not know. It does not know eVisitor's own code lists.
+
+**Configuration.** `BI_GUEST_REGISTRATION_MODE`: `simulated` is the only value. An unknown value stops the boot; a missing one stops it in production.
+
+---
+
 ## The guest's bill
 
 What a stay owes. **A bill is not an invoice**: it has no number, is not fiscalized and posts nothing (ADR 0025, decisions 1 and 3). When it is paid, the till issues the invoice and accommodation records which receipt it is; see "Paying a bill".
@@ -270,7 +350,7 @@ A venue without settings has no bill to show (`BillNotSetUp`).
 Three kinds of line, each on a calendar date of the venue:
 
 - **A room night**, for each night charged, at the reservation's price per night. Department `room`.
-- **Tourist tax**, for each of those nights: the reservation's adults times the amount of the night's season. Department `tourist-tax`. No line when the amount is zero. **Children pay nothing: they are all treated as under 12**, because a reservation holds no ages (ADR 0025, decision 5).
+- **Tourist tax**, for each of those nights, worked out per person (below, "Tourist tax per person"; ADR 0027, decision 4). Department `tourist-tax`. One line per night; no line when nobody of the stay pays anything and nobody is exempt.
 - **A charge added by hand**, and a line that takes one off.
 
 **The nights charged** (ADR 0025, decision 4):
@@ -380,6 +460,7 @@ What the reception looks at through the day, for the venue's calendar date:
 - **In house** - every reservation that is `in-house`.
 - **Departures** - those in the house whose `departure` is today or earlier.
 - How many checked in and out today, how many rooms are ready, occupied and out of order.
+- **To register** - the stays whose guests are not all entered or not all reported (`readStaysToRegister`).
 
 ## The venue's booking lock
 
@@ -427,6 +508,9 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST reservations/:id/bill/invoices/:invoiceId/cancel` with `reason` and `clientRequestId`, and the same header.
 - `POST reservations/:id/check-out` also takes `unpaidReason`.
 - `GET`/`PUT bill-settings`.
+- `GET guest-options` - the countries, document types and bases of exemption a guest can be entered with.
+- `GET reservations/:id/guests` - the guests with how many are expected and missing. `POST reservations/:id/guests`; `PATCH reservations/:id/guests/:guestId`; `POST reservations/:id/guests/:guestId/remove`.
+- `GET stays-to-register`. `POST reservations/:id/guests/report` - send what is pending again.
 
 A price is `{ "amount": 11800, "currency": "EUR" }`, in minor units. Dates are `YYYY-MM-DD`. An amount on a bill is a whole number of minor units in the bill's `currency`.
 
@@ -434,9 +518,10 @@ A price is `{ "amount": 11800, "currency": "EUR" }`, in minor units. Dates are `
 
 - Cancelling an invoice, without which an invoiced bill cannot be corrected. Paying before the stay ends. Paying one bill by two methods.
 - Advances and deposits (step 3); invoices to companies, and e-invoices (step 4).
-- The half tourist tax for ages 12 to 18 and the other exemptions, which need the guests' particulars.
+- A real eVisitor client behind the port, with its code lists (towns, document types, kinds of service), the border crossing of a resident outside the EU, and cancelling a report.
+- A guest who joins a stay later or leaves it earlier than the others: every guest's arrival and departure are the stay's.
 - A fee for a cancellation, a no-show or an early departure. Charges that arrive from a restaurant's or a bar's own till.
-- Guest registration (eVisitor) and identity documents.
+- Reading a document with a scanner or a camera. Proof of an exemption.
 - Housekeeping, room standards, linen, lost property.
 - Changing the dates, the type or the guest of a reservation, and so also extending a stay.
 - A record of when a room was out of order, and of who cleaned it when.

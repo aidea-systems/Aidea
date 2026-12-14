@@ -95,6 +95,8 @@ A guest who arrives a day late is charged from the arrival date: the room was ke
 
 ### 5. Tourist tax: per adult per night, by season
 
+**Replaced on 2026-12-14 by ADR 0027, decision 4**: the tax is worked out per person, from the guests entered on the stay, and a person not yet entered is charged as this decision says. What follows is the rule as it stood.
+
 A venue's settings hold two amounts per person per night, one for 1 April to 30 September and one for the rest of the year, as the county's decision does. A night's tax is the adults of the reservation times the amount of that night's season. Zero means it is not charged.
 
 **Children are all treated as under 12, and pay nothing.** A reservation holds a count of children and no ages. The half amount for ages 12 to 18, and the other exemptions, need the guests' particulars, which arrive with guest registration. Until then a hotel with a guest of that age collects too little, and the bill's own page says how the tax was worked out.
