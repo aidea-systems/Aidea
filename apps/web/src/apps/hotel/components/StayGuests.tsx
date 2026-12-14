@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { formatDate } from '@/core/format'
-import { EmptyState, ErrorState, SkeletonRows } from '@/design/patterns'
+import { EmptyState, ErrorState, SkeletonRows, StatusChip, type Tone } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Input } from '@/design/ui/input'
 import {
@@ -18,8 +18,10 @@ import {
   getGuestOptions,
   listStayGuests,
   removeStayGuest,
+  reportStayGuests,
   updateStayGuest,
   type GuestOptionsView,
+  type GuestReportView,
   type StayGuestInput,
   type StayGuestView,
 } from '@/data/repositories'
@@ -55,6 +57,17 @@ export function StayGuests({ reservationId, canEdit }: { reservationId: string; 
     onError: (error) => toast.error(actionMessage(error)),
   })
   const view = query.data
+  const resend = useMutation({
+    mutationFn: () => reportStayGuests(unitId, reservationId),
+    onSuccess: async (after) => {
+      await changed()
+      const held = after.guests.filter((guest) => guest.arrivalReport.status === 'pending' || guest.departureReport.status === 'pending').length
+      if (held === 0) toast.success('Every report went through, to the simulated register')
+      else toast.error(`${held === 1 ? 'One guest is' : `${held} guests are`} still not reported. The reason is under each name.`)
+    },
+    onError: (error) => toast.error(actionMessage(error)),
+  })
+  const anyPending = (view?.guests ?? []).some((guest) => guest.arrivalReport.status === 'pending' || guest.departureReport.status === 'pending')
 
   return (
     <section data-slot="stay-guests" className="grid gap-3 border-t border-border pt-4">
@@ -92,6 +105,7 @@ export function StayGuests({ reservationId, canEdit }: { reservationId: string; 
                   {guest.documentNumber ? '' : ', number erased'}
                 </p>
                 {guest.taxExemption ? <p className="text-sm text-muted-foreground">No tourist tax: {TAX_EXEMPTION_LABELS[guest.taxExemption] ?? guest.taxExemption}</p> : null}
+                <ReportLine guest={guest} />
               </div>
               {canEdit ? (
                 <div className="flex shrink-0 gap-1">
@@ -107,6 +121,20 @@ export function StayGuests({ reservationId, canEdit }: { reservationId: string; 
           ))}
         </ul>
       )}
+
+      {(view?.guests.length ?? 0) > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* While only the simulator exists, every report here reached nobody. */}
+          <p data-slot="registration-simulated" className="text-sm text-muted-foreground">
+            Simulated: nothing is sent to eVisitor. Register these guests there as well until it is connected.
+          </p>
+          {canEdit && anyPending ? (
+            <Button variant="outline" size="sm" disabled={resend.isPending} onClick={() => resend.mutate()}>
+              Send again
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {canEdit ? (
         <>
@@ -283,5 +311,27 @@ function GuestDialog({ open, onOpenChange, reservationId, guest, onDone }: { ope
         hint="An exemption is shown on the invoice with its basis. The guest proves it with a document."
       />
     </FormDialog>
+  )
+}
+
+const REPORT: Record<GuestReportView['status'], { label: string; tone: Tone }> = {
+  'not-due': { label: 'Not due', tone: 'neutral' },
+  pending: { label: 'Not reported', tone: 'warn' },
+  accepted: { label: 'Reported', tone: 'good' },
+}
+
+/** Where a guest's arrival and departure reports stand, with the reason when one is held up. */
+function ReportLine({ guest }: { guest: StayGuestView }) {
+  const { arrivalReport: arrival, departureReport: departure } = guest
+  if (arrival.status === 'not-due') return <p className="text-sm text-muted-foreground">Reported at check-in.</p>
+  const held = [arrival, departure].find((report) => report.status === 'pending' && report.error)
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <StatusChip label={`Arrival: ${REPORT[arrival.status].label.toLowerCase()}`} tone={REPORT[arrival.status].tone} />
+        {departure.status === 'not-due' ? null : <StatusChip label={`Departure: ${REPORT[departure.status].label.toLowerCase()}`} tone={REPORT[departure.status].tone} />}
+      </div>
+      {held?.error ? <p className="text-sm text-bad">{held.error}</p> : null}
+    </div>
   )
 }

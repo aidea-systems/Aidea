@@ -464,6 +464,20 @@ export interface StayGuestResponse {
   documentErasedAt: string | null
   /** The basis on which the guest pays no tourist tax, or null. */
   taxExemption: string | null
+  /** Where the guest's two reports to eVisitor stand. While `mode` is `simulated`, nothing reached eVisitor. */
+  reports: {
+    mode: 'simulated' | null
+    arrival: GuestReportResponse
+    departure: GuestReportResponse
+  }
+}
+
+export interface GuestReportResponse {
+  status: 'not-due' | 'pending' | 'accepted'
+  attempts: number
+  /** What the last refusal said, while the report is pending. */
+  error: string | null
+  reportedAt: string | null
 }
 
 /** GET .../accommodation/reservations/:id/guests, and the answer of every write to a stay's guests. */
@@ -497,5 +511,7 @@ export interface StaysToRegisterResponse {
     expected: number
     entered: number
     missing: number
+    /** Reports due and not accepted yet. */
+    pendingReports: number
   }[]
 }

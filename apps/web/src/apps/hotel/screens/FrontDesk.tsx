@@ -208,13 +208,15 @@ export function FrontDesk() {
     { id: 'since', header: 'Checked in', hideOnPhone: true, sortValue: (entry) => entry.checkedInAt ?? 0, cell: (entry) => (entry.checkedInAt ? formatDateTime(entry.checkedInAt) : '—') },
     { id: 'where', header: 'Now', hideOnPhone: true, cell: (entry) => <span className="text-muted-foreground">{entry.inHouse ? 'In the house' : 'Checked out'}</span> },
     { id: 'entered', header: 'Guests entered', align: 'right', sortValue: (entry) => entry.missing, cell: (entry) => `${entry.entered} of ${entry.expected}` },
+    // Not reported: due and not accepted by the register (simulated while eVisitor is not connected).
+    { id: 'reports', header: 'Not reported', align: 'right', hideOnPhone: true, sortValue: (entry) => entry.pendingReports, cell: (entry) => (entry.pendingReports === 0 ? '—' : String(entry.pendingReports)) },
     {
       id: 'action',
       header: 'Open',
       align: 'right',
       cell: (entry) => (
         <Link to={`${linkTo('reservations')}?record=${entry.reservationId}`} className="text-sm font-medium text-primary hover:underline">
-          Enter guests
+          {entry.missing > 0 ? 'Enter guests' : 'Open guests'}
         </Link>
       ),
     },
@@ -335,7 +337,7 @@ export function FrontDesk() {
             count: toRegister.data?.length,
             content: (
               <DataTable
-                label="Stays whose guests are not all entered"
+                label="Stays whose guests are not all entered or reported"
                 rows={toRegister.data ?? []}
                 columns={toRegisterColumns}
                 getRowId={(entry) => entry.reservationId}
@@ -344,7 +346,7 @@ export function FrontDesk() {
                 pageSize={12}
                 status={statusOf(toRegister)}
                 error={loadError('The stays to register', toRegister)}
-                empty={{ title: 'Every guest in the house is entered', description: 'A stay appears here from check-in until as many guests are entered as were booked. Each guest has to be reported within a day of arriving.' }}
+                empty={{ title: 'Every guest in the house is entered and reported', description: 'A stay appears here from check-in until as many guests are entered as were booked and each is reported. The law gives a day from arrival and from departure.' }}
               />
             ),
           },

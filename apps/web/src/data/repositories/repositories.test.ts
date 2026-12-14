@@ -295,7 +295,20 @@ describe('the guests of a stay', () => {
     documentNumber: 'P1234567',
     documentErasedAt: null,
     taxExemption: null,
+    reports: {
+      mode: 'simulated',
+      arrival: { status: 'accepted', attempts: 1, error: null, reportedAt: '2026-12-10T14:00:00.000Z' },
+      departure: { status: 'pending', attempts: 2, error: 'The register could not be reached.', reportedAt: null },
+    },
   }
+
+  it('reads where a guest’s reports stand, and why one is held up', () => {
+    const [view] = stayGuestsViewOf({ guests: [guest], expected: 1, missing: 0 }).guests
+
+    expect(view?.simulated).toBe(true)
+    expect(view?.arrivalReport).toEqual({ status: 'accepted', attempts: 1 })
+    expect(view?.departureReport).toEqual({ status: 'pending', attempts: 2, error: 'The register could not be reached.' })
+  })
 
   it('reads a guest with a name to call them by and a date of birth as a calendar date', () => {
     const view = stayGuestsViewOf({ guests: [guest], expected: 2, missing: 1 })

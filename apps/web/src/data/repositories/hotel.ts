@@ -18,6 +18,7 @@ import type {
   RoomOutOfOrderResponse,
   RoomStatusResponse,
   GuestOptionsResponse,
+  GuestReportResponse,
   StayGuestResponse,
   StayGuestsResponse,
   StayInvoiceResponse,
@@ -945,6 +946,17 @@ export interface StayGuestView {
   /** Absent once it has been erased. */
   documentNumber?: string
   taxExemption?: string
+  /** Where the report of the arrival and of the departure stand, and why one is held up. */
+  arrivalReport: GuestReportView
+  departureReport: GuestReportView
+  /** Its reports were answered by the simulator, which reports to nobody. False until a report was made. */
+  simulated: boolean
+}
+
+export interface GuestReportView {
+  status: 'not-due' | 'pending' | 'accepted'
+  attempts: number
+  error?: string
 }
 
 export interface StayGuestsView {
@@ -986,7 +998,16 @@ const guestViewOf = (guest: StayGuestResponse): StayGuestView => ({
   documentType: guest.documentType,
   ...(guest.documentNumber === null ? {} : { documentNumber: guest.documentNumber }),
   ...(guest.taxExemption === null ? {} : { taxExemption: guest.taxExemption }),
+  arrivalReport: reportViewOf(guest.reports.arrival),
+  departureReport: reportViewOf(guest.reports.departure),
+  simulated: guest.reports.mode === 'simulated',
 })
+
+const reportViewOf = (report: GuestReportResponse): GuestReportView => ({ status: report.status, attempts: report.attempts, ...(report.error === null ? {} : { error: report.error }) })
+
+/** Send what is pending for a stay's guests again. Safe to repeat. */
+export const reportStayGuests = async (unitId: string, reservationId: string): Promise<StayGuestsView> =>
+  stayGuestsViewOf(await apiPost<StayGuestsResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/guests/report`, {}))
 
 export const stayGuestsViewOf = (answer: StayGuestsResponse): StayGuestsView => ({ guests: answer.guests.map(guestViewOf), expected: answer.expected, missing: answer.missing })
 
@@ -1020,6 +1041,7 @@ const GUEST_REFUSALS = {
   StayIsFull: 'This stay has as many guests as a room can sleep.',
   GuestsNotAllowed: 'This reservation was cancelled or its guest never came: nobody stays on it.',
   DocumentNumberErased: 'The document number was erased after the departure was reported and cannot be written again.',
+  GuestAlreadyReported: 'This guest has been reported and cannot be taken off.',
   stay_guest_not_found: 'That guest is no longer on this stay.',
   reservation_not_found: 'That reservation is no longer there.',
 } as const
@@ -1080,6 +1102,8 @@ export interface StayToRegisterView {
   expected: number
   entered: number
   missing: number
+  /** Reports due and not accepted yet. */
+  pendingReports: number
 }
 
 /** The stays in the house, and those that left in the last week, whose guests are not all entered. */
@@ -1094,4 +1118,5 @@ export const listStaysToRegister = async (unitId: string): Promise<StayToRegiste
     expected: stay.expected,
     entered: stay.entered,
     missing: stay.missing,
+    pendingReports: stay.pendingReports,
   }))
