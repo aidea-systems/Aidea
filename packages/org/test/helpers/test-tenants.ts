@@ -36,6 +36,8 @@ export async function cleanupOrgTestData(superuserDb: Database): Promise<void> {
   const tenantList = `('${ORG_TENANT_A}', '${ORG_TENANT_B}')`;
   await superuserDb.transaction(async (tx) => {
     for (const table of [
+      // Grants reference business units and legal entities.
+      'access_grants',
       // Staff sessions and assignments reference staff and business units.
       'staff_sessions',
       'staff_business_units',

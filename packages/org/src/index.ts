@@ -130,3 +130,32 @@ export {
   resolveStaffSession,
 } from './services/resolve-staff-session.js';
 export { type EndStaffSessionInput, endStaffSession } from './services/end-staff-session.js';
+
+// Access grants: a role a signed-in user holds at a place (ADR 0026).
+// `org` stores and scopes them; which roles exist and what each allows
+// is the composition root's list, handed over as `AccessRoles`.
+export { accessGrants } from './infrastructure/db/tables/access-grants.js';
+export {
+  type AccessGrant,
+  type AccessRoles,
+  GRANT_PLACE_KINDS,
+  type GrantPlace,
+  type GrantPlaceKind,
+  ROLE_ID_PATTERN,
+  type UnitPlace,
+  grantIsAtGroup,
+  grantReachesCompany,
+  grantReachesUnit,
+  isRoleId,
+} from './domain/access-grant.js';
+export {
+  findAccessGrantById,
+  listStandingGrantsOfUser,
+} from './infrastructure/repositories/access-grant-repository.js';
+export {
+  type AccessGrantDeps,
+  type GrantRoleError,
+  type GrantRoleInput,
+  grantRole,
+} from './services/grant-role.js';
+export { type RevokeGrantError, revokeGrant } from './services/revoke-grant.js';

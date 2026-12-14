@@ -1,4 +1,10 @@
-import type { BusinessUnitId, LegalEntityId, StaffMemberId, StaffSessionId } from '@bi/core';
+import type {
+  AccessGrantId,
+  BusinessUnitId,
+  LegalEntityId,
+  StaffMemberId,
+  StaffSessionId,
+} from '@bi/core';
 import { brandedIdColumn } from '@bi/db';
 
 /**
@@ -18,3 +24,5 @@ export const legalEntityIdColumn = brandedIdColumn<LegalEntityId>();
 export const staffMemberIdColumn = brandedIdColumn<StaffMemberId>();
 
 export const staffSessionIdColumn = brandedIdColumn<StaffSessionId>();
+
+export const accessGrantIdColumn = brandedIdColumn<AccessGrantId>();
