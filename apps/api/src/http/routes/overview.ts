@@ -2,6 +2,8 @@ import { isOk } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import { dateToIsoDateString, summarizeRevenueAndExpenses } from '@bi/financial';
 import type { FastifyPluginAsync } from 'fastify';
+import { mayAtCompany, mayAtUnit } from '../../access.js';
+import { callerAccess } from '../lib/access-guard.js';
 import {
   BUSINESS_UNIT_TAG,
   type OverviewAmounts,
@@ -36,6 +38,11 @@ import { parseOverviewQuery } from '../validation/overview.js';
  *     business unit.
  *   - `totals`: everything added up.
  *
+ * Only what the caller's figures reach is in the answer, and in its
+ * totals (ADR 0026): the lines of the venues they reach, and a
+ * company's unassigned figures only for a caller who reaches the
+ * company as a whole.
+ *
  * Figures are revenue and expenses without tax, as integer minor units,
  * one entry per currency; `result` is revenue minus expenses. A line's
  * `periods` lists only periods with figures; an absent period is zero.
@@ -49,6 +56,7 @@ export interface OverviewRoutesOptions {
 
 export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (app, opts) => {
   app.get('/v1/overview', async (request, reply) => {
+    const access = callerAccess(request);
     const parsed = parseOverviewQuery(request.query);
     if (!isOk(parsed)) {
       const e = parsed.error;
@@ -78,7 +86,10 @@ export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (
       }),
     }));
 
-    const overview = buildOverview(units, rows, enumeratePeriods(from, to, granularity));
+    const overview = buildOverview(units, rows, enumeratePeriods(from, to, granularity), {
+      unit: (unit) => mayAtUnit(access, 'figures.read', unit),
+      company: (id) => mayAtCompany(access, 'figures.read', id),
+    });
 
     return reply.code(200).send({
       from: dateToIsoDateString(from),

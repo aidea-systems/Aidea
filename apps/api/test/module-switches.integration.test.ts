@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createJwtVerifier } from '../src/http/auth/verify-jwt.js';
 import { registerModuleGuard } from '../src/http/lib/module-guard.js';
 import { authPlugin } from '../src/http/middleware/auth.js';
+import { ensureOwnerAtGroup } from './helpers/access.js';
 import { TEST_JWT_SECRET, TEST_SUPABASE_URL, signTestJwt } from './helpers/sign-jwt.js';
 import { buildTestApp } from './helpers/test-app.js';
 
@@ -98,6 +99,7 @@ beforeAll(async () => {
         target: [userTenantAccess.userId, userTenantAccess.tenantId],
         set: { roles: row.roles, isActive: row.isActive },
       });
+    await ensureOwnerAtGroup(serviceDb, row);
   }
 
   // A second app with the real auth plugin and one route behind the guard.

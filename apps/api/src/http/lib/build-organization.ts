@@ -29,6 +29,28 @@ export function organizationUnits(units: readonly BusinessUnit[]): BusinessUnit[
   return units.filter((unit) => unit.isActive || parentsOfActiveOutlets.has(unit.id));
 }
 
+/**
+ * The units a caller is shown (ADR 0026): of the units the tree would
+ * list, the ones the caller reaches, and for each outlet among them the
+ * unit it is inside. That parent is there as a name to stand under, so
+ * that no `parentUnitId` in the answer dangles; listing it opens
+ * nothing of it.
+ *
+ * The order of `units` is kept.
+ */
+export function reachedUnits(
+  units: readonly BusinessUnit[],
+  reaches: (unit: BusinessUnit) => boolean,
+): BusinessUnit[] {
+  const shown = new Set<string>();
+  for (const unit of units) {
+    if (!reaches(unit)) continue;
+    shown.add(unit.id);
+    if (unit.parentUnitId !== null) shown.add(unit.parentUnitId);
+  }
+  return units.filter((unit) => shown.has(unit.id));
+}
+
 export type Organization = {
   /** Sorted by name. */
   readonly legalEntities: readonly LegalEntity[];

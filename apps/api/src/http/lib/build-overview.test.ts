@@ -215,3 +215,72 @@ describe('buildOverview', () => {
     expect(overview.totals).toEqual([]);
   });
 });
+
+describe('buildOverview for a caller who does not reach everything', () => {
+  const units = [
+    unit(CAFE, 'Caffe bar'),
+    unit(RESTAURANT, 'Restoran'),
+    unit(ELSEWHERE, 'Drugdje', LE_TWO),
+  ];
+  const rows = [
+    row(CAFE, '2026-03-01', 1000n, 300n),
+    row(RESTAURANT, '2026-03-01', 4000n, 1500n),
+    row(null, '2026-03-01', 70n, 0n),
+    row(ELSEWHERE, '2026-03-01', 9000n, 0n, LE_TWO),
+    row(null, '2026-03-01', 5n, 0n, LE_TWO),
+  ];
+  const periods = ['2026-03-01'];
+  const nowhere = { unit: () => false, company: () => false };
+
+  it('shows a venue grant its venue, and adds up nothing else', () => {
+    const overview = buildOverview(units, rows, periods, {
+      ...nowhere,
+      unit: (u) => u.id === CAFE,
+    });
+
+    expect(overview.businessUnits.map((l) => l.businessUnit.name)).toEqual(['Caffe bar']);
+    expect(overview.unassigned).toEqual([]);
+    expect(amounts(overview.totals)).toEqual([[1000n, 300n, 700n, 'EUR']]);
+  });
+
+  it("does not turn a venue out of reach into its company's unassigned figures", () => {
+    // Reaches company one as a whole, but (strangely) not its restaurant.
+    const overview = buildOverview(units, rows, periods, {
+      unit: (u) => u.id === CAFE,
+      company: (id) => id === LE_ONE,
+    });
+
+    expect(overview.unassigned.map((l) => [l.legalEntityId, amounts(l.totals)])).toEqual([
+      [LE_ONE, [[70n, 0n, 70n, 'EUR']]],
+    ]);
+    expect(amounts(overview.totals)).toEqual([[1070n, 300n, 770n, 'EUR']]);
+  });
+
+  it("shows a company grant its venues and the company's unassigned figures, not another's", () => {
+    const overview = buildOverview(units, rows, periods, {
+      unit: (u) => u.legalEntityId === LE_ONE,
+      company: (id) => id === LE_ONE,
+    });
+
+    expect(overview.businessUnits.map((l) => l.businessUnit.name)).toEqual([
+      'Caffe bar',
+      'Restoran',
+    ]);
+    expect(overview.unassigned.map((l) => l.legalEntityId)).toEqual([LE_ONE]);
+    expect(amounts(overview.totals)).toEqual([[5070n, 1800n, 3270n, 'EUR']]);
+  });
+
+  it('shows nothing to a caller who reaches nothing', () => {
+    const overview = buildOverview(units, rows, periods, nowhere);
+
+    expect(overview.businessUnits).toEqual([]);
+    expect(overview.unassigned).toEqual([]);
+    expect(overview.totals).toEqual([]);
+  });
+
+  it('shows everything when no reach is given', () => {
+    expect(amounts(buildOverview(units, rows, periods).totals)).toEqual([
+      [14075n, 1800n, 12275n, 'EUR'],
+    ]);
+  });
+});

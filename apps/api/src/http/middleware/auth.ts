@@ -3,6 +3,7 @@ import { type Database, userTenantAccess } from '@bi/db';
 import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
+import { isDevAuthBypassOn } from '../auth/dev-bypass.js';
 import type { JwtVerifier } from '../auth/verify-jwt.js';
 
 /**
@@ -53,7 +54,7 @@ const authPluginInner: FastifyPluginAsync<AuthPluginOptions> = async (app, opts)
   const { serviceDb, jwtVerifier } = opts;
 
   async function resolveContext(request: FastifyRequest, reply: FastifyReply): Promise<Resolution> {
-    if (process.env.NODE_ENV !== 'production' && process.env.BI_DEV_AUTH_BYPASS === '1') {
+    if (isDevAuthBypassOn()) {
       const tenantId = process.env.BI_DEV_TENANT_ID;
       const userId = process.env.BI_DEV_USER_ID;
       if (!tenantId || !userId) {

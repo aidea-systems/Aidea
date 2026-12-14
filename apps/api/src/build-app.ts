@@ -13,7 +13,9 @@ import { type FiscalizationPort, type TillDeps, createReceiptIssuing } from '@bi
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { createFiscalization } from './fiscalization.js';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
+import { registerAccessGuard } from './http/lib/access-guard.js';
 import { authPlugin } from './http/middleware/auth.js';
+import { ROUTE_ACCESS } from './http/route-access.js';
 import { accommodationRoutes } from './http/routes/accommodation/accommodation.js';
 import { accountsRoutes } from './http/routes/accounts.js';
 import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
@@ -22,6 +24,7 @@ import { cashRegistersRoutes } from './http/routes/cash-registers.js';
 import { catalogRoutes } from './http/routes/catalog/catalog.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
+import { meRoutes } from './http/routes/me.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
 import { moduleSwitchesRoutes } from './http/routes/org/module-switches.js';
 import { staffRoutes } from './http/routes/org/staff.js';
@@ -90,7 +93,12 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       serviceDb: opts.serviceDb,
       jwtVerifier: opts.jwtVerifier,
     });
+    // Roles (ADR 0026): from here on every route in this scope must have
+    // a line in the route access table, and is asked of the caller's
+    // grants before its handler runs.
+    registerAccessGuard(protectedScope, { userDb: opts.userDb, routes: ROUTE_ACCESS });
     await protectedScope.register(whoamiRoutes);
+    await protectedScope.register(meRoutes);
     await protectedScope.register(legalEntitiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(partiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(accountsRoutes, { userDb: opts.userDb });

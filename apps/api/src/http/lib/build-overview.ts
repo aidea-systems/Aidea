@@ -107,10 +107,25 @@ export function enumeratePeriods(
  * `BUSINESS_UNIT_TAG` as the tag key. `units` should be every business
  * unit the rows could name, active or not.
  */
+/**
+ * What of the overview a caller reaches (ADR 0026). A venue's line is
+ * shown when the caller's figures reach the venue. What was posted
+ * without a venue belongs to a company as a whole, and is shown only to
+ * a caller whose figures reach the company itself: a grant at one of its
+ * venues does not.
+ */
+export type OverviewReach = {
+  unit(unit: BusinessUnit): boolean;
+  company(legalEntityId: LegalEntityId): boolean;
+};
+
+const EVERYTHING: OverviewReach = { unit: () => true, company: () => true };
+
 export function buildOverview(
   units: readonly BusinessUnit[],
   rows: readonly RevenueAndExpensesRow[],
   periods: readonly string[],
+  reach: OverviewReach = EVERYTHING,
 ): Overview {
   const unitsById = new Map<string, BusinessUnit>(units.map((unit) => [unit.id, unit]));
   const unitLines = new Map<BusinessUnitId, LineBuilder>();
@@ -118,9 +133,15 @@ export function buildOverview(
   const grandTotal = new LineBuilder();
 
   for (const row of rows) {
-    const unit = row.tagValue === null ? undefined : unitsById.get(row.tagValue);
+    const tagged = row.tagValue === null ? undefined : unitsById.get(row.tagValue);
+    const unit =
+      tagged !== undefined && tagged.legalEntityId === row.legalEntityId ? tagged : undefined;
+    // What the caller does not reach is left out before anything is
+    // added up, so it is in no line and in no total. A venue's figures
+    // out of reach must not turn up as the company's unassigned ones.
+    if (unit === undefined ? !reach.company(row.legalEntityId) : !reach.unit(unit)) continue;
     const line =
-      unit !== undefined && unit.legalEntityId === row.legalEntityId
+      unit !== undefined
         ? getOrCreate(unitLines, unit.id)
         : getOrCreate(unassignedLines, row.legalEntityId);
     line.add(row.period, row.revenue, row.expenses);
@@ -128,7 +149,7 @@ export function buildOverview(
   }
 
   const businessUnits = units
-    .filter((unit) => unit.isActive || unitLines.has(unit.id))
+    .filter((unit) => reach.unit(unit) && (unit.isActive || unitLines.has(unit.id)))
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
     .map((unit) => ({
       businessUnit: unit,

@@ -7,11 +7,13 @@ import {
   createStaffMember,
   deactivateStaffMember,
   endStaffSession,
+  findBusinessUnitById,
   findStaffMemberById,
   listStaffMembers,
   reactivateStaffMember,
   resolveStaffSession,
   setStaffPin,
+  staffDirectory,
   startStaffSession,
   updateStaffMember,
   verifyStaffPin,
@@ -46,6 +48,7 @@ import {
  *   POST  /v1/staff/:id/reactivate    (via registerLifecycleRoutes)
  *   POST  /v1/business-units/:unitId/staff/:id/verify-pin
  *   POST  /v1/business-units/:unitId/staff/:id/sessions       log in
+ *   GET   /v1/business-units/:unitId/staff-names              names to choose from
  *   GET   /v1/business-units/:unitId/staff-sessions/current   who is logged in
  *   POST  /v1/business-units/:unitId/staff-sessions/end       log out
  *
@@ -238,6 +241,28 @@ export const staffRoutes: FastifyPluginAsync<StaffRoutesOptions> = async (app, o
         }),
       err: (e) => replyWithPinCheckError(reply, e),
     });
+  });
+
+  // The names at a venue, for whoever lists them before a PIN is asked
+  // for: a till's tablet, a reception. A name and an id, nothing of the
+  // staff record (ADR 0026): this route is open to roles that may not
+  // read one.
+  app.get('/v1/business-units/:unitId/staff-names', async (request, reply) => {
+    const path = parseUnitIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_business_unit_id') {
+      return reply.code(400).send({ error: 'invalid_business_unit_id', details: path.details });
+    }
+    const names = await withTenantTx(opts.userDb, async (tx) => {
+      const unit = await findBusinessUnitById(tx, path.businessUnitId);
+      return unit === null ? null : staffDirectory.listStaffAtUnit(tx, unit.id);
+    });
+    if (names === null) {
+      return reply.code(404).send({ error: 'business_unit_not_found' });
+    }
+    return reply.code(200).send({ items: names.map(({ id, name }) => ({ id, name })) });
   });
 
   app.get('/v1/business-units/:unitId/staff-sessions/current', async (request, reply) => {

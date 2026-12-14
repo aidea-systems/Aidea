@@ -3,6 +3,7 @@ import { legalEntities, parties } from '@bi/financial';
 import { eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ensureOwnerAtGroup } from './helpers/access.js';
 import { signTestJwt } from './helpers/sign-jwt.js';
 import { buildTestApp } from './helpers/test-app.js';
 
@@ -62,6 +63,7 @@ beforeAll(async () => {
         target: [userTenantAccess.userId, userTenantAccess.tenantId],
         set: { roles: row.roles, isActive: row.isActive },
       });
+    await ensureOwnerAtGroup(serviceDb, row);
   }
 
   await cleanupLegalEntityRows(superuserDb);

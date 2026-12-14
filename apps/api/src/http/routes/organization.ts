@@ -4,7 +4,9 @@ import { type LegalEntity, findLegalEntityById, listActiveLegalEntities } from '
 import type { BusinessUnit } from '@bi/org';
 import { eq } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
-import { buildOrganization, organizationUnits } from '../lib/build-organization.js';
+import { mayAtCompany, mayAtUnit } from '../../access.js';
+import { callerAccess } from '../lib/access-guard.js';
+import { buildOrganization, organizationUnits, reachedUnits } from '../lib/build-organization.js';
 import { listAllBusinessUnits } from '../lib/list-all-business-units.js';
 
 /**
@@ -25,7 +27,12 @@ import { listAllBusinessUnits } from '../lib/list-all-business-units.js';
  *     each top-level unit by name, and directly after it its outlets
  *     (the units whose `parentUnitId` names it).
  *
- * What is listed: everything active. Something inactive appears only
+ * Only what the caller reaches is listed (ADR 0026): the venues a
+ * grant of theirs reaches, the companies those belong to, and the
+ * group. A venue reached as an outlet brings the unit it is inside,
+ * as a name to stand under.
+ *
+ * Of that, what is listed: everything active. Something inactive appears only
  * where a listed node refers to it - a closed unit that still has an
  * open outlet, a legal entity that still has a listed unit - so that
  * every `legalEntityId` and `parentUnitId` in the answer names a node
@@ -45,8 +52,9 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRoutesOptions> =
   app,
   opts,
 ) => {
-  app.get('/v1/organization', async (_request, reply) => {
+  app.get('/v1/organization', async (request, reply) => {
     const { tenantId } = getCurrentTenantContext();
+    const access = callerAccess(request);
 
     // Service mode bypasses RLS, so the tenant is named explicitly. The
     // table is the control plane's registry: one row, looked up by its id.
@@ -63,8 +71,17 @@ export const organizationRoutes: FastifyPluginAsync<OrganizationRoutesOptions> =
     }
 
     const { legalEntities, units } = await withTenantTx(opts.userDb, async (tx) => {
-      const units = organizationUnits(await listAllBusinessUnits(tx, null));
-      const legalEntities: LegalEntity[] = [...(await listActiveLegalEntities(tx))];
+      // Only what the caller reaches (ADR 0026): the venues a grant of
+      // theirs opens, and the companies those belong to. A company with
+      // no venue to show is listed for a caller who reaches it as a whole.
+      const units = reachedUnits(organizationUnits(await listAllBusinessUnits(tx, null)), (unit) =>
+        mayAtUnit(access, 'unit.open', unit),
+      );
+      const legalEntities: LegalEntity[] = (await listActiveLegalEntities(tx)).filter(
+        (legalEntity) =>
+          mayAtCompany(access, 'unit.open', legalEntity.id) ||
+          units.some((unit) => unit.legalEntityId === legalEntity.id),
+      );
 
       // An inactive legal entity is listed only if a listed unit belongs to it.
       const listed = new Set<string>(legalEntities.map((le) => le.id));

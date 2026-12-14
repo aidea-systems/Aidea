@@ -10,7 +10,7 @@ import {
 import type { LegalEntity } from '@bi/financial';
 import { type BusinessUnit, DEFAULT_BUSINESS_UNIT_TIME_ZONE } from '@bi/org';
 import { describe, expect, it } from 'vitest';
-import { buildOrganization, organizationUnits } from './build-organization.js';
+import { buildOrganization, organizationUnits, reachedUnits } from './build-organization.js';
 
 const TENANT = '00000000-0000-0000-0000-00000000aaaa';
 const LE_HOTELS = unsafeLegalEntityId('00000000-0000-0000-0000-0000000000e1');
@@ -139,5 +139,33 @@ describe('buildOrganization', () => {
         [unit(HOTEL_BAR, 'Lobby bar', LE_HOTELS, { parent: HOTEL })],
       ),
     ).toThrow(/inside unit .* which was not supplied/);
+  });
+});
+
+describe('reachedUnits', () => {
+  const units = [
+    unit(HOTEL, 'Hotel', LE_HOTELS),
+    unit(HOTEL_BAR, 'Lobby bar', LE_HOTELS, { parent: HOTEL }),
+    unit(HOTEL_RESTAURANT, 'Restoran', LE_HOTELS, { parent: HOTEL }),
+    unit(CAMP, 'Kamp', LE_HOTELS),
+    unit(CLUB, 'Klub', LE_BARS),
+  ];
+  const only =
+    (...ids: BusinessUnitId[]) =>
+    (u: BusinessUnit) =>
+      ids.includes(u.id);
+
+  it('keeps the units the caller reaches, in the order given', () => {
+    expect(names(reachedUnits(units, only(CLUB, HOTEL)))).toEqual(['Hotel', 'Klub']);
+    expect(names(reachedUnits(units, () => true))).toEqual(names(units));
+    expect(reachedUnits(units, () => false)).toEqual([]);
+  });
+
+  it('does not bring the outlets of a reached unit', () => {
+    expect(names(reachedUnits(units, only(HOTEL)))).toEqual(['Hotel']);
+  });
+
+  it('brings the unit a reached outlet is inside, and not its other outlets', () => {
+    expect(names(reachedUnits(units, only(HOTEL_BAR)))).toEqual(['Hotel', 'Lobby bar']);
   });
 });
