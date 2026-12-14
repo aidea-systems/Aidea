@@ -1,7 +1,13 @@
 import { SYSTEM_ACTOR_ID, isOk, runWithTenantContext } from '@bi/core';
 import { type Database, userTenantAccess } from '@bi/db';
 import { legalEntityLookup } from '@bi/financial';
-import { type AccessGrant, type GrantPlace, type GrantRoleError, grantRole } from '@bi/org';
+import {
+  type AccessGrant,
+  type GrantPlace,
+  type GrantRoleError,
+  ensureUserProfile,
+  grantRole,
+} from '@bi/org';
 import { createClient } from '@supabase/supabase-js';
 import { type RoleId, accessRoles } from './access.js';
 
@@ -92,6 +98,23 @@ export async function allowIntoTenant(
       target: [userTenantAccess.userId, userTenantAccess.tenantId],
       set: { isActive: true },
     });
+}
+
+/**
+ * Make sure the user has a profile in the tenant, with the name and the
+ * address given where the profile has none (`app.user_profiles`, ADR
+ * 0026, decision 11). A role can be handed only to a user with one, and
+ * it is what the Users screen lists. Never overwrites what is there.
+ */
+export async function describeUser(
+  userDb: Database,
+  tenantId: string,
+  userId: string,
+  known: { displayName?: string; email?: string },
+): Promise<void> {
+  await runWithTenantContext({ tenantId, userId: SYSTEM_ACTOR_ID, roles: [] }, () =>
+    ensureUserProfile(userDb, { userId, ...known }),
+  );
 }
 
 /**

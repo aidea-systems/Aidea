@@ -11,6 +11,7 @@ import {
 import { type Preset, businessUnitLookup, staffDirectory, staffSessionLookup } from '@bi/org';
 import { type FiscalizationPort, type TillDeps, createReceiptIssuing } from '@bi/till';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import { ROLES, accessRoles } from './access.js';
 import { createFiscalization } from './fiscalization.js';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { registerAccessGuard } from './http/lib/access-guard.js';
@@ -28,6 +29,7 @@ import { meRoutes } from './http/routes/me.js';
 import { businessUnitsRoutes } from './http/routes/org/business-units.js';
 import { moduleSwitchesRoutes } from './http/routes/org/module-switches.js';
 import { staffRoutes } from './http/routes/org/staff.js';
+import { usersRoutes } from './http/routes/org/users.js';
 import { organizationRoutes } from './http/routes/organization.js';
 import { overviewRoutes } from './http/routes/overview.js';
 import { partiesRoutes } from './http/routes/parties.js';
@@ -98,7 +100,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     // grants before its handler runs.
     registerAccessGuard(protectedScope, { userDb: opts.userDb, routes: ROUTE_ACCESS });
     await protectedScope.register(whoamiRoutes);
-    await protectedScope.register(meRoutes);
+    await protectedScope.register(meRoutes, { userDb: opts.userDb });
     await protectedScope.register(legalEntitiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(partiesRoutes, { userDb: opts.userDb });
     await protectedScope.register(accountsRoutes, { userDb: opts.userDb });
@@ -125,6 +127,13 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       presets: modules.presets,
     });
     await protectedScope.register(staffRoutes, { userDb: opts.userDb, clock });
+    // Who the users are and what they hold. The list of roles is this
+    // root's (./access.ts): org stores grants and does not know roles.
+    await protectedScope.register(usersRoutes, {
+      userDb: opts.userDb,
+      deps: { roles: accessRoles, legalEntities: legalEntityLookup },
+      roleIds: Object.keys(ROLES),
+    });
     // catalog module: the first switchable one. Its routes sit behind the
     // module guard; its calls into org and financial go through their
     // -api interfaces, with the implementations handed over here.

@@ -1,10 +1,10 @@
 import { parseArgs } from 'node:util';
 import { isOk, isValidUuid, parseBusinessUnitId, parseLegalEntityId } from '@bi/core';
 import { getServiceModeDb, getUserModeDb, tenants } from '@bi/db';
-import type { GrantPlace } from '@bi/org';
+import { type GrantPlace, USER_NAME_MAX_LENGTH, isUserEmail, isUserName } from '@bi/org';
 import { eq } from 'drizzle-orm';
 import { ROLES, type RoleId } from './access.js';
-import { allowIntoTenant, ensureSignInUser, giveRole } from './sign-in-accounts.js';
+import { allowIntoTenant, describeUser, ensureSignInUser, giveRole } from './sign-in-accounts.js';
 
 /**
  * Adds a person: a sign-in account if there is none with that email,
@@ -16,6 +16,7 @@ import { allowIntoTenant, ensureSignInUser, giveRole } from './sign-in-accounts.
  *   pnpm users:add --email ivo@example.com --role finance --at company:<id>
  *   pnpm users:add --email mia@example.com --role owner --at group
  *
+ *   --name <name>     the name screens show for the person; kept if they already have one
  *   --tenant <id>     the tenant; BI_DEV_TENANT_ID when left out
  *   --with-outlets    for a role at a venue: reach its outlets too
  *
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
       email: { type: 'string' },
       role: { type: 'string' },
       at: { type: 'string' },
+      name: { type: 'string' },
       tenant: { type: 'string' },
       'with-outlets': { type: 'boolean', default: false },
     },
@@ -83,6 +85,11 @@ async function main(): Promise<void> {
   if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error('--email is not an email address.');
   const roleId = parseRole(values.role);
   const place = parsePlace(values.at, values['with-outlets']);
+  const name = values.name?.trim();
+  if (name !== undefined && !isUserName(name)) {
+    throw new Error(`--name is 1 to ${USER_NAME_MAX_LENGTH} characters.`);
+  }
+  if (!isUserEmail(email)) throw new Error('--email is too long.');
   const tenantId = values.tenant ?? required('BI_DEV_TENANT_ID');
   if (!isValidUuid(tenantId)) throw new Error('The tenant id is not a UUID.');
 
@@ -107,8 +114,13 @@ async function main(): Promise<void> {
     process.env.BI_NEW_USER_PASSWORD || undefined,
     { resetPassword: false },
   );
-  // The role first: if it is refused (no such venue, say), the person is
-  // not left able to enter a tenant in which they hold nothing.
+  // The profile, then the role, then the door: if the role is refused (no
+  // such venue, say), the person is not left able to enter a tenant in
+  // which they hold nothing. A profile alone opens nothing.
+  await describeUser(userDb, tenantId, userId, {
+    email,
+    ...(name === undefined ? {} : { displayName: name }),
+  });
   const grant = await giveRole(userDb, tenantId, userId, roleId, place);
   await allowIntoTenant(serviceDb, userId, tenantId);
 

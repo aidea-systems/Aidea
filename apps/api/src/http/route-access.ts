@@ -63,6 +63,15 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   'POST /v1/legal-entities': group('organization.manage'),
   'GET /v1/presets': group('organization.manage'),
 
+  // Users and their roles: Administration > Users. An owner's, asked at the group.
+  'GET /v1/users': group('access.manage'),
+  'PATCH /v1/users/:userId': group('access.manage'),
+  'POST /v1/users/:userId/grants': group('access.manage'),
+  'POST /v1/access-grants/:id/revoke': group('access.manage'),
+
+  // Users' ids and names, for the screens that say who did something.
+  'GET /v1/user-names': anywhere('users.names'),
+
   // Staff records and PINs. Asked at the group: one person works at several venues with
   // one PIN (ADR 0026, decision 6).
   'GET /v1/staff': group('staff.manage'),

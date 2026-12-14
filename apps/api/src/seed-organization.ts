@@ -21,13 +21,15 @@ import {
   createBusinessUnit,
   enableModule,
   listBusinessUnits,
+  staffDirectory,
+  updateUserProfile,
 } from '@bi/org';
 import type { RoleId } from './access.js';
 import { moduleRegistry, presets } from './modules.js';
 import { seedAccommodationDemo } from './seed-accommodation-demo.js';
 import { seedTillDemo } from './seed-till-demo.js';
 import { seedTillHistory } from './seed-till-history.js';
-import { allowIntoTenant, ensureSignInUser, giveRole } from './sign-in-accounts.js';
+import { allowIntoTenant, describeUser, ensureSignInUser, giveRole } from './sign-in-accounts.js';
 
 /**
  * Development data for the web app: people to sign in as (an owner, a
@@ -80,12 +82,52 @@ const UNITS: readonly UnitSeed[] = [
  * the plus sign in the address; `at` is the venue's name, or `null` for
  * the group.
  */
-const ACCOUNTS: readonly { tag: string | null; role: RoleId; at: string | null }[] = [
-  { tag: null, role: 'owner', at: null },
-  { tag: 'reception', role: 'front-office', at: 'Hotel Dunav' },
-  { tag: 'housekeeping', role: 'housekeeping', at: 'Hotel Dunav' },
-  { tag: 'till', role: 'till-device', at: 'Caffe bar Centar' },
+const ACCOUNTS: readonly {
+  tag: string | null;
+  name: string;
+  role: RoleId;
+  at: string | null;
+  /** The demo staff member this account is, when the seed made one (it needs the PIN). */
+  staff?: string;
+}[] = [
+  { tag: null, name: 'Olga (demo owner)', role: 'owner', at: null },
+  {
+    tag: 'reception',
+    name: 'Marta (demo)',
+    role: 'front-office',
+    at: 'Hotel Dunav',
+    staff: 'Marta (demo)',
+  },
+  { tag: 'housekeeping', name: 'Jasna (demo)', role: 'housekeeping', at: 'Hotel Dunav' },
+  { tag: 'till', name: 'Till at Caffe bar Centar', role: 'till-device', at: 'Caffe bar Centar' },
 ];
+
+/**
+ * Say which staff member an account is, when a staff member of that name
+ * works at the venue and is nobody's yet. Without the staff PIN the seed
+ * makes no staff, and there is nothing to link.
+ */
+async function linkToStaff(
+  userDb: Database,
+  tenantId: string,
+  userId: string,
+  businessUnitId: BusinessUnitId | undefined,
+  staffName: string,
+): Promise<void> {
+  if (businessUnitId === undefined) return;
+  const staff = await withExplicitTenant(userDb, tenantId, SYSTEM_ACTOR_ID, (tx) =>
+    staffDirectory.listStaffAtUnit(tx, businessUnitId),
+  );
+  const member = staff.find((entry) => entry.name === staffName);
+  if (member === undefined) return;
+  const result = await runWithTenantContext({ tenantId, userId: SYSTEM_ACTOR_ID, roles: [] }, () =>
+    updateUserProfile(userDb, userId, { staffMemberId: member.id }),
+  );
+  // Already someone else's: left as it is. Anything else is a broken seed.
+  if (!isOk(result) && result.error.kind !== 'StaffMemberAlreadyLinked') {
+    throw new Error(`Seed: linking "${staffName}" failed: ${result.error.kind}`);
+  }
+}
 
 /** `ana@example.com` with the tag `till` is `ana+till@example.com`. */
 function taggedAddress(email: string, tag: string): string {
@@ -264,7 +306,11 @@ async function main(): Promise<void> {
       }
       place = { kind: 'unit', businessUnitId, withOutlets: false };
     }
+    await describeUser(userDb, tenantId, userId, { displayName: account.name, email: address });
     await giveRole(userDb, tenantId, userId, account.role, place);
+    if (account.staff !== undefined && account.at !== null) {
+      await linkToStaff(userDb, tenantId, userId, units.get(account.at), account.staff);
+    }
     console.info(
       `Seed: ${address} ${created ? 'created' : 'exists'}; holds "${account.role}" at ${account.at ?? 'the group'}.`,
     );

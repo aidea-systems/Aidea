@@ -64,7 +64,7 @@ export const PERMISSIONS = {
   // The organisation as a whole. Asked at the group.
   'access.manage': {
     data: 'hr',
-    allows: 'Hand out and take back roles. No route asks it yet (ADR 0026, second stage).',
+    allows: 'List users with what they hold, hand out and take back roles, name a user.',
   },
   'organization.manage': {
     data: 'operational',
@@ -88,6 +88,12 @@ export const PERMISSIONS = {
     data: 'financial',
     allows:
       'Read revenue and what was sold: the overview, a venue’s trading day and article sales.',
+  },
+
+  // Who did something. Asked anywhere: a user is the organisation's, not a venue's.
+  'users.names': {
+    data: 'operational',
+    allows: 'Read each user’s id and name, to say who made a change.',
   },
 
   // A venue, whatever it does.
@@ -194,7 +200,7 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'housekeeping.write',
 ];
 
-const manager: RoleDefinition = { data: '*', permissions: RUNS_A_VENUE };
+const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'users.names'] };
 
 /**
  * Every role. The ids are the frontend's (`ROLE_TEMPLATES` in
@@ -234,6 +240,7 @@ export const ROLES = {
     data: ['operational', 'guest-personal'],
     permissions: [
       'unit.open',
+      'users.names',
       'staff.names',
       'staff.identify',
       'till.registers',
