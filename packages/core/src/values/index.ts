@@ -132,6 +132,8 @@ export { parseStayChargeId, unsafeStayChargeId } from './stay-charge-id.js';
 export type { StayChargeId } from './stay-charge-id.js';
 export { parseStayInvoiceId, unsafeStayInvoiceId } from './stay-invoice-id.js';
 export type { StayInvoiceId } from './stay-invoice-id.js';
+export { parseHousekeepingTaskId, unsafeHousekeepingTaskId } from './housekeeping-task-id.js';
+export type { HousekeepingTaskId } from './housekeeping-task-id.js';
 
 export { parseRatePlanId, unsafeRatePlanId } from './rate-plan-id.js';
 export type { RatePlanId } from './rate-plan-id.js';
