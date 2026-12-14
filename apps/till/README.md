@@ -80,7 +80,9 @@ In the browser's local storage:
 
 A PIN is typed, sent once and never kept. The token is the server's: it ends on log-out, when the person's PIN is changed, or after 16 hours, and the tablet checks it against the server when it starts. Signing the tablet out, or signing in as a different account, clears all of it.
 
-The list of names to tap comes from `GET /v1/staff`, which returns more about a person than a pick list needs; the app keeps only id and name (see the backlog).
+The list of names to tap comes from `GET /v1/business-units/:unitId/staff-names`, which returns an id and a name for each person and nothing else.
+
+**The account a tablet signs in with should hold the role `till-device` at its venue** (ADR 0026): it may read the price list, the names and the registers and do a register's work there, and nothing else in the organisation. The seed makes one, the address in the root `.env` with `+till` before the `@`, for Caffe bar Centar. An owner's account works too, and is a way into everything for whoever holds the tablet.
 
 ## How it is put together
 

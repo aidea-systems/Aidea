@@ -39,6 +39,10 @@ pnpm dev                     # API on :3000, this app on :5173 and the till on :
 
 Open http://localhost:5173 and sign in with the email and password from the root `.env`.
 
+**Who you are decides what you see** (ADR 0026). The account in the root `.env` is the owner. The seed makes two more for this app, with the same password and a tag after a plus sign in the address: `…+reception@…` holds Front office at Hotel Dunav and finds the reception's three screens there; `…+housekeeping@…` holds Housekeeping and finds the board. (A third, `…+till@…`, is for the till's tablet and opens nothing here.) Another person is added with `pnpm users:add` (see the root README).
+
+The roles come from the server: `personaOf` in `src/data/repositories/users.ts` builds the signed-in user from `GET /v1/me`, and the access rules of `src/core/access`, which are the original's, decide from those grants what is in a menu and behind an address. The server refuses the same things on its own; a screen never relies on being hidden. An account that holds no role is told so when it signs in.
+
 Two settings of the API decide whether the sign-in is really checked (both are explained in the root `.env.example`):
 
 - `SUPABASE_URL` must be exactly what `pnpm supabase:status` prints (`http://127.0.0.1:54321`, not `localhost`), or the API refuses every token.

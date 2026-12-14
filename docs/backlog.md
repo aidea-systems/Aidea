@@ -129,18 +129,6 @@ When adding a currency with exponent ≠ 2 (e.g., JPY exponent 0, KWD exponent 3
 
 ---
 
-### Future: role-based authorization for lifecycle operations on entities
-
-**Why it's here.** Surfaced in Session 1.2c. `deactivateParty` and `reactivateParty` are open to any authenticated user with active access to the tenant. In real deployments this is too permissive — deactivating a Party is a state change with downstream consequences (invoices addressed to it, payment matching, GL posting), and the same will apply to LegalEntity, Account, BankAccount, etc., when those land.
-
-**What it'd take.** Introduce a roles-based authorization layer on top of the existing TenantContext.roles field (the data is already on the context; nothing reads it for authorization yet). Decision: per-route role gating in route handlers vs. service-layer guards vs. a declarative middleware. Likely service-layer because the same constraints apply to programmatic callers (adapters, jobs).
-
-**Cost of not fixing.** Bounded while the platform has zero real customers. Becomes a real risk as soon as multiple users share a tenant — anyone can deactivate any party today.
-
-**Trigger.** When the first real customer is onboarded with multiple users in a single tenant, or when a feature requires distinguishing between admin-only and member-only operations on any entity.
-
----
-
 ### Verify trigram index is naturally chosen at scale
 
 **Why it's here.** Surfaced in Session 1.2b's verification. Migration 0006's `parties_name_search_trgm` index is structurally correct — `EXPLAIN ANALYZE` with `enable_seqscan=off` shows the planner using `Bitmap Index Scan on parties_name_search_trgm` for the OR'd ILIKE pattern from `listParties`. But at the local DB's current size (3 rows), the planner naturally prefers SeqScan, which is correct behavior at small scale. The forced-off plan confirms the index works; we haven't observed the planner choose it on its own under realistic data volume.
@@ -683,7 +671,7 @@ adapter.
 
 **Cost of not fixing.** The count is a check on honest mistakes only.
 
-**Trigger.** Roles arriving on the server; the same trigger as for who may cancel a receipt.
+**Trigger.** Permissions for staff who identify themselves with a PIN (ADR 0026, third stage); the same trigger as for who may cancel a receipt.
 
 ---
 
@@ -695,7 +683,7 @@ adapter.
 
 **Cost of not fixing.** An owner has to look at the list to notice a waiter who cancels often.
 
-**Trigger.** Roles arriving on the server, the cafe screens showing a day's receipts, or the first owner asking who may cancel.
+**Trigger.** Permissions for staff who identify themselves with a PIN (ADR 0026, third stage), the cafe screens showing a day's receipts, or the first owner asking who may cancel.
 
 ---
 
@@ -903,30 +891,6 @@ adapter.
 
 ---
 
-### Till app: the tablet is signed in with an ordinary account
-
-**Why it's here.** Surfaced on 2026-12-08 while building `apps/till`. The tablet signs in with an email and password of the tenant, like the web app, and stays signed in on a counter. Until the server has roles, that account can do everything in the tenant: anyone who opens the browser's tools on the tablet holds a token that reads the ledger and changes staff PINs. The staff session token is in the browser's local storage beside it. Nothing is exposed that the design did not already accept ("the tablet is signed in once, with an account of the tenant", `docs/modules/org.md`), but the app makes it concrete.
-
-**What it'd take.** A kind of account, or a role, for a till device: it may read one venue's price list, staff names and registers and call the till's routes, and nothing else. Then the decisions that come with hosting (the entry above), and for a real tablet a browser locked to the app.
-
-**Cost of not fixing.** None in development. A real tablet on a real counter would be a way into the whole tenant.
-
-**Trigger.** Roles arriving on the server, or the first tablet used outside development.
-
----
-
-### Till app: the list of names comes from a route that says more than names
-
-**Why it's here.** Surfaced on 2026-12-08 while building `apps/till`. To show the names to tap, the tablet asks `GET /v1/staff?businessUnitId=...`, the route the owner's staff administration uses. Its answer holds each person's OIB, their other venues and their metadata. The app keeps only id and name (`listStaff` in `apps/till/src/data/api.ts`), but the rest has travelled to a tablet on a counter.
-
-**What it'd take.** A route under the venue that returns the id and name of the active staff assigned to it and nothing else, and the app switched to it. Or, once roles exist, the listing leaving the OIB out for everyone but the owner.
-
-**Cost of not fixing.** Tax ids of staff reach a device that needs only their names.
-
-**Trigger.** The same as the entry above; they are best done together.
-
----
-
 ### Till app: one person at a tablet at a time
 
 **Why it's here.** Decided with the user on 2026-12-08 for the first version of `apps/till`. A staff member logs in and stays logged in until they log out; a colleague logs in after that. Where several waiters share one till and each rings up their own sales, that means logging out and in between sales, or selling under whoever is logged in, which puts the wrong name and OIB on the receipt.
@@ -1079,7 +1043,7 @@ adapter.
 
 **Cost of not fixing.** A receptionist can cancel any invoice of any past stay and take its cash out of today's drawer; the cancellation names them and the reason, and the closing of the shift shows it, but nothing stops it.
 
-**Trigger.** Roles; or the first hotel whose owner asks who may cancel.
+**Trigger.** Permissions for staff who identify themselves with a PIN (ADR 0026, third stage); or the first hotel whose owner asks who may cancel.
 
 ---
 
@@ -1115,7 +1079,7 @@ adapter.
 
 **Cost of not fixing.** A company's stay can only be settled by card or cash at the desk. A debt nobody will pay stays on the list.
 
-**Trigger.** Business guests (ADR 0025, step 4); roles.
+**Trigger.** Business guests (ADR 0025, step 4); permissions for staff with a PIN (ADR 0026, third stage).
 
 ---
 
@@ -1123,11 +1087,11 @@ adapter.
 
 **Why it's here.** Decided with the user on 2026-12-11. An invoice must carry the OIB of the person who issues it, and the web app's signed-in user is not a staff member, so the reception says who they are with the name and PIN they use at a till (ADR 0025, "Who issues it", revised). The web app keeps that log-in in memory until the page is reloaded. The reception's drawer is counted in and out in the till app, on the reception's register; the web app has no screen for it and says "has not been counted in" when no shift is open.
 
-**What it'd take.** Linking a sign-in account to a staff member, so that a receptionist signed in as themselves needs no PIN: it belongs with roles. A way to open and close the reception's shift from the hotel's own screens, if hotels ask; it would be a new screen.
+**What it'd take.** Linking a sign-in account to a staff member, so that a receptionist signed in as themselves needs no PIN: the link is the second stage of roles (ADR 0026), the PIN-less payment the third. A way to open and close the reception's shift from the hotel's own screens, if hotels ask; it would be a new screen.
 
 **Cost of not fixing.** Two apps at a reception: the till app in the morning and the evening, the web app all day. A page reload asks for the PIN again.
 
-**Trigger.** Server-side roles; or the first hotel that finds the second app a nuisance.
+**Trigger.** The link from a sign-in account to a staff member (ADR 0026, second stage) and what follows it in the third; or the first hotel that finds the second app a nuisance.
 
 ---
 
@@ -1151,7 +1115,7 @@ adapter.
 
 **Cost of not fixing.** A room is cleaned only between guests as far as the system knows. Whoever is signed in ticks rooms off for everyone; who cleaned is a name the supervisor chose, and who said so is the signed-in user.
 
-**Trigger.** The user's answer on stayover cleans; server-side roles.
+**Trigger.** The user's answer on stayover cleans; the link from a sign-in account to a staff member (ADR 0026, second stage), which is what tells a housekeeper's own rooms from the others.
 
 ---
 
@@ -1267,11 +1231,11 @@ adapter.
 
 **Why it's here.** Surfaced on 2026-12-10. The server stores the user id of whoever made each change. The web app can turn its own user's id into a name and the system's into "Sample data"; anyone else is "Another user", because no route gives a user's name for an id and the app has no list of users (Administration > Users has not moved).
 
-**What it'd take.** A read of the tenant's users (id and display name) on the server, which belongs with roles and Administration > Users, and the lookup in `src/apps/hotel/screens/Reservations.tsx`.
+**What it'd take.** A read of the tenant's users (id and display name) on the server, which comes with Administration > Users (ADR 0026, second stage), and the lookup in `src/apps/hotel/screens/Reservations.tsx`.
 
 **Cost of not fixing.** None while one account is used. With two receptionists the history says that someone else did it, not who.
 
-**Trigger.** Server-side roles and Administration > Users.
+**Trigger.** Administration > Users (ADR 0026, second stage).
 
 ---
 
@@ -1284,6 +1248,114 @@ adapter.
 **Cost of not fixing.** A flicker and one 403 in the browser's console, only for a module that is off and only by its address.
 
 **Trigger.** Before the web app is hosted; or the first time someone reports it.
+
+---
+
+### Roles: no screen hands out or takes back a role
+
+**Why it's here.** Built on 2026-12-14 (ADR 0026, first stage). Grants are enforced, and `grantRole` / `revokeGrant` exist, but only the seed and `pnpm users:add` call them. Nothing takes a role back short of a script written for the occasion. A user has no name on the server either: the web app shows the address they signed in with.
+
+**What it'd take.** The second stage: routes to list users with their grants, hand a role out and take it back (asking `access.manage`, which exists and is asked by no route yet), a name per user, the optional link from a user to a staff member, and Administration > Users moved in from the original. The original's screen is read-only, so its "add role" and "remove" are new buttons and need the user's say.
+
+**Cost of not fixing.** A developer adds every person. A role cannot be taken back without one.
+
+**Trigger.** The next step after this one, unless guest registration is asked for first.
+
+---
+
+### Roles: people are added by a command, not invited
+
+**Why it's here.** Decided with the user on 2026-12-14 (ADR 0026, decision 10). Creating a sign-in account needs the Supabase service key, and an invitation needs mail delivery. Neither is in the API process. `pnpm users:add` creates the account with a password read from the environment, which someone then has to tell the person.
+
+**What it'd take.** With hosting decided: the service key available to one narrow part of the API (or a separate small process), Supabase's invitation by e-mail, mail delivery set up, and a screen for it in Administration > Users. And a way to remove a person: today the access row can only be switched off in the database.
+
+**Cost of not fixing.** A password travels by hand. Nobody can change their own password from the app (no such screen exists either).
+
+**Trigger.** Choosing hosting; the first customer with more than a few users.
+
+---
+
+### Roles: a manager cannot add staff or set a PIN
+
+**Why it's here.** Decided on 2026-12-14 (ADR 0026, decision 6). Staff records and PINs are asked at the group, because one staff member works at several venues with one PIN: a manager who set a PIN at their venue would set it for the others. So only an owner manages staff. A manager sees the names at the venue.
+
+**What it'd take.** A rule for who may change a person shared between venues: a manager may add a person and assign them to venues the manager reaches, and may change or reset only someone all of whose venues the manager reaches. `staff.manage` then splits in two.
+
+**Cost of not fixing.** The owner adds every waiter.
+
+**Trigger.** Permissions for staff with a PIN (ADR 0026, third stage), where staff are looked at again; or the first manager who is not the owner.
+
+---
+
+### Roles: the ledger's routes are open to an owner only
+
+**Why it's here.** Decided on 2026-12-14 (ADR 0026, decision 6). `/v1/accounts`, `/v1/transactions`, `/v1/periods` and the rest of the financial core list across companies, with the company as an optional filter. They ask `ledger.read` or `ledger.manage` at the group. A finance user at one company therefore cannot read that company's ledger; such a user sees the Portfolio and nothing else.
+
+**What it'd take.** Each listing restricted to the companies the caller reaches, each read and write by id checked against the row's company, and the routes asked "anywhere" with that filter. Then the finance role gains `ledger.read`.
+
+**Cost of not fixing.** None today: no screen calls these routes.
+
+**Trigger.** The first finance screen (the frontend's Finance, Reports), or an accountant who is given an account.
+
+---
+
+### Roles: the frontend's templates and the server's roles are two lists
+
+**Why it's here.** Built on 2026-12-14. `apps/web/src/core/access/roles.ts` says which screens a role opens; `apps/api/src/access.ts` says which routes it may call. They agree because each role's permissions were written from what its screens call, and a browser run signed in as a receptionist and a housekeeper found nothing refused. Nothing checks it again. A screen that gains a request, or a role given a new screen on one side only, shows as a refusal in the browser and in no test.
+
+**What it'd take.** A test that walks each role's connected screens against a running API and fails on any `not_permitted`, kept with the other browser checks once those are in CI. Or a single list of "this screen calls these permissions" that both sides read.
+
+**Cost of not fixing.** A person meets "Your role does not include this" on a screen their role shows them.
+
+**Trigger.** The browser checks moving into CI; the first such report.
+
+---
+
+### Roles: logging in with a PIN returns the person's whole staff record
+
+**Why it's here.** Noticed on 2026-12-14. `POST .../staff/:id/sessions`, `verify-pin` and `GET .../staff-sessions/current` answer with the staff member as the owner's staff screen sees them: OIB, every venue, metadata. A receptionist and a till's tablet may call these (`staff.identify`) and may not read staff records (`staff.manage`). What they get is the record of the one person who just entered a correct PIN, which is that person's own. Both apps read the id and the name only.
+
+**What it'd take.** The three answers narrowed to `{ id, name }`, and the API's tests of them updated.
+
+**Cost of not fixing.** A person's OIB reaches the device they logged in on. Their own, and only with their PIN.
+
+**Trigger.** Permissions for staff with a PIN (ADR 0026, third stage); or a review of what a till device can learn.
+
+---
+
+### Roles: a refused request leaves no record
+
+**Why it's here.** Built on 2026-12-14. The access check answers `403 not_permitted` and writes nothing. Who was handed which role, by whom and when, is in `app.access_grants` for good; that someone tried what they may not is nowhere but the server's log, and the check does not log it either.
+
+**What it'd take.** A log line per refusal (user, route, permission; never a body), and if an owner is to see them, the audit log this backlog already waits for.
+
+**Cost of not fixing.** A misconfigured role is found by the person it stops, not by anyone watching.
+
+**Trigger.** The audit-log entity; the first hosted environment.
+
+---
+
+### Roles: a till tablet's account is narrow, the tablet is not locked
+
+**Why it's here.** Surfaced on 2026-12-08, narrowed on 2026-12-14. The tablet's account can now hold the role `till-device` at its venue: it reads the price list, staff names and registers and does a register's work, and nothing else (ADR 0026). What is left: the staff session token sits in the browser's local storage beside the sign-in, the browser itself is an ordinary one, and nothing stops an owner from signing a tablet in with an owner's account.
+
+**What it'd take.** The decisions that come with hosting, and for a real tablet a browser locked to the app. Perhaps a refusal, in the till app, of an account that holds more than the device role.
+
+**Cost of not fixing.** None in development.
+
+**Trigger.** The first tablet used outside development.
+
+---
+
+### Roles: the `roles` array of the tenant access row is dead
+
+**Why it's here.** ADR 0010 put `roles text[]` on `app.user_tenant_access` and `roles` on `TenantContext`. ADR 0026 reads neither. They were left so that nothing built on the context changes: every `runWithTenantContext({ ..., roles: [] })` in seeds and tests would otherwise have to.
+
+**What it'd take.** Dropping the field from `TenantContext` (a wide, mechanical change across packages and tests), `/whoami` no longer returning it, and a migration that drops the column.
+
+**Cost of not fixing.** A field that looks as if it meant something. The amendment to ADR 0010 says it does not.
+
+**Trigger.** The next change that touches `TenantContext` anyway.
 
 ---
 
@@ -1334,6 +1406,10 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Future: role-based authorization for lifecycle operations on entities` — closed 2026-12-14 by ADR 0026. Every authenticated route asks a permission of the caller's grants; the financial core's writes ask `ledger.manage` at the group, which only an owner holds. The check is in the API, not in the services, for the reason the ADR gives (decision 5).
+
+- `Till app: the tablet is signed in with an ordinary account` and `Till app: the list of names comes from a route that says more than names` — closed 2026-12-14 by ADR 0026: the role `till-device`, and `GET /v1/business-units/:unitId/staff-names`, which returns ids and names only and is what both apps now ask. What is left of the first is the entry "Roles: a till tablet's account is narrow, the tablet is not locked".
 
 - `Accommodation: rooms are marked clean by hand, and nothing inspects` — closed 2026-12-14 by housekeeping tasks (ADR 0024, "Housekeeping: cleaning tasks"; accommodation migration 0005). A task is written in the transaction that makes a room dirty, so a room is dirty exactly when it has a task still to do; finishing it makes the room clean and inspecting it makes the room inspected. Who finished and inspected each clean, and when, is on the task. "Mark as clean" stays and finishes the room's task. What stayed open has its own entries: departure cleans only and no attendant's own list; no checklist, consumables, lost and found or maintenance.
 

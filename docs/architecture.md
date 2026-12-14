@@ -60,7 +60,7 @@ Customers get logical isolation via Postgres Row-Level Security (RLS). Every ten
 - **Tenant** - a customer account. One Supabase auth domain, one set of LegalEntities, one isolated slice of data.
 - **LegalEntity** - a legal company within a tenant. A tenant may have many (e.g., the cafe company and the construction company as two separate legal entities).
 - **Business unit** - one operating unit of a legal entity that the owner wants to see as a line in the overview: a cafe, a restaurant, a night club. Modules are switched on and off per business unit. Each has an industry, which decides the screens the frontend opens for it, and may be an outlet inside another unit of the same legal entity. `GET /v1/organization` returns tenant, legal entities and business units as one tree (see `docs/modules/org.md`).
-- **User** - an authenticated individual. May have access to one or more tenants with specific roles per tenant.
+- **User** - an authenticated individual. May enter one or more tenants. Inside a tenant, what a user may do is their grants: a role held at the group, at a company or at a venue (ADR 0026). The API checks every route against them; Postgres keeps tenants apart, the API keeps roles apart within one.
 
 Tenant context is propagated via AsyncLocalStorage at the TypeScript level and via `set_config('app.current_tenant_id', ...)` at the Postgres session level. Both cooperate: middleware sets both at the start of each request.
 
