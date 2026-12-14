@@ -38,6 +38,8 @@ export async function cleanupOrgTestData(superuserDb: Database): Promise<void> {
     for (const table of [
       // Grants reference business units and legal entities.
       'access_grants',
+      // Profiles reference staff members.
+      'user_profiles',
       // Staff sessions and assignments reference staff and business units.
       'staff_sessions',
       'staff_business_units',

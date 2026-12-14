@@ -159,3 +159,28 @@ export {
   grantRole,
 } from './services/grant-role.js';
 export { type RevokeGrantError, revokeGrant } from './services/revoke-grant.js';
+
+// User profiles: what the organisation knows about a signed-in user
+// (ADR 0026, decision 11). `email` is personal data: never log it.
+export { userProfiles } from './infrastructure/db/tables/user-profiles.js';
+export {
+  USER_EMAIL_MAX_LENGTH,
+  USER_NAME_MAX_LENGTH,
+  type UpdatableUserProfileFields,
+  type UserName,
+  type UserProfile,
+  type UserWithGrants,
+  isUserEmail,
+  isUserName,
+} from './domain/user-profile.js';
+export {
+  type EnsureUserProfileInput,
+  type GrantRoleToUserError,
+  type UpdateUserProfileError,
+  ensureUserProfile,
+  findUserWithStaffMember,
+  grantRoleToUser,
+  listUserNames,
+  listUsers,
+  updateUserProfile,
+} from './services/user-profiles.js';
