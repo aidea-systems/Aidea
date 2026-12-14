@@ -1227,18 +1227,6 @@ adapter.
 
 ---
 
-### Web app: a reservation's history names only the person reading it
-
-**Why it's here.** Surfaced on 2026-12-10. The server stores the user id of whoever made each change. The web app can turn its own user's id into a name and the system's into "Sample data"; anyone else is "Another user", because no route gives a user's name for an id and the app has no list of users (Administration > Users has not moved).
-
-**What it'd take.** A read of the tenant's users (id and display name) on the server, which comes with Administration > Users (ADR 0026, second stage), and the lookup in `src/apps/hotel/screens/Reservations.tsx`.
-
-**Cost of not fixing.** None while one account is used. With two receptionists the history says that someone else did it, not who.
-
-**Trigger.** Administration > Users (ADR 0026, second stage).
-
----
-
 ### Web app: a switched-off screen shows for a moment after a reload
 
 **Why it's here.** Found on 2026-12-10 by the browser check of the hotel's screens; it is as old as the first piece. `useDisabledModules` answers "nothing is off" until the switches have been read, so a screen opened by its address right after a full reload is drawn, asks the server, is refused (403) and shows its error for about 200 ms before the switches arrive and the screen and its links go away. Nothing is disclosed: the server refuses the read.
@@ -1251,15 +1239,19 @@ adapter.
 
 ---
 
-### Roles: no screen hands out or takes back a role
+### Roles: a person cannot be removed, and nothing follows from the staff link
 
-**Why it's here.** Built on 2026-12-14 (ADR 0026, first stage). Grants are enforced, and `grantRole` / `revokeGrant` exist, but only the seed and `pnpm users:add` call them. Nothing takes a role back short of a script written for the occasion. A user has no name on the server either: the web app shows the address they signed in with.
+**Why it's here.** Built on 2026-12-14 (ADR 0026, second stage). Administration > Users hands roles out and takes them back. Three things it leaves:
 
-**What it'd take.** The second stage: routes to list users with their grants, hand a role out and take it back (asking `access.manage`, which exists and is asked by no route yet), a name per user, the optional link from a user to a staff member, and Administration > Users moved in from the original. The original's screen is read-only, so its "add role" and "remove" are new buttons and need the user's say.
+- Nobody is removed. Taking back every role closes everything to a person; their profile stays in the list with "No role", and their access row stays on. A user whose access row was switched off in the database is still listed.
+- The link from a user to a staff member is stored and shown, and nothing reads it. A receptionist signed in as themselves is still asked for a name and a PIN at a payment, and a housekeeper has no list of their own rooms.
+- A change of a name leaves no history. Who was handed which role, by whom, and when it was taken back is in `app.access_grants` for good, but no screen shows a grant that was taken back.
 
-**Cost of not fixing.** A developer adds every person. A role cannot be taken back without one.
+**What it'd take.** For removal: a service-mode write to the access row behind a route for an owner, and the list reading that row. For the link: the third stage (the session of a linked user standing in for a staff session where a receipt is issued, with the OIB rule kept; "My rooms"). For history: a tab in the user's drawer over the grants, standing and taken back.
 
-**Trigger.** The next step after this one, unless guest registration is asked for first.
+**Cost of not fixing.** A list that grows with everyone who ever had a role. Two ways of saying who you are at a reception.
+
+**Trigger.** Permissions for staff with a PIN (ADR 0026, third stage); the first customer who lets someone go.
 
 ---
 
@@ -1406,6 +1398,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Roles: no screen hands out or takes back a role` and `Web app: a reservation's history names only the person reading it` — closed 2026-12-14 by the second stage of roles (ADR 0026, decisions 11 to 14; org migration 0008). `app.user_profiles` holds a name per user and an optional staff member; an owner lists users and hands roles out and takes them back in Administration > Users; `GET /v1/user-names` gives the roles whose screens show a history each user's name. What is left is the entry "Roles: a person cannot be removed, and nothing follows from the staff link".
 
 - `Future: role-based authorization for lifecycle operations on entities` — closed 2026-12-14 by ADR 0026. Every authenticated route asks a permission of the caller's grants; the financial core's writes ask `ledger.manage` at the group, which only an owner holds. The check is in the API, not in the services, for the reason the ADR gives (decision 5).
 

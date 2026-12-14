@@ -9,6 +9,7 @@ The screens were built complete, on sample data, in a separate repository (`aide
 - Sign-in with email and password (Supabase Auth, the same accounts the API checks).
 - The shell: context switcher with the real group, companies, venues and outlets; sidebar; user menu with theme and sign out.
 - Administration > Organization and Administration > Modules, on real data. The module switch changes the server.
+- **Administration > Users and roles**: the organisation's users with the roles each holds and where, and the roles that can be handed out. In a user's drawer an owner adds a role at a place, takes one back, gives the person a name and says which staff member they are. Only an owner finds this screen.
 - **Portfolio**, the group's first screen: revenue of the last 28 completed days against the 28 before, for the group and on one card per venue, grouped by company. A card opens its venue. It is where an owner lands after sign-in.
 - **Today of AIDEA Cafe** (a cafe's home screen), on the sales of this system's own till: sales so far without tax, transactions, average transaction value and items sold, each against the same weekday a week earlier up to the same time, and sales by hour. A cafe whose till is switched off has no Today.
 - **Menu of AIDEA Cafe**: the venue's price list with what each product sold in the last 28 completed days, the best seller first, with search, a filter by group and a drawer per product.
@@ -19,7 +20,7 @@ The screens were built complete, on sample data, in a separate repository (`aide
 - **Housekeeping of AIDEA Hotel**, the supervisor board: the rooms to clean by status (to clean, in progress, to inspect, inspected), four figures, filters by floor and attendant, a room given to a staff member, started, marked as cleaned and inspected, and the attendants with their rooms. All four hotel screens follow the `accommodation` switch.
 - Any other venue can be selected and says that nothing is connected for it yet.
 
-Everything else of the original (the rest of the group layer, the rest of the four applications, the shared modules, Users, Integrations, search, notifications, the assistant) is not here yet and is absent from the navigation.
+Everything else of the original (the rest of the group layer, the rest of the four applications, the shared modules, Integrations, search, notifications, the assistant) is not here yet and is absent from the navigation.
 
 ## Running it
 
@@ -109,7 +110,7 @@ Two things in `http.ts` exist for the till and are unused here: extra headers on
 
 ## What differs from the original
 
-Taken from `aidea-systems/AIDEA-HoReCa` at commit `a878006`. 128 files are identical to the original, including the whole design system (`src/design`), `src/core/packs`, `src/core/context`, `src/core/terminology`, `src/core/format` but for its clock, the four packs with their configuration, the panel, charts and unit hook of `src/modules/shared`, and the lint and TypeScript configuration.
+Taken from `aidea-systems/AIDEA-HoReCa` at commit `a878006`. 127 files are identical to the original, including the whole design system (`src/design`), `src/core/packs`, `src/core/context`, `src/core/terminology`, `src/core/format` but for its clock, the four packs with their configuration, the panel, charts and unit hook of `src/modules/shared`, and the lint and TypeScript configuration.
 
 Changed here, and why:
 
@@ -117,6 +118,8 @@ Changed here, and why:
 |---|---|
 | `src/data/repositories/*` | Ask the API in place of the sample data. Only the functions that have a backend exist. |
 | `src/core/access/session.ts` | The session is a real sign-in, not a chosen demo persona. |
+| `src/core/access/roles.ts` | One template more, `till-device`: the account a till's tablet signs in with (apps/api, ADR 0026). It has no module and no action, so it opens nothing here; it is listed so that Users and roles can name and describe it. |
+| `src/apps/admin/screens/Users.tsx` | The users are the server's, not personas. Left out, with nothing to fill them: "Demo persona", "Works on", "On the payroll", job titles; the Position column is the linked staff member. The Role templates tab lists the roles that can be handed out. **Four things are not the original's**, which changes nothing (decided with the user): "Add role", "Take back" beside each role, a name that can be given and changed, "Link to staff member". |
 | `src/core/access/useAccess.ts` | A screen that is not in `core/connected` cannot be opened; a unit without screens can still be selected; home is Administration when nothing else is there. |
 | `src/core/entitlements/store.ts` | Module states come from the server; a module without a server switch is planned. |
 | `src/app/pages/SignIn.tsx` | A real form with its errors. No "Continue as" list of personas, no "Sample data" badge. |
