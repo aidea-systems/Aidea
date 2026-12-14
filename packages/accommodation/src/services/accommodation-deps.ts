@@ -1,6 +1,7 @@
 import type { AccountLookup, TaxClassLookup } from '@bi/financial-api';
 import type { BusinessUnitLookup, StaffDirectory } from '@bi/org-api';
 import type { ReceiptIssuing } from '@bi/till-api';
+import type { GuestRegistrationPort } from '../domain/guest-registration.js';
 
 /**
  * Everything accommodation needs from outside itself, supplied by the
@@ -22,4 +23,9 @@ export type AccommodationDeps = {
   receipts: ReceiptIssuing;
   /** Who works at a venue, for giving a room to clean to someone. */
   staff: StaffDirectory;
+  /**
+   * Where a stay's guests are reported (ADR 0027, decision 6). Only a
+   * simulator exists: a guest it reports was reported to nobody.
+   */
+  guestRegistration: GuestRegistrationPort;
 };

@@ -1,6 +1,7 @@
 import type { BusinessUnitId, RoomReservationId, StayGuestId } from '@bi/core';
 import type { stayGuests } from '../infrastructure/db/tables/stay-guests.js';
 import { isCountryCode } from './countries.js';
+import { GUEST_REGISTRATION_MODES, type GuestRegistrationMode } from './guest-registration.js';
 
 /**
  * Lengths of what is typed in about a guest. Paired with the DB CHECKs
@@ -92,6 +93,14 @@ export type StayGuest = GuestParticulars & {
   readonly businessUnitId: BusinessUnitId;
   readonly reservationId: RoomReservationId;
   readonly documentErasedAt: Date | null;
+  /** Which implementation answered the last report; `null` before any. */
+  readonly registrationMode: GuestRegistrationMode | null;
+  readonly arrivalReportedAt: Date | null;
+  readonly arrivalReportAttempts: number;
+  readonly arrivalReportError: string | null;
+  readonly departureReportedAt: Date | null;
+  readonly departureReportAttempts: number;
+  readonly departureReportError: string | null;
   readonly removedAt: Date | null;
   readonly removedBy: string | null;
   readonly createdBy: string;
@@ -214,6 +223,16 @@ export function rowToStayGuest(row: typeof stayGuests.$inferSelect): StayGuest {
         ? null
         : oneOf(TAX_EXEMPTIONS, row.taxExemption, 'tax exemption', row.id),
     documentErasedAt: row.documentErasedAt,
+    registrationMode:
+      row.registrationMode === null
+        ? null
+        : oneOf(GUEST_REGISTRATION_MODES, row.registrationMode, 'registration mode', row.id),
+    arrivalReportedAt: row.arrivalReportedAt,
+    arrivalReportAttempts: row.arrivalReportAttempts,
+    arrivalReportError: row.arrivalReportError,
+    departureReportedAt: row.departureReportedAt,
+    departureReportAttempts: row.departureReportAttempts,
+    departureReportError: row.departureReportError,
     removedAt: row.removedAt,
     removedBy: row.removedBy,
     createdBy: row.createdBy,

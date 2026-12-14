@@ -26,16 +26,18 @@ import {
   lockReservationById,
 } from '../infrastructure/repositories/reservation-repository.js';
 import {
-  countStandingGuests,
+  countGuestsAndReports,
   findStayGuest,
   insertStayGuest,
   isStayGuestDocumentViolation,
   listStandingGuests,
   markStayGuestRemoved,
+  reopenArrivalReport,
   updateStayGuestRow,
 } from '../infrastructure/repositories/stay-guest-repository.js';
 import type { AccommodationDeps } from './accommodation-deps.js';
 import type { ReservationNotFoundError } from './change-reservation.js';
+import { reportGuestsAfterCommit } from './guest-reports.js';
 import {
   type BusinessUnitGateError,
   requireActiveBusinessUnit,
@@ -64,6 +66,9 @@ export type GuestsOfStay = {
   readonly expected: number;
   /** How many of them have not been entered. Never less than zero. */
   readonly missing: number;
+  /** Whether the stay has been checked in and out: what makes a guest's reports due. */
+  readonly checkedIn: boolean;
+  readonly checkedOut: boolean;
 };
 
 const expectedOf = (details: ReservationDetails): number =>
@@ -71,7 +76,13 @@ const expectedOf = (details: ReservationDetails): number =>
 
 function guestsOfStay(details: ReservationDetails, guests: readonly StayGuest[]): GuestsOfStay {
   const expected = expectedOf(details);
-  return { guests, expected, missing: Math.max(0, expected - guests.length) };
+  return {
+    guests,
+    expected,
+    missing: Math.max(0, expected - guests.length),
+    checkedIn: details.reservation.checkedInAt !== null,
+    checkedOut: details.reservation.checkedOutAt !== null,
+  };
 }
 
 /**
@@ -163,7 +174,7 @@ function holderOfDocument(
  */
 export async function addStayGuest(
   db: Database,
-  deps: Pick<AccommodationDeps, 'clock' | 'businessUnits'>,
+  deps: Pick<AccommodationDeps, 'clock' | 'businessUnits' | 'guestRegistration'>,
   input: {
     businessUnitId: BusinessUnitId;
     reservationId: RoomReservationId;
@@ -195,15 +206,44 @@ export async function addStayGuest(
     });
     return ok({ guest, ...guestsOfStay(details, [...standing, guest]) });
   };
+  let outcome: Outcome;
   try {
-    return await withTenantTx(db, inTx);
+    outcome = await withTenantTx(db, inTx);
   } catch (e) {
     // Every write to a stay's guests holds the reservation's row, so the
     // check above sees what the index sees. Should the index ever refuse
     // first, the second pass finds the guest who is there and says so.
-    if (isStayGuestDocumentViolation(e)) return withTenantTx(db, inTx);
-    throw e;
+    if (!isStayGuestDocumentViolation(e)) throw e;
+    outcome = await withTenantTx(db, inTx);
   }
+  return afterWrite(db, deps, businessUnitId, reservationId, outcome);
+}
+
+/**
+ * After a write that committed: report what it made due (a guest
+ * entered on a stay in the house, a correction to send again), then
+ * read the guests as the reports left them. A write that was refused is
+ * answered as it was.
+ */
+async function afterWrite<T extends GuestsOfStay, E>(
+  db: Database,
+  deps: Pick<AccommodationDeps, 'guestRegistration'>,
+  businessUnitId: BusinessUnitId,
+  reservationId: RoomReservationId,
+  outcome: Result<T, E>,
+): Promise<Result<T, E>> {
+  if (!isOk(outcome) || !outcome.value.checkedIn) return outcome;
+  const run = await reportGuestsAfterCommit(db, deps, businessUnitId, reservationId);
+  if (run.accepted === 0 && run.pending === 0) return outcome;
+  const now = await withTenantTx(db, (tx) => listStayGuests(tx, businessUnitId, reservationId));
+  if (now === null) return outcome;
+  const reread = (guest: StayGuest) => now.guests.find((other) => other.id === guest.id) ?? guest;
+  const value = outcome.value as T & { guest?: StayGuest };
+  return ok({
+    ...value,
+    ...now,
+    ...(value.guest === undefined ? {} : { guest: reread(value.guest) }),
+  });
 }
 
 /**
@@ -217,7 +257,7 @@ export async function addStayGuest(
  */
 export async function updateStayGuest(
   db: Database,
-  deps: Pick<AccommodationDeps, 'clock' | 'businessUnits'>,
+  deps: Pick<AccommodationDeps, 'clock' | 'businessUnits' | 'guestRegistration'>,
   input: {
     businessUnitId: BusinessUnitId;
     reservationId: RoomReservationId;
@@ -255,6 +295,9 @@ export async function updateStayGuest(
     const holder = holderOfDocument(standing, { ...current, ...fields }, guestId);
     if (holder !== undefined) return err({ kind: 'GuestAlreadyOnStay', guestId: holder.id });
 
+    const changed = Object.keys(fields).length > 0;
+    // A correction of a guest already reported is sent again, whole (eVisitor asks that of a change).
+    if (changed && current.arrivalReportedAt !== null) await reopenArrivalReport(tx, guestId);
     const guest = await updateStayGuestRow(tx, guestId, fields);
     return ok({
       guest,
@@ -264,17 +307,20 @@ export async function updateStayGuest(
       ),
     });
   };
+  let outcome: Outcome;
   try {
-    return await withTenantTx(db, inTx);
+    outcome = await withTenantTx(db, inTx);
   } catch (e) {
-    if (isStayGuestDocumentViolation(e)) return withTenantTx(db, inTx);
-    throw e;
+    if (!isStayGuestDocumentViolation(e)) throw e;
+    outcome = await withTenantTx(db, inTx);
   }
+  return afterWrite(db, deps, businessUnitId, reservationId, outcome);
 }
 
 /**
  * Take a guest off a stay: someone entered by mistake, or on the wrong
- * reservation. The row is marked and kept. A guest already removed, or
+ * reservation. The row is marked and kept. A guest whose arrival was
+ * reported cannot be taken off (`GuestAlreadyReported`). A guest already removed, or
  * never there, is `StayGuestNotFound` unless it is this stay's removed
  * guest, for whom repeating changes nothing.
  */
@@ -282,7 +328,12 @@ export async function removeStayGuest(
   db: Database,
   deps: Pick<AccommodationDeps, 'clock' | 'businessUnits'>,
   input: { businessUnitId: BusinessUnitId; reservationId: RoomReservationId; guestId: StayGuestId },
-): Promise<Result<GuestsOfStay, WriteStayGuestError | StayGuestNotFoundError>> {
+): Promise<
+  Result<
+    GuestsOfStay,
+    WriteStayGuestError | StayGuestNotFoundError | { kind: 'GuestAlreadyReported'; id: StayGuestId }
+  >
+> {
   const { businessUnitId, reservationId, guestId } = input;
   return withTenantTx(db, async (tx) => {
     const ctx = getCurrentTenantContext();
@@ -293,6 +344,10 @@ export async function removeStayGuest(
       const known = await findStayGuest(tx, reservationId, guestId);
       if (known === null) return err({ kind: 'StayGuestNotFound', id: guestId });
       return ok(guestsOfStay(details, standing));
+    }
+    // eVisitor has them; cancelling a report is not built (ADR 0027, decision 6).
+    if (standing.some((guest) => guest.id === guestId && guest.arrivalReportedAt !== null)) {
+      return err({ kind: 'GuestAlreadyReported', id: guestId });
     }
     await markStayGuestRemoved(tx, guestId, ctx.userId);
     return ok(
@@ -310,11 +365,13 @@ export type StayToRegister = {
   readonly expected: number;
   readonly entered: number;
   readonly missing: number;
+  /** Reports due and not accepted: arrivals, and departures once the stay has ended. */
+  readonly pendingReports: number;
 };
 
 /**
- * The stays whose guests are not all entered: those in the house, and
- * those checked out in the last seven days (docs/modules/accommodation.md,
+ * The stays whose guests are not all entered or not all reported: those
+ * in the house, and those checked out in the last seven days (docs/modules/accommodation.md,
  * "Stays to register"). The one that checked in first comes first.
  * `null` when the tenant has no such venue.
  */
@@ -327,12 +384,24 @@ export async function readStaysToRegister(
   if (unit === null) return null;
   const since = new Date(deps.clock().getTime() - TO_REGISTER_DAYS * DAY_MS);
   const stays = await listStaysSince(tx, businessUnitId, since);
-  const entered = await countStandingGuests(tx, businessUnitId);
+  const counts = await countGuestsAndReports(tx, businessUnitId);
   return stays
     .map((details) => {
       const expected = expectedOf(details);
-      const count = entered.get(details.reservation.id) ?? 0;
-      return { details, expected, entered: count, missing: Math.max(0, expected - count) };
+      const of = counts.get(details.reservation.id) ?? {
+        standing: 0,
+        arrivalsOpen: 0,
+        departuresOpen: 0,
+      };
+      // Every stay listed has been checked in; a departure is due only once it has ended.
+      const departures = details.reservation.checkedOutAt === null ? 0 : of.departuresOpen;
+      return {
+        details,
+        expected,
+        entered: of.standing,
+        missing: Math.max(0, expected - of.standing),
+        pendingReports: of.arrivalsOpen + departures,
+      };
     })
-    .filter((stay) => stay.missing > 0);
+    .filter((stay) => stay.missing > 0 || stay.pendingReports > 0);
 }

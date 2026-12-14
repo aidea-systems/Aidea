@@ -50,6 +50,13 @@
       "when": 1797250440723,
       "tag": "0006_stay_guests",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797250500723,
+      "tag": "0007_guest_reports",
+      "breakpoints": true
     }
   ]
 }

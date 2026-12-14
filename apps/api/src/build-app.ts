@@ -1,3 +1,4 @@
+import type { GuestRegistrationPort } from '@bi/accommodation';
 import { articleLookup } from '@bi/catalog';
 import type { ModuleRegistry } from '@bi/core';
 import type { Database } from '@bi/db';
@@ -13,6 +14,7 @@ import { type FiscalizationPort, type TillDeps, createReceiptIssuing } from '@bi
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ROLES, accessRoles } from './access.js';
 import { createFiscalization } from './fiscalization.js';
+import { createGuestRegistration } from './guest-registration.js';
 import type { JwtVerifier } from './http/auth/verify-jwt.js';
 import { registerAccessGuard } from './http/lib/access-guard.js';
 import { authPlugin } from './http/middleware/auth.js';
@@ -76,6 +78,12 @@ export interface BuildAppOptions {
    * fail passes its own.
    */
   fiscalization?: FiscalizationPort;
+  /**
+   * Where a hotel's guests are reported (ADR 0027, decision 6). `main.ts`
+   * passes the one its configuration names; left out, the simulator on
+   * this app's clock. A test that needs reporting to fail passes its own.
+   */
+  guestRegistration?: GuestRegistrationPort;
 }
 
 export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> {
@@ -83,6 +91,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   const modules = opts.modules ?? { registry: moduleRegistry, presets };
   const clock = opts.clock ?? (() => new Date());
   const fiscalization = opts.fiscalization ?? createFiscalization('simulated', { clock });
+  const guestRegistration =
+    opts.guestRegistration ?? createGuestRegistration('simulated', { clock });
 
   // Encapsulation is the gating mechanism for unauthenticated routes.
   // Public routes (healthRoutes) register at the outer scope; everything
@@ -196,6 +206,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
         accounts: accountLookup,
         receipts: createReceiptIssuing(tillDeps),
         staff: staffDirectory,
+        guestRegistration,
       },
     });
     // The owner's overview belongs to no module: it reads business units

@@ -1683,6 +1683,12 @@ describe('the guests of a stay', () => {
       ...ana({ residenceAddress: 'Hauptstraße 5' }),
       documentErasedAt: null,
       taxExemption: null,
+      // Not checked in yet: nothing is due.
+      reports: {
+        mode: null,
+        arrival: { status: 'not-due', attempts: 0, error: null, reportedAt: null },
+        departure: { status: 'not-due', attempts: 0, error: null, reportedAt: null },
+      },
     });
 
     const corrected = await call(
@@ -1787,6 +1793,34 @@ describe('the guests of a stay', () => {
       ana({ givenName: 'Ivan', sex: 'male', documentNumber: 'P7' }),
     );
     expect((await get('stays-to-register')).body).toEqual({ stays: [] });
+  });
+
+  it('reports the guests to the simulated register at check-in and check-out, and erases the number', async () => {
+    const id = await reservationId();
+    await post(`reservations/${id}/guests`, ana());
+    await post(`reservations/${id}/check-in`);
+
+    const inHouse = await get(`reservations/${id}/guests`);
+    expect((inHouse.body.guests as Json[])[0]?.reports).toMatchObject({
+      mode: 'simulated',
+      arrival: { status: 'accepted', attempts: 1, error: null },
+      departure: { status: 'not-due' },
+    });
+
+    await post(`reservations/${id}/check-out`);
+    const gone = (await get(`reservations/${id}/guests`)).body.guests as Json[];
+    expect(gone[0]).toMatchObject({
+      documentNumber: null,
+      reports: { arrival: { status: 'accepted' }, departure: { status: 'accepted' } },
+    });
+    expect(typeof gone[0]?.documentErasedAt).toBe('string');
+
+    // Nothing is pending: sending again sends nothing.
+    const again = await post(`reservations/${id}/guests/report`);
+    expect([again.status, again.body.run]).toEqual([200, { accepted: 0, pending: 0 }]);
+    // A guest who was reported cannot be taken off.
+    const removed = await post(`reservations/${id}/guests/${String(gone[0]?.id)}/remove`);
+    expect([removed.status, removed.body.error]).toEqual([409, 'GuestAlreadyReported']);
   });
 
   it('shows another tenant nothing of a stay and its guests', async () => {

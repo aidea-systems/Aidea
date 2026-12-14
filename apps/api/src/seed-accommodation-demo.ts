@@ -16,6 +16,7 @@ import {
   createReservation,
   createRoom,
   createRoomType,
+  createSimulatedGuestRegistration,
   getBillSettings,
   listRatePlans,
   listReservations,
@@ -344,6 +345,8 @@ export async function seedAccommodationDemo(
     accounts: accountLookup,
     receipts: createReceiptIssuing(tillDeps),
     staff: staffDirectory,
+    // The seed's guests are reported to the simulator, as the API would.
+    guestRegistration: createSimulatedGuestRegistration({ clock }),
   };
 
   // --- What the hotel lets. -------------------------------------------------

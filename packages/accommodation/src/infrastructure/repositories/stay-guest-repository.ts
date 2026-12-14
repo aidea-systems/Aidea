@@ -82,15 +82,90 @@ export function isStayGuestDocumentViolation(e: unknown): boolean {
   return r.code === '23505' && r.constraint_name === 'stay_guests_one_document_per_stay';
 }
 
-/** How many guests stand on each of the given stays. A stay with none is absent. */
-export async function countStandingGuests(
+/**
+ * Record what came back for a guest's arrival. Accepted: the moment,
+ * and the error cleared. Anything else: the attempt counted and the
+ * reason kept. Written only while the arrival is not yet accepted, so a
+ * late answer to a report sent twice changes nothing.
+ */
+export async function recordArrivalReport(
+  tx: TenantTx,
+  id: StayGuestId,
+  outcome: { mode: string; error: string | null },
+): Promise<void> {
+  await tx
+    .update(stayGuests)
+    .set({
+      registrationMode: outcome.mode,
+      arrivalReportAttempts: sql`${stayGuests.arrivalReportAttempts} + 1`,
+      arrivalReportError: outcome.error,
+      ...(outcome.error === null ? { arrivalReportedAt: sql`now()` } : {}),
+      updatedAt: sql`now()`,
+    })
+    .where(and(eq(stayGuests.id, id), isNull(stayGuests.arrivalReportedAt)));
+}
+
+/**
+ * The same for a departure. **Accepted also erases the document number**
+ * (ADR 0027, decision 3): the hotel has no further use for it.
+ */
+export async function recordDepartureReport(
+  tx: TenantTx,
+  id: StayGuestId,
+  outcome: { mode: string; error: string | null },
+): Promise<void> {
+  await tx
+    .update(stayGuests)
+    .set({
+      registrationMode: outcome.mode,
+      departureReportAttempts: sql`${stayGuests.departureReportAttempts} + 1`,
+      departureReportError: outcome.error,
+      ...(outcome.error === null
+        ? { departureReportedAt: sql`now()`, documentNumber: null, documentErasedAt: sql`now()` }
+        : {}),
+      updatedAt: sql`now()`,
+    })
+    .where(and(eq(stayGuests.id, id), isNull(stayGuests.departureReportedAt)));
+}
+
+/**
+ * A correction of a guest whose arrival was accepted and who has not
+ * departed: the arrival is sent again, whole, as eVisitor asks of a
+ * change. After the departure the report is closed and is not reopened.
+ */
+export async function reopenArrivalReport(tx: TenantTx, id: StayGuestId): Promise<void> {
+  await tx
+    .update(stayGuests)
+    .set({ arrivalReportedAt: null, arrivalReportError: null, updatedAt: sql`now()` })
+    .where(and(eq(stayGuests.id, id), isNull(stayGuests.departureReportedAt)));
+}
+
+/**
+ * Per stay of a venue: how many guests stand on it, how many of them
+ * have no accepted arrival, and how many have no accepted departure.
+ */
+export async function countGuestsAndReports(
   tx: TenantTx,
   businessUnitId: BusinessUnitId,
-): Promise<Map<string, number>> {
+): Promise<Map<string, { standing: number; arrivalsOpen: number; departuresOpen: number }>> {
   const rows = await tx
-    .select({ reservationId: stayGuests.reservationId, guests: sql<number>`count(*)::int` })
+    .select({
+      reservationId: stayGuests.reservationId,
+      standing: sql<number>`count(*)::int`,
+      arrivalsOpen: sql<number>`count(*) filter (where ${stayGuests.arrivalReportedAt} is null)::int`,
+      departuresOpen: sql<number>`count(*) filter (where ${stayGuests.departureReportedAt} is null)::int`,
+    })
     .from(stayGuests)
     .where(and(eq(stayGuests.businessUnitId, businessUnitId), isNull(stayGuests.removedAt)))
     .groupBy(stayGuests.reservationId);
-  return new Map(rows.map((row) => [row.reservationId, row.guests]));
+  return new Map(
+    rows.map((row) => [
+      row.reservationId,
+      {
+        standing: row.standing,
+        arrivalsOpen: row.arrivalsOpen,
+        departuresOpen: row.departuresOpen,
+      },
+    ]),
+  );
 }

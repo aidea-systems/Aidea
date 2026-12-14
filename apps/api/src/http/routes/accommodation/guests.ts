@@ -7,6 +7,7 @@ import {
   listStayGuests,
   readStaysToRegister,
   removeStayGuest,
+  retryGuestReports,
   updateStayGuest,
 } from '@bi/accommodation';
 import { isOk, parseRoomReservationId } from '@bi/core';
@@ -37,6 +38,7 @@ import { serializeGuestsOfStay, serializeStayToRegister } from './serialize.js';
  *   POST  .../accommodation/reservations/:id/guests                  the particulars
  *   PATCH .../accommodation/reservations/:id/guests/:guestId         any of them
  *   POST  .../accommodation/reservations/:id/guests/:guestId/remove
+ *   POST  .../accommodation/reservations/:id/guests/report           send what is pending again
  *   GET   .../accommodation/stays-to-register
  *
  * A guest is `givenName`, `surname`, `sex`, `dateOfBirth` (YYYY-MM-DD),
@@ -47,7 +49,13 @@ import { serializeGuestsOfStay, serializeStayToRegister } from './serialize.js';
  * codes. **No copy of a document is taken; there is no route for one.**
  *
  * Every answer that lists guests also says how many people the
- * reservation expects and how many are still missing. Check-in does not
+ * reservation expects and how many are still missing, and for each
+ * guest where their two reports to eVisitor stand (`reports`). Reports
+ * are made after the commit of what made them due (check-in, a guest
+ * entered on a stay in the house, check-out) and never refuse anything;
+ * one that did not go through stays pending and is sent again by
+ * `.../report`. **While the mode is `simulated`, nothing reaches
+ * eVisitor.** Check-in does not
  * wait for them: `stays-to-register` lists the stays in the house, and
  * those that left in the last seven days, whose guests are not all
  * entered.
@@ -60,7 +68,8 @@ import { serializeGuestsOfStay, serializeStayToRegister } from './serialize.js';
  *   404 - no such reservation in this unit; no such guest on it
  *   409 - the reservation was cancelled or is a no-show; the stay has
  *         as many guests as a room can sleep; the same document is
- *         already on the stay; the document number was erased
+ *         already on the stay; the document number was erased; the
+ *         guest was reported and cannot be taken off
  */
 const GUESTS = `${ACCOMMODATION_BASE_PATH}/reservations/:id/guests`;
 
@@ -136,6 +145,22 @@ export function registerGuestRoutes(app: FastifyInstance, ctx: AccommodationRout
     return reply
       .code(200)
       .send({ guestId: result.value.guest.id, ...serializeGuestsOfStay(result.value) });
+  });
+
+  // Send again what is pending for a stay's guests. Safe to repeat.
+  app.post(`${GUESTS}/report`, { preHandler }, async (request, reply) => {
+    const path = parseIdParam(request.params, parseRoomReservationId);
+    if (path.kind !== 'ok') return replyWithBadId(reply, 'reservation', path);
+    const unit = guardedBusinessUnit(request);
+    const found = await withTenantTx(db, (tx) => listStayGuests(tx, unit.id, path.id));
+    if (found === null) return reply.code(404).send({ error: 'reservation_not_found' });
+    const run = await retryGuestReports(db, deps, {
+      businessUnitId: unit.id,
+      reservationId: path.id,
+    });
+    const guests = await withTenantTx(db, (tx) => listStayGuests(tx, unit.id, path.id));
+    if (guests === null) return reply.code(404).send({ error: 'reservation_not_found' });
+    return reply.code(200).send({ ...serializeGuestsOfStay(guests), run });
   });
 
   app.post(`${GUESTS}/:guestId/remove`, { preHandler }, async (request, reply) => {

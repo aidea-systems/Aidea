@@ -323,3 +323,19 @@ export {
   taxOfGuest,
   touristTaxOfNight,
 } from './domain/tourist-tax.js';
+export {
+  type ArrivalReport,
+  type DepartureReport,
+  GUEST_REGISTRATION_MODES,
+  type GuestRegistrationMode,
+  type GuestRegistrationPort,
+  type GuestReportOutcome,
+  type ReportStatus,
+  createSimulatedGuestRegistration,
+  reportStatusOf,
+} from './domain/guest-registration.js';
+export {
+  type GuestReportRun,
+  reportGuestsAfterCommit,
+  retryGuestReports,
+} from './services/guest-reports.js';

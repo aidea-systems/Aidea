@@ -16,6 +16,7 @@ import {
   type UnpaidStay,
   formatReservationCode,
   nightsOf,
+  reportStatusOf,
 } from '@bi/accommodation';
 import type { Money } from '@bi/core';
 import { bigintToSafeNumber } from '../../serialize/bigint.js';
@@ -414,9 +415,40 @@ export function serializeStayGuest(guest: StayGuest): Record<string, unknown> {
   };
 }
 
+/**
+ * Where a guest's two reports stand: `not-due`, `pending` or `accepted`,
+ * how often they were tried, and what the last refusal said. `mode` is
+ * `simulated` while only the simulator exists: **nothing reached
+ * eVisitor**, and a screen must say so.
+ */
+function serializeGuestReports(
+  guest: StayGuest,
+  stay: Pick<GuestsOfStay, 'checkedIn' | 'checkedOut'>,
+): Record<string, unknown> {
+  const status = reportStatusOf(guest, stay);
+  return {
+    mode: guest.registrationMode,
+    arrival: {
+      status: status.arrival,
+      attempts: guest.arrivalReportAttempts,
+      error: status.arrival === 'pending' ? guest.arrivalReportError : null,
+      reportedAt: iso(guest.arrivalReportedAt),
+    },
+    departure: {
+      status: status.departure,
+      attempts: guest.departureReportAttempts,
+      error: status.departure === 'pending' ? guest.departureReportError : null,
+      reportedAt: iso(guest.departureReportedAt),
+    },
+  };
+}
+
 export function serializeGuestsOfStay(stay: GuestsOfStay): Record<string, unknown> {
   return {
-    guests: stay.guests.map(serializeStayGuest),
+    guests: stay.guests.map((guest) => ({
+      ...serializeStayGuest(guest),
+      reports: serializeGuestReports(guest, stay),
+    })),
     expected: stay.expected,
     missing: stay.missing,
   };
@@ -438,5 +470,6 @@ export function serializeStayToRegister(stay: StayToRegister): Record<string, un
     expected: stay.expected,
     entered: stay.entered,
     missing: stay.missing,
+    pendingReports: stay.pendingReports,
   };
 }

@@ -62,6 +62,7 @@ import {
   createRatePlan,
   createRoom,
   createRoomType,
+  createSimulatedGuestRegistration,
   setBillSettings,
 } from '../../src/index.js';
 import { ACC_TENANT_A, ACC_TENANT_B, ACC_USER_A, ACC_USER_B } from './test-tenants.js';
@@ -135,6 +136,7 @@ export function accommodationDeps(
     accounts: accountLookup,
     receipts: createReceiptIssuing(tillDeps(clock, fiscalization)),
     staff: staffDirectory,
+    guestRegistration: createSimulatedGuestRegistration({ clock: clock.read }),
   };
 }
 

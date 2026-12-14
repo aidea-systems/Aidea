@@ -35,6 +35,7 @@ import {
 import type { AccommodationDeps } from './accommodation-deps.js';
 import type { ReservationNotFoundError } from './change-reservation.js';
 import { loadBill, unpaidBills } from './guest-bill.js';
+import { reportGuestsAfterCommit } from './guest-reports.js';
 import { roomNeedsCleaning } from './housekeeping-steps.js';
 import {
   type BusinessUnitGateError,
@@ -94,7 +95,7 @@ export async function checkInGuest(
 ): Promise<Result<ReservationDetails, CheckInError>> {
   const { businessUnitId, id } = input;
   type Outcome = Result<ReservationDetails, CheckInError>;
-  return withTenantTx(db, async (tx): Promise<Outcome> => {
+  const outcome = await withTenantTx(db, async (tx): Promise<Outcome> => {
     const ctx = getCurrentTenantContext();
     const gate = await requireActiveBusinessUnit(tx, deps.businessUnits, businessUnitId);
     if (!isOk(gate)) return err(gate.error);
@@ -156,6 +157,9 @@ export async function checkInGuest(
     if (details === null) throw new Error(`reservation ${id} disappeared mid-transaction`);
     return ok(details);
   });
+  // The guests' reports it made due, after the commit (ADR 0027, decision 6). Never throws.
+  if (isOk(outcome)) await reportGuestsAfterCommit(db, deps, businessUnitId, id);
+  return outcome;
 }
 
 /**
@@ -207,7 +211,7 @@ export async function checkOutGuest(
 ): Promise<Result<ReservationDetails, CheckOutError>> {
   const { businessUnitId, id } = input;
   type Outcome = Result<ReservationDetails, CheckOutError>;
-  return withTenantTx(db, async (tx): Promise<Outcome> => {
+  const outcome = await withTenantTx(db, async (tx): Promise<Outcome> => {
     const ctx = getCurrentTenantContext();
     const gate = await requireActiveBusinessUnit(tx, deps.businessUnits, businessUnitId);
     if (!isOk(gate)) return err(gate.error);
@@ -276,4 +280,7 @@ export async function checkOutGuest(
     if (details === null) throw new Error(`reservation ${id} disappeared mid-transaction`);
     return ok(details);
   });
+  // The guests' reports it made due, after the commit (ADR 0027, decision 6). Never throws.
+  if (isOk(outcome)) await reportGuestsAfterCommit(db, deps, businessUnitId, id);
+  return outcome;
 }

@@ -83,7 +83,8 @@ export type AccommodationError =
   | InspectHousekeepingTaskError
   | WriteStayGuestError
   | StayGuestNotFoundError
-  | { kind: 'DocumentNumberErased'; id: StayGuestId };
+  | { kind: 'DocumentNumberErased'; id: StayGuestId }
+  | { kind: 'GuestAlreadyReported'; id: StayGuestId };
 
 /**
  * The status each error answers with, and for "not found" its
@@ -169,6 +170,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   StayIsFull: { status: 409 },
   GuestAlreadyOnStay: { status: 409 },
   DocumentNumberErased: { status: 409 },
+  GuestAlreadyReported: { status: 409 },
   // The till's refusals are answered by the routes, as the till's own
   // routes answer them; these lines are for the table's completeness.
   ReceiptRefused: { status: 409 },

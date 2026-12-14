@@ -5,6 +5,11 @@ import {
   createFiscalization,
   fiscalizationModeFromEnv,
 } from './fiscalization.js';
+import {
+  GUEST_REGISTRATION_MODE_ENV,
+  createGuestRegistration,
+  guestRegistrationModeFromEnv,
+} from './guest-registration.js';
 import { createJwtVerifier } from './http/auth/verify-jwt.js';
 import { moduleRegistry } from './modules.js';
 
@@ -59,12 +64,18 @@ async function main() {
     mode: process.env[FISCALIZATION_MODE_ENV],
   });
 
+  const guestRegistrationMode = guestRegistrationModeFromEnv({
+    nodeEnv: process.env.NODE_ENV,
+    mode: process.env[GUEST_REGISTRATION_MODE_ENV],
+  });
+
   const app = await buildApp({
     serviceDb,
     userDb,
     jwtVerifier,
     clock,
     fiscalization: createFiscalization(fiscalMode, { clock }),
+    guestRegistration: createGuestRegistration(guestRegistrationMode, { clock }),
     fastify: {
       logger: isDev
         ? { level: logLevel, transport: { target: 'pino-pretty' } }
@@ -82,6 +93,13 @@ async function main() {
     app.log.warn(
       { fiscalMode },
       'Fiscalization is SIMULATED: no receipt is sent to the tax authority',
+    );
+  }
+
+  if (guestRegistrationMode === 'simulated') {
+    app.log.warn(
+      { guestRegistrationMode },
+      'Guest registration is SIMULATED: no guest is reported to eVisitor',
     );
   }
 

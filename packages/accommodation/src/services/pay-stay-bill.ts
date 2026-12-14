@@ -44,6 +44,7 @@ import {
   loadBill,
   unpaidBills,
 } from './guest-bill.js';
+import { reportGuestsAfterCommit } from './guest-reports.js';
 import { roomNeedsCleaning } from './housekeeping-steps.js';
 import {
   type BusinessUnitGateError,
@@ -299,6 +300,8 @@ export async function payStayBill(
     businessUnitId,
     outcome.value.invoice.receiptId,
   );
+  // A payment of a guest in the house checks them out: their departures are due now (ADR 0027).
+  await reportGuestsAfterCommit(db, deps, businessUnitId, input.reservationId);
   return ok({ ...outcome.value, fiscalizationFault: fault });
 }
 

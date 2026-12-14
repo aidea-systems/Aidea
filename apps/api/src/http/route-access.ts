@@ -259,6 +259,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`POST ${U}/accommodation/reservations/:id/guests`]: unit('reception.write'),
   [`PATCH ${U}/accommodation/reservations/:id/guests/:guestId`]: unit('reception.write'),
   [`POST ${U}/accommodation/reservations/:id/guests/:guestId/remove`]: unit('reception.write'),
+  [`POST ${U}/accommodation/reservations/:id/guests/report`]: unit('reception.write'),
   [`GET ${U}/accommodation/stays-to-register`]: unit('reception.read'),
 
   // accommodation: the cleaning board. No guest's name is on it.

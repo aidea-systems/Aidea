@@ -1,6 +1,6 @@
 import { appSchema, tenants } from '@bi/db';
 import { sql } from 'drizzle-orm';
-import { date, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { date, integer, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import {
   businessUnitIdColumn,
   roomReservationIdColumn,
@@ -36,6 +36,13 @@ export const stayGuests = appSchema.table('stay_guests', {
   documentNumber: text('document_number'),
   documentErasedAt: timestamp('document_erased_at', { withTimezone: true }),
   taxExemption: text('tax_exemption'),
+  registrationMode: text('registration_mode'),
+  arrivalReportedAt: timestamp('arrival_reported_at', { withTimezone: true }),
+  arrivalReportAttempts: integer('arrival_report_attempts').notNull().default(0),
+  arrivalReportError: text('arrival_report_error'),
+  departureReportedAt: timestamp('departure_reported_at', { withTimezone: true }),
+  departureReportAttempts: integer('departure_report_attempts').notNull().default(0),
+  departureReportError: text('departure_report_error'),
   removedAt: timestamp('removed_at', { withTimezone: true }),
   removedBy: uuid('removed_by'),
   createdBy: uuid('created_by').notNull(),
