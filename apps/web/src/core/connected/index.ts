@@ -30,7 +30,7 @@ const ADMIN_SCREENS: readonly AdminScreen[] = ['organization', 'modules']
  */
 const UNIT_SCREENS: Readonly<Record<IndustryId, readonly string[]>> = {
   cafe: ['home', 'menu'],
-  hotel: ['front-desk', 'reservations', 'rooms'],
+  hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping'],
   restaurant: [],
   nightclub: [],
 }

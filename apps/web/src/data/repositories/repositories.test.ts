@@ -6,7 +6,7 @@ import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayInvoiceViewOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { ownerPersonaOf } from './users'
@@ -163,7 +163,7 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms'] })
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping'] })
   })
 
   it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant', () => {
@@ -598,6 +598,28 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       zki: 'abc',
       notice: 'OVO NIJE FISKALIZIRANI RAČUN',
     })
+  })
+
+  it('reads the housekeeping board: a room to clean, who has it, and nothing that was not said', () => {
+    const board = housekeepingBoardViewOf({
+      today: '2026-12-14',
+      tasks: [
+        {
+          id: 'task-1', roomId: 'room-1', roomNumber: '101', floor: 1, roomTypeName: 'Standard Double', roomStatus: 'dirty', kind: 'checkout', status: 'pending', priority: true,
+          reservationId: 'res-1', assigneeStaffMemberId: null, assigneeName: null, startedAt: null, completedAt: null, completedBy: null, issue: null, inspectedAt: null, inspectedBy: null,
+        },
+        {
+          id: 'task-2', roomId: 'room-2', roomNumber: '102', floor: 1, roomTypeName: 'Standard Double', roomStatus: 'clean', kind: 'checkout', status: 'done', priority: false,
+          reservationId: null, assigneeStaffMemberId: 'staff-1', assigneeName: 'Mira', startedAt: '2026-12-14T08:00:00.000Z', completedAt: '2026-12-14T08:40:00.000Z', completedBy: 'user-1', issue: 'A lamp does not work', inspectedAt: null, inspectedBy: null,
+        },
+      ],
+      staff: [{ id: 'staff-1', name: 'Mira', open: 0, finished: 1 }],
+    })
+    expect(board.date).toEqual(new Date(2026, 11, 14))
+    // Nobody has it and nothing has happened: those fields are absent, not empty.
+    expect(board.tasks[0]).toEqual({ id: 'task-1', roomId: 'room-1', roomNumber: '101', floor: 1, roomTypeName: 'Standard Double', roomStatus: 'dirty', type: 'checkout', status: 'pending', priority: true })
+    expect(board.tasks[1]).toMatchObject({ status: 'done', assigneeId: 'staff-1', assigneeName: 'Mira', completedAt: new Date('2026-12-14T08:40:00.000Z'), issue: 'A lamp does not work' })
+    expect(board.staff).toEqual([{ id: 'staff-1', name: 'Mira', open: 0, finished: 1 }])
   })
 
   it('takes no payment until someone has said who takes it', async () => {

@@ -27,12 +27,13 @@ const ALL = 'all'
  *
  * The drawer of the original also has the room's maintenance and what its
  * cleans used, and a button to report a fault. Nothing records those yet
- * (ADR 0024); they come back with housekeeping and maintenance.
+ * (ADR 0024); they come back with room standards and maintenance.
  *
  * One button here is not in the original: "Mark as clean". There a room is
- * made clean by housekeeping's tasks. Until housekeeping is built, a room a
- * guest has left would stay dirty and nobody could be checked in to it, so
- * the reception says when it has been cleaned (decided with the user).
+ * made clean only by housekeeping's tasks. Here the reception can also say
+ * so: a task can lag behind the room, and the button finishes the room's
+ * task on the housekeeping board, so the two cannot disagree (kept when
+ * housekeeping was built; ADR 0024, "Housekeeping: cleaning tasks").
  */
 export function Rooms() {
   const { unitId, unitName, labelOf } = useUnit()
@@ -170,7 +171,7 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
     mutationFn: () => returnRoomToService(unitId, room?.id ?? ''),
     onSuccess: async (done) => {
       await changed()
-      toast.success(`Room ${done.number} is back in service. It is dirty until it is marked clean.`)
+      toast.success(`Room ${done.number} is back in service. It is dirty and on the housekeeping list.`)
     },
     onError: (error) => toast.error(actionMessage(error)),
   })

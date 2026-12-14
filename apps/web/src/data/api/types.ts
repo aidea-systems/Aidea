@@ -344,3 +344,36 @@ export interface UnpaidStaysResponse {
     cancelledInvoice: string | null
   }[]
 }
+
+/**
+ * A housekeeping task: one clean of one room. `status` is how far it is;
+ * `roomStatus` is the one status a screen shows for the room. `priority`: a
+ * guest is due into the room today, or was due earlier. No guest's name.
+ */
+export interface HousekeepingTaskResponse {
+  id: string
+  roomId: string
+  roomNumber: string
+  floor: number
+  roomTypeName: string
+  roomStatus: RoomStatusResponse
+  kind: 'checkout'
+  status: 'pending' | 'in-progress' | 'done' | 'inspected'
+  priority: boolean
+  reservationId: string | null
+  assigneeStaffMemberId: string | null
+  assigneeName: string | null
+  startedAt: string | null
+  completedAt: string | null
+  completedBy: string | null
+  issue: string | null
+  inspectedAt: string | null
+  inspectedBy: string | null
+}
+
+/** GET .../accommodation/housekeeping: the board of the venue's own date. */
+export interface HousekeepingBoardResponse {
+  today: string
+  tasks: HousekeepingTaskResponse[]
+  staff: { id: string; name: string; open: number; finished: number }[]
+}

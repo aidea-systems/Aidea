@@ -2,15 +2,13 @@ import { addDays, format } from 'date-fns'
 
 import { formatDate } from '@/core/format'
 import type { FlowStatus, FlowTransition, Tone } from '@/design/patterns'
-import type { HotelReservationView, PaymentMethod, RoomView } from '@/data/repositories'
+import type { HotelReservationView, HousekeepingTaskView, PaymentMethod, RoomView } from '@/data/repositories'
 
 /**
  * The words of a hotel reservation and a room (Hotel PRD 4 and 5). The shared
  * patterns draw whatever they are given: the statuses, the steps between them
  * and their tones are data, and this is it.
  *
- * The original also has the words of a room to clean. They come back with
- * housekeeping.
  */
 
 type ReservationStatus = HotelReservationView['status']
@@ -52,6 +50,20 @@ export const ROOM_STATUS: Record<RoomStatus, { label: string; tone: Tone; hint: 
 }
 
 export const ROOM_STATUSES = Object.keys(ROOM_STATUS) as RoomStatus[]
+
+type TaskStatus = HousekeepingTaskView['status']
+
+export const TASK_STATUS: Record<TaskStatus, { label: string; tone: Tone }> = {
+  pending: { label: 'To clean', tone: 'warn' },
+  'in-progress': { label: 'In progress', tone: 'accent' },
+  done: { label: 'To inspect', tone: 'neutral' },
+  inspected: { label: 'Inspected', tone: 'good' },
+}
+
+export const TASK_STATUSES = Object.keys(TASK_STATUS) as TaskStatus[]
+
+/** The original also has a stayover clean. Every clean here is a departure clean until the hotel's rule for the other is known. */
+export const TASK_TYPE: Record<HousekeepingTaskView['type'], string> = { checkout: 'Departure clean' }
 
 /** How a bill is paid at the desk. The original also lists a bank transfer: that is an e-invoice to a company, which is not built. */
 export const PAYMENT_METHOD: Record<PaymentMethod, string> = { card: 'Card', cash: 'Cash' }

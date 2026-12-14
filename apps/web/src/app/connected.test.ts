@@ -75,27 +75,29 @@ describe('the owner in an app where little is connected', () => {
   })
 
   it('finds Front desk, Reservations and Rooms at a hotel, which opens on its front desk and has no home screen yet', () => {
-    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Front desk', 'Reservations', 'Rooms'])
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping'])
     expect(access.unitLanding('hotel')).toBe('/unit/hotel/front-desk')
     expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'rooms')).toBe(true)
     // The guest's bill is a page under Reservations and goes where it goes.
     expect(access.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(true)
-    // Its home screen and housekeeping have not moved.
+    expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(true)
+    // Its home screen has not moved, and neither have the screens housekeeping's leftovers belong to.
     expect(access.canOpenUnitPath('hotel', '')).toBe(false)
-    expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
+    expect(access.canOpenUnitPath('hotel', 'room-standards')).toBe(false)
     expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
     expect(access.unitLanding('nowhere')).toBeNull()
   })
 
   it('can open a hotel whose accommodation is switched off at its own address, with nothing in its navigation', () => {
-    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms'] })
+    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping'] })
     expect(off.unitLanding('hotel')).toBe('/unit/hotel')
     expect(off.navigation('hotel')).toEqual([])
     expect(off.canOpenUnitPath('hotel', 'reservations')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(false)
+    expect(off.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
   })
 
   it('does not give a restaurant the hotel\'s reservations', () => {

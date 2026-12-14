@@ -151,7 +151,7 @@ function NotFoundDialog({ what, onClose }: { what: string; onClose: () => void }
 
 /* ---------- Check out ---------- */
 
-/** Check out (spec 8.4): review what the stay comes to and close it. The room is dirty then, until it is marked clean. */
+/** Check out (spec 8.4): review what the stay comes to, take the payment and close it. The room goes to housekeeping. */
 export function CheckOutDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
   const { unitId } = useUnit()
   const reservation = useQuery({
@@ -191,7 +191,7 @@ function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelRese
     onSuccess: async (done, unpaidReason) => {
       await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
       toast.success(
-        `${done.guestName} checked out. Room ${done.roomNumber} is dirty until it is marked clean.${unpaidReason ? ' The stay is listed under Unpaid until it is invoiced.' : ''}`,
+        `${done.guestName} checked out. Room ${done.roomNumber} is dirty and on the housekeeping list.${unpaidReason ? ' The stay is listed under Unpaid until it is invoiced.' : ''}`,
       )
       onClose()
     },
@@ -210,7 +210,7 @@ function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelRese
       <DialogContent data-slot="check-out" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{`Check out ${reservation.guestName}`}</DialogTitle>
-          <DialogDescription>{owes ? 'Review the bill, take the payment and close the stay. The room is dirty until it is marked clean.' : 'Close the stay. The room is dirty until it is marked clean.'}</DialogDescription>
+          <DialogDescription>{owes ? 'Review the bill, take the payment and close the stay. The room goes to housekeeping.' : 'Close the stay. The room goes to housekeeping.'}</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4">
@@ -250,7 +250,7 @@ function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelRese
               onPaid={(done) => {
                 const left = done.bill.bills.filter((entry) => !entry.invoiced && entry.charges > 0)
                 toast.success(
-                  `Invoice ${done.payment.receiptNumber} issued for ${formatMoney(done.payment.amount)}. ${reservation.guestName} is checked out; room ${reservation.roomNumber} is dirty until it is marked clean.${left.length > 0 ? ` ${left.map((entry) => entry.label).join(' and ')} is still to pay: the stay is listed under Unpaid.` : ''}`,
+                  `Invoice ${done.payment.receiptNumber} issued for ${formatMoney(done.payment.amount)}. ${reservation.guestName} is checked out; room ${reservation.roomNumber} is dirty and on the housekeeping list.${left.length > 0 ? ` ${left.map((entry) => entry.label).join(' and ')} is still to pay: the stay is listed under Unpaid.` : ''}`,
                 )
                 onClose()
               }}

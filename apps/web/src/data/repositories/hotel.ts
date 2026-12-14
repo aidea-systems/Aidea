@@ -6,6 +6,8 @@ import type {
   BookingOptionsResponse,
   FrontDeskResponse,
   GuestBillResponse,
+  HousekeepingBoardResponse,
+  HousekeepingTaskResponse,
   PriceResponse,
   ReservationResponse,
   ReservationsResponse,
@@ -99,6 +101,10 @@ const REFUSALS = {
   ReceiptAlreadyCancelled: 'The till has cancelled that receipt already.',
   InvalidCancellationReason: 'Say why the invoice is cancelled, in at most 500 characters.',
   stay_invoice_not_found: 'The invoice was not found on this bill.',
+  HousekeepingTaskNotOpen: 'That room is finished already. It can no longer be given to someone or started.',
+  HousekeepingTaskNotFinished: 'A room is inspected after it has been cleaned.',
+  StaffMemberNotAtVenue: 'That person does not work at this property any more.',
+  housekeeping_task_not_found: 'That room is no longer on the housekeeping list.',
   TouristTaxAccountNotSet: 'This property has not said which account the tourist tax is owed to, so a bill with tourist tax on it cannot be invoiced. It is set with the bill settings.',
   // The till's own refusals: a guest's invoice is a receipt of the till.
   NoOpenShift: 'The reception\'s drawer has not been counted in. Open the shift at the reception\'s register in the till app, then try again.',
@@ -785,3 +791,97 @@ export function stayInvoiceViewOf(receipt: TillReceiptResponse): StayInvoiceView
 /** The invoice a bill was paid with, read from the till that issued it. */
 export const getStayInvoice = async (unitId: string, receiptId: string): Promise<StayInvoiceView> =>
   stayInvoiceViewOf(await apiGet<TillReceiptResponse>(`/v1/business-units/${encodeURIComponent(unitId)}/till/receipts/${encodeURIComponent(receiptId)}`))
+
+/**
+ * A room on the housekeeping list, in the shape the screen was built for,
+ * without what nothing records yet: no checklist, no room standard and no
+ * consumables used, and every clean is a departure clean.
+ */
+export interface HousekeepingTaskView {
+  id: string
+  roomId: string
+  roomNumber: string
+  floor: number
+  roomTypeName: string
+  roomStatus: RoomStatus
+  type: 'checkout'
+  status: 'pending' | 'in-progress' | 'done' | 'inspected'
+  /** A guest is due into the room today, or was due earlier and has not come. */
+  priority: boolean
+  assigneeId?: string
+  assigneeName?: string
+  startedAt?: Date
+  completedAt?: Date
+  inspectedAt?: Date
+  /** Something the clean found. */
+  issue?: string
+}
+
+/** Someone who works at the property, with their rooms of today. The server holds no job titles. */
+export interface HousekeepingStaffView {
+  id: string
+  name: string
+  /** Rooms still to clean. */
+  open: number
+  /** Rooms finished today. */
+  finished: number
+}
+
+export interface HousekeepingBoardView {
+  /** The property's own date. */
+  date: Date
+  tasks: HousekeepingTaskView[]
+  staff: HousekeepingStaffView[]
+}
+
+function housekeepingTaskViewOf(task: HousekeepingTaskResponse): HousekeepingTaskView {
+  return {
+    id: task.id,
+    roomId: task.roomId,
+    roomNumber: task.roomNumber,
+    floor: task.floor,
+    roomTypeName: task.roomTypeName,
+    roomStatus: task.roomStatus,
+    type: task.kind,
+    status: task.status,
+    priority: task.priority,
+    ...(task.assigneeStaffMemberId === null ? {} : { assigneeId: task.assigneeStaffMemberId }),
+    ...(task.assigneeName === null ? {} : { assigneeName: task.assigneeName }),
+    ...(task.startedAt === null ? {} : { startedAt: new Date(task.startedAt) }),
+    ...(task.completedAt === null ? {} : { completedAt: new Date(task.completedAt) }),
+    ...(task.inspectedAt === null ? {} : { inspectedAt: new Date(task.inspectedAt) }),
+    ...(task.issue === null ? {} : { issue: task.issue }),
+  }
+}
+
+/** From the API's board to the view the screen reads. Exported for its test. */
+export function housekeepingBoardViewOf(board: HousekeepingBoardResponse): HousekeepingBoardView {
+  return { date: fromWire(board.today), tasks: board.tasks.map(housekeepingTaskViewOf), staff: board.staff }
+}
+
+/**
+ * The housekeeping board: the rooms still to clean, those finished or
+ * inspected today, those that still wait for an inspection, and the
+ * property's staff with their rooms.
+ */
+export const getHousekeepingBoard = async (unitId: string): Promise<HousekeepingBoardView> =>
+  housekeepingBoardViewOf(await apiGet<HousekeepingBoardResponse>(`${accommodation(unitId)}/housekeeping`))
+
+const taskAction = async (unitId: string, taskId: string, action: string, body: Record<string, unknown> = {}): Promise<HousekeepingTaskView> =>
+  housekeepingTaskViewOf(
+    await withSentences(() => apiPost<HousekeepingTaskResponse>(`${accommodation(unitId)}/housekeeping/tasks/${encodeURIComponent(taskId)}/${action}`, body), REFUSALS),
+  )
+
+/** Gives a room to clean to someone who works at the property, or with `null` to nobody. */
+export const assignHousekeepingTask = (unitId: string, taskId: string, staffMemberId: string | null): Promise<HousekeepingTaskView> =>
+  taskAction(unitId, taskId, 'assign', { staffMemberId })
+
+/** Says that a clean has begun. */
+export const startHousekeepingTask = (unitId: string, taskId: string): Promise<HousekeepingTaskView> => taskAction(unitId, taskId, 'start')
+
+/** Says that a room has been cleaned: it is ready for a guest. `issue` is something the clean found. */
+export const completeHousekeepingTask = (unitId: string, taskId: string, issue?: string): Promise<HousekeepingTaskView> =>
+  taskAction(unitId, taskId, 'complete', issue?.trim() ? { issue: issue.trim() } : {})
+
+/** Says that a cleaned room has been looked at. */
+export const inspectHousekeepingTask = (unitId: string, taskId: string): Promise<HousekeepingTaskView> => taskAction(unitId, taskId, 'inspect')
