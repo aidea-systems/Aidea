@@ -86,6 +86,7 @@ export function describeFailure(error: unknown): string {
   if (error instanceof NotSignedInError) return 'Your session has ended. Sign in again.'
   if (error instanceof ApiError) {
     if (error.code === 'tenant_required') return 'This account belongs to more than one organization. Choosing between them is not available yet.'
+    if (error.code === 'not_permitted') return 'This account can sign in but holds no role in the organization yet. Ask an owner to give it one.'
     if (error.status === 403) return 'This account has no access to an organization.'
   }
   return 'Nothing was lost. Try again.'

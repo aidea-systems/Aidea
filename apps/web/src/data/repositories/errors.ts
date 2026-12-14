@@ -17,11 +17,15 @@ export class ActionError extends Error {
   }
 }
 
+/** What to say when the server refuses because the signed-in user's role does not include the action. */
+export const NOT_PERMITTED = 'Your role does not include this. Nothing was changed.'
+
 /**
  * Runs a request and turns the refusals in `sentences` into ActionErrors.
  * `sentences` maps an error code of the API to what to say; a function gets
  * the server's whole answer, for a sentence that names a number or a status.
- * Any other failure is passed on untouched.
+ * A refusal because of the user's role gets one sentence of its own, whatever the request. Any other failure is
+ * passed on untouched.
  */
 export async function withSentences<T>(request: () => Promise<T>, sentences: Readonly<Record<string, string | ((payload: Record<string, unknown>) => string)>>): Promise<T> {
   try {
@@ -32,6 +36,9 @@ export async function withSentences<T>(request: () => Promise<T>, sentences: Rea
       const payload = typeof error.payload === 'object' && error.payload !== null ? (error.payload as Record<string, unknown>) : {}
       if (sentence !== undefined) throw new ActionError(typeof sentence === 'function' ? sentence(payload) : sentence)
     }
+    // The server refused because of the role (apps/api, ADR 0026). The screens hide what a role does not
+    // include, so this is seen only when a role was taken back while the screen was open.
+    if (error instanceof ApiError && error.code === 'not_permitted') throw new ActionError(NOT_PERMITTED)
     throw error
   }
 }

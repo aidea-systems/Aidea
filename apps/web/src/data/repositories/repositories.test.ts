@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { GuestBillResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
+import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, TradingDayResponse } from '../api/types'
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
@@ -9,7 +9,7 @@ import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
-import { ownerPersonaOf } from './users'
+import { personaOf } from './users'
 
 /**
  * What the repositories make of the API's answers. The requests themselves are
@@ -132,9 +132,12 @@ describe('module switches', () => {
   })
 })
 
-describe('ownerPersonaOf', () => {
-  it('makes the signed-in user the owner at the group', () => {
-    expect(ownerPersonaOf({ userId: 'user-1', email: 'ana@example.com' }, ORGANIZATION.group)).toEqual({
+describe('personaOf', () => {
+  const session = { userId: 'user-1', email: 'ana@example.com' }
+  const me = (...grants: MeResponse['grants']): MeResponse => ({ userId: 'user-1', tenantId: 'tenant-1', grants })
+
+  it('makes an owner at the group of a user who holds that role', () => {
+    expect(personaOf(session, me({ id: 'g1', roleId: 'owner', at: 'tenant-1', withOutlets: false }), ORGANIZATION)).toEqual({
       id: 'user-1',
       label: 'Owner',
       name: 'ana@example.com',
@@ -142,6 +145,32 @@ describe('ownerPersonaOf', () => {
       grants: [{ roleId: 'owner', at: 'tenant-1' }],
       landing: { kind: 'group' },
     })
+  })
+
+  it('names each role at its place, a company and a venue with its outlets among them', () => {
+    const persona = personaOf(
+      session,
+      me({ id: 'g1', roleId: 'general-manager', at: 'hotel', withOutlets: true }, { id: 'g2', roleId: 'finance', at: 'le-bars', withOutlets: false }),
+      ORGANIZATION,
+    )
+
+    expect(persona.label).toBe('General Manager')
+    expect(persona.summary).toBe('General Manager at Hotel Dunav and its outlets; Finance at Barovi d.o.o.')
+    expect(persona.grants).toEqual([
+      { roleId: 'general-manager', at: 'hotel', withOutlets: true },
+      { roleId: 'finance', at: 'le-bars' },
+    ])
+  })
+
+  it('keeps a role the screens do not know, so that it opens nothing and is still named', () => {
+    const persona = personaOf(session, me({ id: 'g1', roleId: 'till-device', at: 'club', withOutlets: false }), ORGANIZATION)
+
+    expect([persona.label, persona.summary]).toEqual(['Till device', 'Till device at Noćni klub Aurora'])
+    expect(persona.grants).toEqual([{ roleId: 'till-device', at: 'club' }])
+  })
+
+  it('says so when the user holds nothing', () => {
+    expect(personaOf(session, me(), ORGANIZATION)).toMatchObject({ label: 'No role', summary: 'No role in this organization', grants: [] })
   })
 })
 
@@ -668,6 +697,8 @@ describe('a write the server refused', () => {
 
     await expect(withSentences(refuse('NoRoomFree', {}), sentences)).rejects.toMatchObject({ name: 'ActionError', message: 'No room is free.' })
     await expect(withSentences(refuse('TooManyGuests', { capacity: 2 }), sentences)).rejects.toMatchObject({ message: 'It sleeps 2.' })
+    // A refusal because of the user's role has a sentence whatever the request.
+    await expect(withSentences(() => Promise.reject(new ApiError(403, 'not_permitted', { permission: 'reception.write' })), sentences)).rejects.toMatchObject({ name: 'ActionError', message: 'Your role does not include this. Nothing was changed.' })
     // A refusal nobody wrote a sentence for is passed on as it is, and so is anything that is no refusal.
     await expect(withSentences(refuse('SomethingElse', {}), sentences)).rejects.toBeInstanceOf(ApiError)
     await expect(withSentences(refuse('toString', {}), sentences)).rejects.toBeInstanceOf(ApiError)

@@ -119,6 +119,60 @@ describe('the owner in an app where little is connected', () => {
   })
 })
 
+describe('people who hold narrower roles, as the server hands them out', () => {
+  const holding = (...grants: PersonaView['grants']) => createAccess({ ...OWNER, id: 'user-3', grants }, org, PACKS, NOTHING_OFF)
+  const labels = (who: ReturnType<typeof holding>, unitId: string) => who.navigation(unitId).flatMap((group) => group.items.map((item) => item.label))
+  const opensNothingAbove = (who: ReturnType<typeof holding>) => !who.canOpenGroup('portfolio') && !who.canOpenAdmin('organization') && !who.canOpenAdmin('modules')
+
+  it('gives the front office the reception\'s three screens at its hotel, and lands it on the front desk', () => {
+    const reception = holding({ roleId: 'front-office', at: 'hotel' })
+
+    expect(labels(reception, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms'])
+    expect(reception.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
+    expect(reception.home()).toBe('/unit/hotel/front-desk')
+    expect(reception.canOpenUnit('cafe')).toBe(false)
+    expect(reception.canOpenUnit('lobby')).toBe(false)
+    expect(opensNothingAbove(reception)).toBe(true)
+  })
+
+  it('gives housekeeping its board and nothing else', () => {
+    const housekeeper = holding({ roleId: 'housekeeping', at: 'hotel' })
+
+    expect(labels(housekeeper, 'hotel')).toEqual(['Housekeeping'])
+    expect(housekeeper.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
+    expect(housekeeper.home()).toBe('/unit/hotel/housekeeping')
+    expect(opensNothingAbove(housekeeper)).toBe(true)
+  })
+
+  it('gives a manager every screen of the venue, and of its outlets when the grant reaches them', () => {
+    const manager = holding({ roleId: 'general-manager', at: 'hotel', withOutlets: true })
+    const withoutOutlets = holding({ roleId: 'general-manager', at: 'hotel' })
+
+    expect(labels(manager, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping'])
+    expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu'])
+    expect(manager.canOpenUnit('cafe')).toBe(false)
+    expect(withoutOutlets.canOpenUnit('lobby')).toBe(false)
+    expect(manager.home()).toBe('/unit/hotel/front-desk')
+    expect(opensNothingAbove(manager)).toBe(true)
+  })
+
+  it('gives finance at a company the Portfolio and no screen of a venue', () => {
+    const finance = holding({ roleId: 'finance', at: 'company' })
+
+    expect(finance.canOpenGroup('portfolio')).toBe(true)
+    expect(finance.home()).toBe('/group')
+    expect(labels(finance, 'hotel')).toEqual([])
+    expect(finance.canOpenAdmin('organization')).toBe(false)
+  })
+
+  it('opens nothing for the account of a till\'s tablet, a role these screens do not have', () => {
+    const tablet = holding({ roleId: 'till-device', at: 'cafe' })
+
+    expect(tablet.canOpenUnit('cafe')).toBe(false)
+    expect(tablet.home()).toBe('/no-access')
+  })
+})
+
 describe('someone who holds no role', () => {
   const none = createAccess(STRANGER, org, PACKS, NOTHING_OFF)
 

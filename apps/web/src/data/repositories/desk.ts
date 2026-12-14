@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { ApiError, apiGet, apiPost } from '../api/http'
-import type { StaffPageResponse, StartedStaffSessionResponse, TillRegistersResponse } from '../api/types'
+import type { StaffNamesResponse, StartedStaffSessionResponse, TillRegistersResponse } from '../api/types'
 
 import { ActionError, withSentences } from './errors'
 
@@ -54,20 +54,14 @@ export function logOutOfDesk(unitId: string): void {
 /** Everyone logged in at any desk is forgotten: the signed-in user has changed. */
 export const forgetDeskOperators = (): void => useDeskStore.setState({ operators: {} })
 
-/** Everyone who works at the property, by name: who can take a payment. */
+/**
+ * Everyone who works at the property, by name: who can take a payment. The
+ * names and nothing else: whoever stands at a reception may not read staff
+ * records, and does not need them to be asked for a PIN.
+ */
 export async function listDeskStaff(unitId: string): Promise<DeskOperatorView[]> {
-  const staff: DeskOperatorView[] = []
-  let cursor: string | null = null
-  // A property has a handful of people; the limit is against a cursor that never ends.
-  for (let page = 0; page < 20; page += 1) {
-    const query = new URLSearchParams({ businessUnitId: unitId, limit: '200' })
-    if (cursor !== null) query.set('cursor', cursor)
-    const answer: StaffPageResponse = await apiGet<StaffPageResponse>(`/v1/staff?${query.toString()}`)
-    staff.push(...answer.staff.map((member) => ({ staffMemberId: member.id, name: member.name })))
-    if (answer.nextCursor === null) break
-    cursor = answer.nextCursor
-  }
-  return staff.sort((a, b) => a.name.localeCompare(b.name))
+  const answer = await apiGet<StaffNamesResponse>(`${unitPath(unitId)}/staff-names`)
+  return answer.items.map((member) => ({ staffMemberId: member.id, name: member.name })).sort((a, b) => a.name.localeCompare(b.name))
 }
 
 const time = (iso: unknown): string => (typeof iso === 'string' ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'a few minutes')

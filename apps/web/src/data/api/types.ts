@@ -34,6 +34,26 @@ export interface ModuleStatesResponse {
   modules: { key: string; alwaysOn: boolean; enabled: boolean; dependsOn: string[] }[]
 }
 
+/** GET /v1/me: who is signed in, and the roles they hold. */
+export interface MeResponse {
+  userId: string
+  tenantId: string
+  grants: {
+    /** Null only under the API's development bypass, which holds no grant. */
+    id: string | null
+    /** A role of the server (apps/api/src/access.ts). The ids are those of core/access, plus `till-device`. */
+    roleId: string
+    /** The place as GET /v1/organization names it: the group's id, a company's or a venue's. */
+    at: string
+    withOutlets: boolean
+  }[]
+}
+
+/** GET /v1/business-units/:unitId/staff-names: the people who work at a venue, by name, and nothing else about them. */
+export interface StaffNamesResponse {
+  items: { id: string; name: string }[]
+}
+
 /** GET /v1/staff. Only what this app reads of each staff member. */
 export interface StaffPageResponse {
   staff: { id: string; name: string }[]
