@@ -605,23 +605,32 @@ const TAX_EXEMPTION_WORDS: Readonly<Record<string, string>> = {
   'local-resident': 'Lives in this town',
 }
 
-const people = (count: number) => `${count} ${count === 1 ? 'person' : 'people'}`
+/** The bases on which nobody pays, as briefly as a bill's line can hold them; the keys are the server's. */
+const EXEMPTION_SHORT: Readonly<Record<string, string>> = {
+  'child-under-12': 'under 12',
+  disability: 'disability',
+  'disability-companion': 'companion',
+  work: 'work',
+  'school-trip': 'school trip',
+  'social-care': 'social care',
+  student: 'student',
+  'local-resident': 'lives here',
+}
 
 /**
- * "Tourist tax, 2 people, 1 at half (12 to 17); 1 exempt: child under 12".
- * Who pays nothing is named with the basis, as the invoice names it.
+ * "Tourist tax: 1 full, 1 half, 1 exempt (work)". Short, because it is a
+ * line of a table with the amount beside it; the invoice names each basis
+ * in full. A line nobody is exempt on and nobody pays half on says how many
+ * people pay: "Tourist tax, 2 people".
  */
 function touristTaxDescription(tax: GuestBillResponse['lines'][number]['touristTax']): string {
   if (tax === null) return 'Tourist tax'
   const full = tax.parts.filter((part) => !part.reduced).reduce((sum, part) => sum + part.persons, 0)
   const half = tax.parts.filter((part) => part.reduced).reduce((sum, part) => sum + part.persons, 0)
-  const paying = [...(full > 0 ? [people(full)] : []), ...(half > 0 ? [`${half} at half (12 to 17)`] : [])]
-  const exempt = tax.exempt.map((entry) => `${entry.persons} exempt: ${(EXEMPTION_WORDS[entry.basis] ?? entry.basis).toLowerCase()}`)
-  return ['Tourist tax', ...(paying.length > 0 ? [paying.join(', ')] : []), ...exempt].join(', ').replace(/, (\d+ exempt)/g, '; $1')
+  if (half === 0 && tax.exempt.length === 0) return `Tourist tax, ${full} ${full === 1 ? 'person' : 'people'}`
+  const exempt = tax.exempt.map((entry) => `${entry.persons} exempt (${EXEMPTION_SHORT[entry.basis] ?? entry.basis})`)
+  return `Tourist tax: ${[...(full > 0 ? [`${full} full`] : []), ...(half > 0 ? [`${half} half`] : []), ...exempt].join(', ')}`
 }
-
-/** The bases on which nobody pays, as a bill line names them; the keys are the server's. */
-const EXEMPTION_WORDS: Readonly<Record<string, string>> = { 'child-under-12': 'Child under 12', ...TAX_EXEMPTION_WORDS }
 
 /** From the API's bill to the view the screen reads. Exported for its test. */
 export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {

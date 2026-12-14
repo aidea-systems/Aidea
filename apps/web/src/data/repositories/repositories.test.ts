@@ -273,8 +273,9 @@ describe('a tourist tax line of a bill', () => {
           { basis: 'disability', persons: 1 },
         ],
       }),
-    ).toBe('Tourist tax, 1 person, 1 at half (12 to 17); 2 exempt: child under 12; 1 exempt: disability of 70 % or more')
-    expect(lineOf({ parts: [], exempt: [{ basis: 'work', persons: 1 }] })).toBe('Tourist tax; 1 exempt: staying for work')
+    ).toBe('Tourist tax: 1 full, 1 half, 2 exempt (under 12), 1 exempt (disability)')
+    expect(lineOf({ parts: [], exempt: [{ basis: 'work', persons: 1 }] })).toBe('Tourist tax: 1 exempt (work)')
+    expect(lineOf({ parts: [{ unitAmount: 133, persons: 2, reduced: false }], exempt: [] })).toBe('Tourist tax, 2 people')
   })
 })
 
