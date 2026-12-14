@@ -13,6 +13,7 @@ describe('telling the person at the till what went wrong', () => {
       [new ApiError(409, 'NoOpenShift'), text.problems.noOpenShift],
       [new ApiError(404, 'no_open_shift'), text.problems.noOpenShift],
       [new ApiError(403, 'module_not_enabled'), text.problems.tillOff],
+      [new ApiError(403, 'not_permitted', { error: 'not_permitted', permission: 'till.operate' }), text.problems.notPermitted],
       [new ApiError(409, 'TillNotSetUp'), text.problems.tillNotSetUp],
       [new ApiError(409, 'TillRegisterNotUsable'), text.problems.registerNotUsable],
       [new ApiError(409, 'StaffMemberHasNoOib'), text.problems.staffHasNoOib],

@@ -264,6 +264,7 @@ export const text = {
     sessionEnded: 'Vaša prijava je završila. Prijavite se ponovno.',
     tabletSignedOut: 'Ovaj tablet je odjavljen. Prijavite ga ponovno.',
     noOpenShift: 'Smjena na ovoj blagajni je zatvorena. Otvorite smjenu da biste mogli prodavati.',
+    notPermitted: 'Račun kojim je tablet prijavljen nema ovlasti za to. Obratite se vlasniku.',
     tillOff: 'Blagajna je isključena za ovaj objekt.',
     tablesOff: 'Stolovi su isključeni za ovaj objekt.',
     tabChanged: 'Na stol je u međuvremenu nešto dodano ili je nešto skinuto. Pogledajte stol ponovno pa naplatite.',

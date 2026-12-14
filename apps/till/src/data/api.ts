@@ -21,7 +21,7 @@ import type {
   RegistersResponse,
   Shift,
   StaffMember,
-  StaffPageResponse,
+  StaffNamesResponse,
   StartedStaffSession,
   Tab,
   TabChangeResponse,
@@ -68,13 +68,14 @@ export async function listRegisters(unitId: string): Promise<Register[]> {
 
 // --- Who is at the tablet --------------------------------------------------
 
-/** Everyone who works at the venue, by name. */
-export function listStaff(unitId: string): Promise<StaffMember[]> {
-  return fetchAllPages(async (cursor) => {
-    const page = await apiGet<StaffPageResponse>(`/v1/staff${pageQuery(cursor, { businessUnitId: unitId })}`)
-    // The route returns more about a person than a tablet should keep. Only the name goes on.
-    return { rows: page.staff.map(({ id, name }) => ({ id, name })), nextCursor: page.nextCursor }
-  })
+/**
+ * Everyone who works at the venue, by name. The route gives a name and an
+ * id and nothing else: a tablet on a counter has no business with staff
+ * records, and its account may not read them.
+ */
+export async function listStaff(unitId: string): Promise<StaffMember[]> {
+  const answer = await apiGet<StaffNamesResponse>(`${unitPath(unitId)}/staff-names`)
+  return answer.items.map(({ id, name }) => ({ id, name }))
 }
 
 /** Log in with a PIN. Answers with the session token, which is sent this once. */

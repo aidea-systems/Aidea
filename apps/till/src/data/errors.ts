@@ -23,6 +23,9 @@ export function describeProblem(error: unknown): string {
     case 'NoOpenShift':
     case 'no_open_shift':
       return p.noOpenShift
+    case 'not_permitted':
+      // The role of the account the tablet is signed in with does not include this (apps/api, ADR 0026).
+      return p.notPermitted
     case 'module_not_enabled':
       // The answer says which module is off: the till itself, or only the tables.
       return field(error.payload, 'moduleKey') === 'table-service' ? p.tablesOff : p.tillOff

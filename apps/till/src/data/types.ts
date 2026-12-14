@@ -29,14 +29,14 @@ export interface RegistersResponse {
   registers: Register[]
 }
 
-/** GET /v1/staff. Only the name is read: the tablet shows it and nothing else. */
+/** One of the people who work at the venue: the name the tablet shows, and the id it logs in with. */
 export interface StaffMember {
   id: string
   name: string
 }
-export interface StaffPageResponse {
-  staff: StaffMember[]
-  nextCursor: string | null
+/** GET .../staff-names */
+export interface StaffNamesResponse {
+  items: StaffMember[]
 }
 
 /** POST .../staff/:id/sessions */
