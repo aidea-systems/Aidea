@@ -147,3 +147,9 @@ Every policy now uses
     tenant_id = nullif(current_setting('app.current_tenant_id', true), '')::uuid
 
 and the `user_tenant_access` policy the same with `app.current_user_id`. Existing policies were converted by migration `0016_rls_policies_tolerate_empty_guc` (financial) and `0001_rls_policy_tolerates_empty_guc` (org). `apps/api/test/rls-policies.integration.test.ts` checks every policy in the `app` schema, across modules, and checks that a reused connection sees no rows outside a tenant transaction.
+
+## The `roles` array carries nothing (added 2026-12-14)
+
+This ADR put a `roles` array on `app.user_tenant_access` and on `TenantContext`, for an authorization layer to read later. That layer exists now (ADR 0026) and does not read it: a flat list per tenant cannot say "manager at this venue, staff at that one". What a user may do is in `app.access_grants`, a role at a place, read on every request.
+
+The column and the field stay, so that nothing built on the context changes. Nothing may decide anything from them. The access row keeps its one job, which is this ADR's: it says which tenant a user may enter.

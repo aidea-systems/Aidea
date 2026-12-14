@@ -15,6 +15,7 @@ The prose model for the `org` module. Code implements this document; when they d
 - **Preset** - one per industry: the modules switched on when a business unit of that industry is created. Implemented.
 - **StaffMember** - a person who works at one or more business units and identifies themselves with a PIN. Implemented.
 - **StaffSession** - a staff member logged in at a business unit, from a PIN check until log-out. Implemented.
+- **AccessGrant** - a role a signed-in user holds at a place in the organisation: the group, a company or a venue. Implemented.
 
 ---
 
@@ -215,6 +216,60 @@ The prose model for the `org` module. Code implements this document; when they d
 
 ---
 
+## AccessGrant
+
+**Purpose.** Says what a signed-in user may do, and where. A grant is a role at a place: "Front office at Hotel Dunav", "Owner at the group". It is the frontend's model (`apps/web/src/core/access`), which decides what the screens show; the server holds the grants and enforces them. ADR 0026 has the decisions; read it before changing anything here.
+
+A grant is about a sign-in account. A staff member who identifies themselves with a PIN is not a user and holds no grants.
+
+**Fields** (`app.access_grants`).
+
+- `id` - UUID. `AccessGrantId` in `@bi/core`.
+- `tenant_id` - tenant scope.
+- `user_id` - the sign-in account, an id of Supabase Auth. No foreign key, like every reference into Supabase's schema.
+- `role_id` - the role's id, e.g. `front-office`. The database checks only its shape (lower-case kebab-case, paired with `ROLE_ID_PATTERN`). Which ids name a role is decided by the list in `apps/api`, so the service checks the id against the list it is handed.
+- `place_kind` - `group`, `company` or `unit` (paired with `GRANT_PLACE_KINDS`).
+- `legal_entity_id` - the company, for a grant at a company. Null otherwise.
+- `business_unit_id` - the venue, for a grant at a venue. Null otherwise.
+- `with_outlets` - for a grant at a venue: whether it also reaches the venue's outlets. False for the other kinds.
+- `granted_at`, `granted_by` - when and by whom. `SYSTEM_ACTOR_ID` for the migration, the seed and the command that adds a person.
+- `revoked_at`, `revoked_by` - null while the grant stands; both set when it is taken back.
+- `created_at`, `updated_at`.
+
+**Why no `is_active`.** A grant stands or was taken back, once. Handing the same role out again is a new grant with its own who and when, so the table is its own history. A deliberate carve-out from ADR 0009's column set, like StaffSession; the no-delete rule itself applies.
+
+**What a grant reaches.**
+
+- At the group: every company and every venue.
+- At a company: every venue of that company, outlets included.
+- At a venue: that venue; its outlets only with `with_outlets`.
+
+`grantReachesUnit` and `grantReachesCompany` (pure, `domain/access-grant.ts`) are this rule. It is the frontend's `grantApplies`; keep the two alike. A grant at a venue reaches no company: a question asked about a company (figures that belong to no venue) needs a grant at the company or the group.
+
+**Invariants.**
+
+- A user holds a role at a place at most once at a time: one standing grant per user, role and place. Enforced by three partial unique indexes, one per kind of place.
+- The place is in the grant's tenant. The foreign keys do not go through RLS, so the service looks the company or venue up inside the caller's tenant.
+- A grant at a venue that is an outlet cannot be `with_outlets`: outlets are one level deep.
+- A standing grant changes in one way only: it is taken back. A grant taken back does not change at all. The application roles may insert, and may update the two revocation columns and `updated_at`; a trigger refuses any change to a row that is already revoked.
+- **The last grant at the group whose role may manage access cannot be taken back.** Otherwise an organisation could leave itself with nobody able to hand out a role.
+- Grants are never deleted.
+
+**Operations.**
+
+- `grantRole(db, deps, { userId, roleId, place })` - hands a role out. The role must be in the list (`UnknownRole`); the company or venue must exist in the tenant (`PlaceNotFound`) and be active (`PlaceInactive`). A grant the user already holds is returned as it is, so the call is safe to repeat. `deps` are `{ roles, legalEntities }`.
+- `revokeGrant(db, deps, { id })` - takes it back. Unknown: `GrantNotFound`. Already taken back: returned as it is. The last one that manages access at the group: `LastAccessManager`.
+- Both take one advisory lock per tenant (`org.access_grants:<tenant>`), so two changes are made one after the other and the last-manager rule cannot be raced.
+- `listStandingGrantsOfUser(tx, userId)` - what the API's check reads on every request.
+
+Neither operation checks that the user exists or may enter the tenant. That is the access row's job (`app.user_tenant_access`, ADR 0010): a grant without it is unreachable, and access without a grant opens nothing.
+
+**Roles.** `org` does not know which roles exist or what they allow. It is handed `AccessRoles` (`has(roleId)`, `managesAccess(roleId)`) by the composition root, as it is handed the presets: a role names permissions in modules that depend on `org`. The list is `apps/api/src/access.ts`.
+
+**What it does not do yet.** No route hands out or takes back a grant; a command and the seed do (ADR 0026, decision 10). A user has no name here. Both arrive with Administration > Users.
+
+---
+
 ## How org relates to other modules
 
 - **financial.** `business_units.legal_entity_id` is a foreign key to `app.legal_entities`. That direction is allowed because `org` declares `financial` as a dependency (ADR 0018). To check that the legal entity exists and is active, `org` calls `LegalEntityLookup` from `@bi/financial-api`; it never reads financial's tables itself. This is the first call between modules and the pattern for the ones that follow: the caller passes its open tenant transaction, and the composition root supplies the implementation.
@@ -246,6 +301,8 @@ Name, city and address are trimmed at this boundary. A city or address that is e
   - `legalEntities` - the companies, sorted by name: `id`, `name`, `oib`, `isActive`.
   - `businessUnits` - in tree order: legal entity by legal entity, each top-level unit by name, and directly after it its outlets by name. Each has `id`, `legalEntityId`, `parentUnitId`, `name`, `industry`, `city`, `address`, `businessDayStartHour`, `isActive`.
 
+  **Only what the caller reaches is listed** (ADR 0026): the venues a grant of theirs reaches, the companies those belong to, and the group. A venue reached as an outlet brings its parent with it, as a name to stand under; reaching the outlet does not open the parent.
+
   Everything active is listed. Something inactive is listed only where a listed node refers to it: a closed unit that still has an open outlet, a legal entity that still has a listed unit. So every `legalEntityId` and `parentUnitId` in the answer names a node that is also in it. Deactivated units are otherwise found with `GET /v1/business-units?includeInactive=true`.
 
 Staff:
@@ -261,6 +318,14 @@ Staff:
 - `GET /v1/business-units/:unitId/staff-sessions/current` - who is logged in, for the token in the header `x-staff-session`. `403 staff_session_not_valid` when the token names no valid session; never `401`, for the reason above.
 - `POST /v1/business-units/:unitId/staff-sessions/end` - log out the session in the header. Always `204`.
 
+- `GET /v1/business-units/:unitId/staff-names` - the active staff assigned to the venue, by name: `{ items: [{ id, name }] }` and nothing else. It is what a till or a reception lists before a PIN is asked for, so that neither needs to read staff records.
+
 No response ever contains a PIN or its hash.
+
+Access:
+
+- `GET /v1/me` - who the caller is and what they hold: `{ userId, tenantId, grants: [{ id, roleId, at, withOutlets }] }`. `at` is the id of the place as `GET /v1/organization` names it: the group's id, a company's or a venue's. The web app builds its access rules from this answer.
+
+**The access check.** Every authenticated route is listed in one table, `apps/api/src/http/route-access.ts`, with the permission it asks and where: at the venue in its path, at the group, anywhere (the route then returns only what the caller reaches), or nothing but being signed in. A route missing from the table, or a line that names no route, stops the process from starting. The check runs before the handler and before the module guard: it reads the caller's standing grants, and for a route asked at a venue the venue itself. It answers `400` for a venue id that is not a UUID, `404 business_unit_not_found`, and `403 not_permitted` with the permission's name. Roles and their permissions are in `apps/api/src/access.ts`; ADR 0026 says why they are there and not here.
 
 **The module guard.** Routes of a switchable module sit under `/v1/business-units/:unitId/<module>/...` and are registered with the guard for that module. Before the handler runs, the guard answers `404 business_unit_not_found` when the unit does not exist in the caller's tenant and `403 module_not_enabled` when the module is off for it; otherwise it attaches the business unit to the request. The check runs in its own short transaction ahead of the handler's, so a switch flipped in between is not seen until the next request.
