@@ -107,8 +107,10 @@ async function main(): Promise<void> {
     process.env.BI_NEW_USER_PASSWORD || undefined,
     { resetPassword: false },
   );
-  await allowIntoTenant(serviceDb, userId, tenantId);
+  // The role first: if it is refused (no such venue, say), the person is
+  // not left able to enter a tenant in which they hold nothing.
   const grant = await giveRole(userDb, tenantId, userId, roleId, place);
+  await allowIntoTenant(serviceDb, userId, tenantId);
 
   console.info(
     `${email}: account ${created ? 'created' : 'already existed'}; may enter "${tenantName}"; holds "${roleId}" at ${values.at}${
