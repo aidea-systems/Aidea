@@ -280,3 +280,37 @@ export {
   readHousekeepingTask,
   startHousekeepingTask,
 } from './services/housekeeping.js';
+
+// The guests of a stay (ADR 0027). All of a guest is personal data:
+// never log one.
+export { stayGuests } from './infrastructure/db/tables/stay-guests.js';
+export { COUNTRIES, EU_MEMBERS, isCountryCode } from './domain/countries.js';
+export {
+  DOCUMENT_NUMBER_MAX_LENGTH,
+  DOCUMENT_TYPES,
+  type DocumentType,
+  GUEST_ADDRESS_MAX_LENGTH,
+  GUEST_CITY_MAX_LENGTH,
+  GUEST_NAME_MAX_LENGTH,
+  GUEST_SEXES,
+  type GuestParticulars,
+  type GuestSex,
+  type InvalidGuestError,
+  MAX_GUESTS_PER_STAY,
+  type StayGuest,
+  TAX_EXEMPTIONS,
+  type TaxExemption,
+  type UpdatableStayGuestFields,
+  ageOn,
+} from './domain/stay-guest.js';
+export {
+  type GuestsOfStay,
+  type StayGuestNotFoundError,
+  type StayToRegister,
+  type WriteStayGuestError,
+  addStayGuest,
+  listStayGuests,
+  readStaysToRegister,
+  removeStayGuest,
+  updateStayGuest,
+} from './services/stay-guests.js';

@@ -43,6 +43,13 @@
       "when": 1797090000000,
       "tag": "0005_housekeeping_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797250440723,
+      "tag": "0006_stay_guests",
+      "breakpoints": true
     }
   ]
 }

@@ -472,6 +472,34 @@ export async function listFrontDesk(
 }
 
 /**
+ * The stays whose guests may still have to be entered or reported: every
+ * stay that is in the house, and those checked out at or after `since`.
+ * The one that checked in first comes first: it is closest to the day
+ * the law gives.
+ */
+export async function listStaysSince(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  since: Date,
+): Promise<ReservationDetails[]> {
+  const rows = await selectDetails(tx)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        or(
+          eq(roomReservations.status, 'in-house'),
+          and(
+            eq(roomReservations.status, 'checked-out'),
+            gte(roomReservations.checkedOutAt, since),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(roomReservations.checkedInAt), asc(roomReservations.number));
+  return rows.map(toDetails);
+}
+
+/**
  * The moments of every check-in and check-out of a business unit at or
  * after `since`. The caller counts those that fall on the venue's day:
  * which moment belongs to which calendar date is the time zone's

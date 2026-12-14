@@ -10,6 +10,7 @@ import type {
   RoomTypeId,
   StaffMemberId,
   StayChargeId,
+  StayGuestId,
   StayInvoiceId,
   TaxClassId,
 } from '@bi/core';
@@ -36,3 +37,4 @@ export const taxClassIdColumn = brandedIdColumn<TaxClassId>();
 export const accountIdColumn = brandedIdColumn<AccountId>();
 export const receiptIdColumn = brandedIdColumn<ReceiptId>();
 export const staffMemberIdColumn = brandedIdColumn<StaffMemberId>();
+export const stayGuestIdColumn = brandedIdColumn<StayGuestId>();

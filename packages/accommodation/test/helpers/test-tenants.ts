@@ -37,6 +37,7 @@ export async function cleanupAccommodationTestData(superuserDb: Database): Promi
   const tenantList = `('${ACC_TENANT_A}', '${ACC_TENANT_B}')`;
   await superuserDb.transaction(async (tx) => {
     for (const table of [
+      'stay_guests',
       'stay_invoices',
       'stay_bill_lines',
       'stay_charges',
