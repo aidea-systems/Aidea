@@ -24,10 +24,13 @@ import type {
   SetRoomHousekeepingStatusError,
   SetRoomOutOfOrderError,
   StartHousekeepingTaskError,
+  StayGuestNotFoundError,
   UpdateRatePlanError,
   UpdateRoomError,
   UpdateRoomTypeError,
+  WriteStayGuestError,
 } from '@bi/accommodation';
+import type { StayGuestId } from '@bi/core';
 import type { Database } from '@bi/db';
 import type { FastifyReply, preHandlerAsyncHookHandler } from 'fastify';
 import { bigintToSafeNumber } from '../../serialize/bigint.js';
@@ -77,7 +80,10 @@ export type AccommodationError =
   | AssignHousekeepingTaskError
   | StartHousekeepingTaskError
   | CompleteHousekeepingTaskError
-  | InspectHousekeepingTaskError;
+  | InspectHousekeepingTaskError
+  | WriteStayGuestError
+  | StayGuestNotFoundError
+  | { kind: 'DocumentNumberErased'; id: StayGuestId };
 
 /**
  * The status each error answers with, and for "not found" its
@@ -102,6 +108,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   StayChargeNotFound: { status: 404, error: 'stay_charge_not_found' },
   StayInvoiceNotFound: { status: 404, error: 'stay_invoice_not_found' },
   HousekeepingTaskNotFound: { status: 404, error: 'housekeeping_task_not_found' },
+  StayGuestNotFound: { status: 404, error: 'stay_guest_not_found' },
   TaxClassNotFound: { status: 404, error: 'tax_class_not_found' },
 
   NegativeRate: { status: 400 },
@@ -112,6 +119,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   InvalidTouristTax: { status: 400 },
   InvalidCancellationReason: { status: 400 },
   InvalidIssue: { status: 400 },
+  InvalidGuest: { status: 400 },
 
   RoomTypeNameAlreadyExists: { status: 409 },
   CannotUpdateInactiveRoomType: { status: 409 },
@@ -157,6 +165,10 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   HousekeepingTaskNotOpen: { status: 409 },
   HousekeepingTaskNotFinished: { status: 409 },
   StaffMemberNotAtVenue: { status: 409 },
+  GuestsNotAllowed: { status: 409 },
+  StayIsFull: { status: 409 },
+  GuestAlreadyOnStay: { status: 409 },
+  DocumentNumberErased: { status: 409 },
   // The till's refusals are answered by the routes, as the till's own
   // routes answer them; these lines are for the table's completeness.
   ReceiptRefused: { status: 409 },

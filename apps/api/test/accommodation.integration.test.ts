@@ -27,6 +27,7 @@ const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
 
 // Ten in the morning in Zagreb on 10 December 2026. The app's clock is this, fixed.
 const NOW = new Date('2026-12-10T09:00:00.000Z');
+const UNKNOWN_ID = '00000000-0000-0000-0000-000000099999';
 
 let app: FastifyInstance;
 let serviceDb: Database;
@@ -49,6 +50,7 @@ let flexible: string;
 async function cleanupTestData(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
     for (const table of [
+      'stay_guests',
       'stay_invoices',
       'stay_bill_lines',
       'stay_charges',
@@ -1615,5 +1617,184 @@ describe('the guest’s bill', () => {
       expect([paid.status, paid.body.balance]).toEqual([201, 0]);
       expect((await get('unpaid-stays')).body).toEqual({ stays: [] });
     });
+  });
+});
+
+describe('the guests of a stay', () => {
+  const reservationId = async (overrides: Json = {}) =>
+    String(
+      (
+        await created(
+          rooms(hotel, 'reservations'),
+          stay({ arrival: '2026-12-10', departure: '2026-12-12', ...overrides }),
+        )
+      ).id,
+    );
+  const ana = (overrides: Json = {}): Json => ({
+    givenName: 'Ana',
+    surname: 'Anić',
+    sex: 'female',
+    dateOfBirth: '1988-05-02',
+    countryOfBirth: 'HRV',
+    cityOfBirth: 'Osijek',
+    citizenship: 'HRV',
+    countryOfResidence: 'DEU',
+    cityOfResidence: 'München',
+    documentType: 'passport',
+    documentNumber: 'P1234567',
+    ...overrides,
+  });
+
+  it('offers what a form needs: every country by its two codes, and the closed lists', async () => {
+    const options = await get('guest-options');
+
+    expect(options.status).toBe(200);
+    const countries = options.body.countries as Json[];
+    expect(countries).toHaveLength(249);
+    expect(countries.find((country) => country.code === 'HRV')).toEqual({
+      code: 'HRV',
+      alpha2: 'HR',
+    });
+    expect(options.body).toMatchObject({
+      sexes: ['female', 'male'],
+      documentTypes: ['identity-card', 'passport', 'other'],
+    });
+    expect(options.body.taxExemptions).toContain('disability');
+  });
+
+  it('enters, corrects and removes a guest, and says each time who is still missing', async () => {
+    const id = await reservationId();
+    expect((await get(`reservations/${id}/guests`)).body).toEqual({
+      guests: [],
+      expected: 2,
+      missing: 2,
+    });
+
+    // Typed as a reception types: spaces around, a country in small letters.
+    const added = await post(
+      `reservations/${id}/guests`,
+      ana({ surname: '  Anić ', citizenship: 'hrv', residenceAddress: ' Hauptstraße 5 ' }),
+    );
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ expected: 2, missing: 1 });
+    const guestId = String(added.body.guestId);
+    expect((added.body.guests as Json[])[0]).toEqual({
+      id: guestId,
+      ...ana({ residenceAddress: 'Hauptstraße 5' }),
+      documentErasedAt: null,
+      taxExemption: null,
+    });
+
+    const corrected = await call(
+      'PATCH',
+      tokenA,
+      rooms(hotel, `reservations/${id}/guests/${guestId}`),
+      {
+        surname: 'Anić-Horvat',
+        taxExemption: 'work',
+      },
+    );
+    expect(corrected.status).toBe(200);
+    expect((corrected.body.guests as Json[])[0]).toMatchObject({
+      surname: 'Anić-Horvat',
+      taxExemption: 'work',
+      givenName: 'Ana',
+    });
+
+    const removed = await post(`reservations/${id}/guests/${guestId}/remove`);
+    expect([removed.status, removed.body]).toEqual([200, { guests: [], expected: 2, missing: 2 }]);
+  });
+
+  it('refuses what cannot be, naming the field and never repeating what was sent', async () => {
+    const id = await reservationId();
+    const cases: [Json, number, string, string?][] = [
+      [ana({ sex: 'other' }), 400, 'invalid_body'],
+      [ana({ dateOfBirth: '1988-02-30' }), 400, 'invalid_body'],
+      [ana({ documentNumber: '   ' }), 400, 'invalid_body'],
+      [ana({ nickname: 'Anči' }), 400, 'invalid_body'],
+      [ana({ citizenship: 'XXX' }), 400, 'InvalidGuest', 'citizenship'],
+      [ana({ dateOfBirth: '2031-01-01' }), 400, 'InvalidGuest', 'dateOfBirth'],
+    ];
+    for (const [body, status, error, field] of cases) {
+      const res = await post(`reservations/${id}/guests`, body);
+      expect([JSON.stringify(body), res.status, res.body.error, res.body.field]).toEqual([
+        JSON.stringify(body),
+        status,
+        error,
+        field,
+      ]);
+      // A refusal carries no particular of the person.
+      expect(JSON.stringify(res.body)).not.toMatch(/P1234567|Osijek|1988-02-30|Anči/);
+    }
+
+    const first = await post(`reservations/${id}/guests`, ana());
+    const twice = await post(`reservations/${id}/guests`, ana({ givenName: 'Anna' }));
+    expect([twice.status, twice.body.error, twice.body.guestId]).toEqual([
+      409,
+      'GuestAlreadyOnStay',
+      first.body.guestId,
+    ]);
+  });
+
+  it('answers 404 for a stay or a guest that is not there, and 409 for a cancelled reservation', async () => {
+    const id = await reservationId();
+    const other = await reservationId({ arrival: '2026-12-15', departure: '2026-12-16' });
+    const guestId = String((await post(`reservations/${id}/guests`, ana())).body.guestId);
+    await post(`reservations/${other}/cancel`);
+
+    const answers = [
+      await get(`reservations/${UNKNOWN_ID}/guests`),
+      await post(`reservations/${UNKNOWN_ID}/guests`, ana()),
+      await call('PATCH', tokenA, rooms(hotel, `reservations/${id}/guests/${UNKNOWN_ID}`), {
+        surname: 'X',
+      }),
+      await post(`reservations/${other}/guests/${guestId}/remove`),
+      await post(`reservations/${other}/guests`, ana()),
+      await call('PATCH', tokenA, rooms(hotel, `reservations/${id}/guests/nope`), {}),
+    ];
+
+    expect(answers.map((res) => [res.status, res.body.error])).toEqual([
+      [404, 'reservation_not_found'],
+      [404, 'reservation_not_found'],
+      [404, 'stay_guest_not_found'],
+      [409, 'GuestsNotAllowed'],
+      [409, 'GuestsNotAllowed'],
+      [400, 'invalid_stay_guest_id'],
+    ]);
+  });
+
+  it('lists a stay as to register from check-in until its guests are all entered', async () => {
+    const id = await reservationId();
+    expect((await get('stays-to-register')).body).toEqual({ stays: [] });
+
+    await post(`reservations/${id}/check-in`);
+    const waiting = await get('stays-to-register');
+    expect(waiting.body.stays).toMatchObject([
+      {
+        reservationId: id,
+        guestName: 'Ana Anić',
+        roomNumber: '101',
+        status: 'in-house',
+        expected: 2,
+        entered: 0,
+        missing: 2,
+      },
+    ]);
+
+    await post(`reservations/${id}/guests`, ana());
+    await post(
+      `reservations/${id}/guests`,
+      ana({ givenName: 'Ivan', sex: 'male', documentNumber: 'P7' }),
+    );
+    expect((await get('stays-to-register')).body).toEqual({ stays: [] });
+  });
+
+  it('shows another tenant nothing of a stay and its guests', async () => {
+    const id = await reservationId();
+    await post(`reservations/${id}/guests`, ana());
+
+    const theirs = await call('GET', tokenB, rooms(hotel, `reservations/${id}/guests`));
+
+    expect(theirs.status).toBe(404);
   });
 });

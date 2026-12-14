@@ -1,6 +1,7 @@
 import {
   type BillSettings,
   type GuestBillOfStay,
+  type GuestsOfStay,
   type HousekeepingBoard,
   type HousekeepingBoardTask,
   type RatePlan,
@@ -9,7 +10,9 @@ import {
   type Room,
   type RoomBoardEntry,
   type RoomType,
+  type StayGuest,
   type StayInvoice,
+  type StayToRegister,
   type UnpaidStay,
   formatReservationCode,
   nightsOf,
@@ -372,5 +375,57 @@ export function serializeHousekeepingBoard(board: HousekeepingBoard): Record<str
       open: person.open,
       finished: person.finished,
     })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The guests of a stay. All of it is personal data.
+// ---------------------------------------------------------------------------
+
+/** A guest as the reception reads them back. The document number is `null` once it has been erased. */
+export function serializeStayGuest(guest: StayGuest): Record<string, unknown> {
+  return {
+    id: guest.id,
+    givenName: guest.givenName,
+    surname: guest.surname,
+    sex: guest.sex,
+    dateOfBirth: calendar(guest.dateOfBirth),
+    countryOfBirth: guest.countryOfBirth,
+    cityOfBirth: guest.cityOfBirth,
+    citizenship: guest.citizenship,
+    countryOfResidence: guest.countryOfResidence,
+    cityOfResidence: guest.cityOfResidence,
+    residenceAddress: guest.residenceAddress,
+    documentType: guest.documentType,
+    documentNumber: guest.documentNumber,
+    documentErasedAt: iso(guest.documentErasedAt),
+    taxExemption: guest.taxExemption,
+  };
+}
+
+export function serializeGuestsOfStay(stay: GuestsOfStay): Record<string, unknown> {
+  return {
+    guests: stay.guests.map(serializeStayGuest),
+    expected: stay.expected,
+    missing: stay.missing,
+  };
+}
+
+/** A stay whose guests are not all entered: which stay, and how many are missing. No guest is in it. */
+export function serializeStayToRegister(stay: StayToRegister): Record<string, unknown> {
+  const r = stay.details.reservation;
+  return {
+    reservationId: r.id,
+    code: formatReservationCode(r.number),
+    guestName: r.guestName,
+    roomNumber: stay.details.roomNumber,
+    status: r.status,
+    arrival: calendar(r.arrival),
+    departure: calendar(r.departure),
+    checkedInAt: iso(r.checkedInAt),
+    checkedOutAt: iso(r.checkedOutAt),
+    expected: stay.expected,
+    entered: stay.entered,
+    missing: stay.missing,
   };
 }

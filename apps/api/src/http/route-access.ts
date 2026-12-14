@@ -253,6 +253,14 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`POST ${U}/accommodation/rooms/:id/return-to-service`]: unit('reception.write'),
   [`GET ${U}/accommodation/unpaid-stays`]: unit('reception.read'),
 
+  // accommodation: the people of a stay, with what their documents say.
+  [`GET ${U}/accommodation/guest-options`]: unit('reception.read'),
+  [`GET ${U}/accommodation/reservations/:id/guests`]: unit('reception.read'),
+  [`POST ${U}/accommodation/reservations/:id/guests`]: unit('reception.write'),
+  [`PATCH ${U}/accommodation/reservations/:id/guests/:guestId`]: unit('reception.write'),
+  [`POST ${U}/accommodation/reservations/:id/guests/:guestId/remove`]: unit('reception.write'),
+  [`GET ${U}/accommodation/stays-to-register`]: unit('reception.read'),
+
   // accommodation: the cleaning board. No guest's name is on it.
   [`GET ${U}/accommodation/housekeeping`]: unit('housekeeping.read'),
   [`POST ${U}/accommodation/housekeeping/tasks/:id/assign`]: unit('housekeeping.write'),
