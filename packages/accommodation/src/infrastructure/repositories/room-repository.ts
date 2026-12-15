@@ -185,6 +185,12 @@ export async function listRoomsOfUnit(
   return rows.map(rowToRoom);
 }
 
+/** Every business unit of the tenant that has a room, active or not. */
+export async function listUnitsWithRooms(tx: TenantTx): Promise<BusinessUnitId[]> {
+  const rows = await tx.selectDistinct({ id: rooms.businessUnitId }).from(rooms);
+  return rows.map((row) => row.id);
+}
+
 /**
  * Set how clean a room is. **The caller holds the venue's booking
  * lock**: whether a guest can go into a room is decided from this.

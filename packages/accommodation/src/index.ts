@@ -341,3 +341,6 @@ export {
   reportGuestsAfterCommit,
   retryGuestReports,
 } from './services/guest-reports.js';
+
+export { type RoomNights, countRoomNights } from './domain/room-nights.js';
+export { readRoomNights } from './services/room-nights.js';

@@ -28,6 +28,7 @@ import {
   LEFT_UNPAID_KEY,
   type Reservation,
   type ReservationStatus,
+  parseReservationStatus,
   rowToReservation,
 } from '../../domain/reservation.js';
 import { roomRatePlans } from '../db/tables/room-rate-plans.js';
@@ -497,6 +498,49 @@ export async function listStaysSince(
     )
     .orderBy(asc(roomReservations.checkedInAt), asc(roomReservations.number));
   return rows.map(toDetails);
+}
+
+/**
+ * The stays of a business unit that may have a night from `from` to
+ * `to`: every one in the house, and those checked out at or after the
+ * day before `from` that arrived by `to`. The caller counts the nights
+ * (`countRoomNights`); a few too many here cost nothing.
+ */
+export async function listStaysTouching(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  from: Date,
+  to: Date,
+): Promise<
+  {
+    status: Reservation['status'];
+    arrival: Date;
+    departure: Date;
+    checkedOutAt: Date | null;
+  }[]
+> {
+  const rows = await tx
+    .select({
+      status: roomReservations.status,
+      arrival: roomReservations.arrival,
+      departure: roomReservations.departure,
+      checkedOutAt: roomReservations.checkedOutAt,
+    })
+    .from(roomReservations)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        lte(roomReservations.arrival, to),
+        or(
+          eq(roomReservations.status, 'in-house'),
+          and(
+            eq(roomReservations.status, 'checked-out'),
+            gte(roomReservations.checkedOutAt, new Date(from.getTime() - 86_400_000)),
+          ),
+        ),
+      ),
+    );
+  return rows.map((row) => ({ ...row, status: parseReservationStatus(row.status) }));
 }
 
 /**

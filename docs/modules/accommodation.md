@@ -132,6 +132,15 @@ A guest's name is not on the board.
 
 **Someone's own rooms** (`readMyHousekeepingTasks`, ADR 0026, decision 17): of the board's tasks, those given to one staff member that are still to do, and those of theirs finished today by the venue's date. Each as the board shows it. `startHousekeepingTask` and `completeHousekeepingTask` take an optional `assignedTo`: given, a task that is not given to that staff member is `HousekeepingTaskNotFound`. Which staff member a signed-in user is, accommodation does not know; the API says.
 
+## Room nights
+
+**Purpose.** How much of what a hotel can sell was used: the owner's overview shows it as the hotel's utilization (`readRoomNights`, `countRoomNights`; docs/architecture.md, "The owner's overview"). Stored nowhere; worked out each time it is read.
+
+- **Stayed** are, for a range of nights, the nights stays were charged for (`nightsCharged`): a stay that was checked in, up to the night of its check-out (at least one), or up to tonight for a guest still in the house. A cancellation and a no-show count nothing.
+- **Available** are, for each night of the range, the venue's rooms not deactivated by then.
+- **Not taken off**: nights a room was out of order, because only a room's present state is recorded (backlog), and the nights before a room was created, because a hotel's rooms are set up once, when it starts to use the system.
+- Each venue's dates are its own: today and the night of a check-out are read in its time zone.
+
 ## RatePlan
 
 **Purpose.** A named way the price of a night differs from the room type's: "With breakfast", "Non-refundable".
