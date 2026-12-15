@@ -367,6 +367,8 @@ export type StayToRegister = {
   readonly missing: number;
   /** Reports due and not accepted: arrivals, and departures once the stay has ended. */
   readonly pendingReports: number;
+  /** Of those, the reports that were tried and not accepted. */
+  readonly refusedReports: number;
 };
 
 /**
@@ -392,6 +394,7 @@ export async function readStaysToRegister(
         standing: 0,
         arrivalsOpen: 0,
         departuresOpen: 0,
+        refused: 0,
       };
       // Every stay listed has been checked in; a departure is due only once it has ended.
       const departures = details.reservation.checkedOutAt === null ? 0 : of.departuresOpen;
@@ -401,6 +404,7 @@ export async function readStaysToRegister(
         entered: of.standing,
         missing: Math.max(0, expected - of.standing),
         pendingReports: of.arrivalsOpen + departures,
+        refusedReports: of.refused,
       };
     })
     .filter((stay) => stay.missing > 0 || stay.pendingReports > 0);

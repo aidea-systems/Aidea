@@ -16,6 +16,7 @@ import {
   gt,
   gte,
   inArray,
+  lt,
   lte,
   max,
   notInArray,
@@ -498,6 +499,30 @@ export async function listStaysSince(
     )
     .orderBy(asc(roomReservations.checkedInAt), asc(roomReservations.number));
   return rows.map(toDetails);
+}
+
+/**
+ * The arrival dates of the reservations of a business unit that are
+ * still expected (`booked`, `confirmed`) although their arrival is
+ * before `today`: nobody checked them in or marked them a no-show.
+ */
+export async function listOverdueArrivals(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  today: Date,
+): Promise<Date[]> {
+  const rows = await tx
+    .select({ arrival: roomReservations.arrival })
+    .from(roomReservations)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        inArray(roomReservations.status, [...EXPECTED_STATUSES]),
+        lt(roomReservations.arrival, today),
+      ),
+    )
+    .orderBy(asc(roomReservations.arrival));
+  return rows.map((row) => row.arrival);
 }
 
 /**

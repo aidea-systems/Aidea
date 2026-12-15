@@ -344,3 +344,8 @@ export {
 
 export { type RoomNights, countRoomNights } from './domain/room-nights.js';
 export { readRoomNights } from './services/room-nights.js';
+export {
+  type AccommodationFindings,
+  REGISTER_WITHIN_MS,
+  readAccommodationFindings,
+} from './services/read-accommodation-findings.js';

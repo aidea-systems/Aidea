@@ -147,13 +147,17 @@ export async function reopenArrivalReport(tx: TenantTx, id: StayGuestId): Promis
 export async function countGuestsAndReports(
   tx: TenantTx,
   businessUnitId: BusinessUnitId,
-): Promise<Map<string, { standing: number; arrivalsOpen: number; departuresOpen: number }>> {
+): Promise<
+  Map<string, { standing: number; arrivalsOpen: number; departuresOpen: number; refused: number }>
+> {
   const rows = await tx
     .select({
       reservationId: stayGuests.reservationId,
       standing: sql<number>`count(*)::int`,
       arrivalsOpen: sql<number>`count(*) filter (where ${stayGuests.arrivalReportedAt} is null)::int`,
       departuresOpen: sql<number>`count(*) filter (where ${stayGuests.departureReportedAt} is null)::int`,
+      // A report tried and not accepted: the register said no, or could not be reached.
+      refused: sql<number>`(count(*) filter (where ${stayGuests.arrivalReportedAt} is null and ${stayGuests.arrivalReportError} is not null) + count(*) filter (where ${stayGuests.departureReportedAt} is null and ${stayGuests.departureReportError} is not null))::int`,
     })
     .from(stayGuests)
     .where(and(eq(stayGuests.businessUnitId, businessUnitId), isNull(stayGuests.removedAt)))
@@ -165,6 +169,7 @@ export async function countGuestsAndReports(
         standing: row.standing,
         arrivalsOpen: row.arrivalsOpen,
         departuresOpen: row.departuresOpen,
+        refused: row.refused,
       },
     ]),
   );
