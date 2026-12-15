@@ -50,6 +50,27 @@ The overview is the point of the product: every business an owner runs, side by 
 
 Because it reads only the ledger, anything that posts appears in it: a till today, a connector or another module later, with no change to the overview.
 
+## Exceptions
+
+`GET /v1/exceptions` is the owner's second look across the group: what in the records needs someone's attention now. Like the overview it belongs to no module. The API app asks each module that has findings for those of one venue (`readTillFindings` in `till`, `readAccommodationFindings` in `accommodation`), only where that module is switched on, and the pure `buildExceptions` in `apps/api/src/http/lib/build-exceptions.ts` gives each finding a kind, a severity and the moment it began, most severe first and then the oldest.
+
+- **Found, never stored.** Each finding is worked out from the records when the list is read, so dealing with the record makes it go away. Nothing is entered by hand and nothing is acknowledged.
+- **No guest's name and no amount a guest owes.** A finding names a venue, a register, a room or a count.
+- **Words are the screen's.** The answer carries a kind and its facts; the web app turns them into a sentence and a link.
+- **Cut to reach**, like the overview: a caller gets the findings of the venues where they hold `exceptions.read` (owner and managers).
+
+The kinds, with their severity:
+
+| Kind | Severity | What it is |
+|---|---|---|
+| `receipts-not-fiscalized` | critical | receipts of a venue still not delivered to the tax authority (`fiscal_status` pending) |
+| `guests-not-registered` | critical | stays checked in more than a day ago whose guests are not all entered and reported, or with a report the register refused |
+| `stays-left-unpaid` | warning | stays that ended with something still to invoice |
+| `shift-left-open` | warning | a till shift still open from an earlier business day |
+| `arrivals-overdue` | warning | reservations booked or confirmed for an earlier day, neither checked in nor marked a no-show |
+| `cash-difference` | note | a till shift closed in the last seven days whose counted cash differed from the expected |
+| `room-out-of-order` | note | a room out of order |
+
 ## The deployment shape
 
 One Node process, one Postgres database per environment (provided by Supabase), all modules loaded into the same binary. This is a **modular monolith**, not microservices. Rationale in ADR 0001. The web app is a set of static files served separately and talks only to that process.

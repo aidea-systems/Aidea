@@ -141,6 +141,15 @@ A guest's name is not on the board.
 - **Not taken off**: nights a room was out of order, because only a room's present state is recorded (backlog), and the nights before a room was created, because a hotel's rooms are set up once, when it starts to use the system.
 - Each venue's dates are its own: today and the night of a check-out are read in its time zone.
 
+## Findings
+
+`readAccommodationFindings(tx, deps, businessUnitId)` gives what of a hotel needs attention, for the group's exceptions (docs/architecture.md, "Exceptions"). Stores nothing; no guest's name is in it.
+
+- **Guests not registered**: of the stays to register (`readStaysToRegister`), those checked in more than a day ago, and those with a report the register refused (a report not accepted that has an error recorded); how many, how many reports were refused, and the earliest check-in among them.
+- **Stays left unpaid** (`readUnpaidStays`): how many, and when the first of them left.
+- **Arrivals overdue**: reservations `booked` or `confirmed` whose arrival is before the venue's today; how many, and the earliest arrival.
+- **Rooms out of order**: each, with its number, since when and why.
+
 ## RatePlan
 
 **Purpose.** A named way the price of a night differs from the room type's: "With breakfast", "Non-refundable".

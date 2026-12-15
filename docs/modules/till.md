@@ -281,6 +281,14 @@ The till calls a fiscalization port (ADR 0017). It has one implementation so far
 - **Which implementation runs is explicit configuration** (`BI_FISCALIZATION_MODE`). There is no fallback from a real client to the simulator: an unknown value stops the server from starting, and in production so does a missing one.
 - **A receipt left `pending`** is sent again with the mark for late delivery. The law allows two working days.
 
+## Findings
+
+`readTillFindings(tx, deps, businessUnitId)` gives what of a venue's till needs attention, for the group's exceptions (docs/architecture.md, "Exceptions"). Stores nothing.
+
+- **Receipts not fiscalized**: how many receipts are `pending`, and when the oldest was issued.
+- **Shifts left open**: every open shift whose business day (`businessDateOf` of its opening, in the venue's time zone and day start) is before the venue's current business day, with its register.
+- **Cash differences**: every shift closed in the last seven days whose counted cash differs from the expected, with the difference (counted less expected) and its register.
+
 ## The trading day
 
 **Purpose.** What a venue has sold so far today, hour by hour, beside the same weekday a week earlier. It is what the cafe's Today screen shows. It is a reading of receipts; nothing is stored for it.
