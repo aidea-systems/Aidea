@@ -97,9 +97,12 @@ import { RECEPTION } from './seed-till-demo.js';
  *   - twenty-four rooms on four floors;
  *   - four rate plans.
  *
- * And, **only while the hotel has no reservation at all**, sixty
- * reservations: fourteen stays that began in the last three days and
- * cover today, and the rest from a week ago to four weeks ahead. Each is
+ * And, **only while the hotel has no reservation at all**, first eight
+ * weeks of the hotel's past (`makeHistory`: guests who arrived from two
+ * months ago and left by yesterday, more at the weekend, a few cancelled
+ * or never come), then sixty reservations: fourteen stays that began in
+ * the last three days and cover today, and the rest from a week ago to
+ * four weeks ahead. Each is
  * made through `createReservation` with the clock set to the day each was taken, so
  * every one of them holds a room the way a real one does, and then
  * confirmed, cancelled or marked a no-show the same way. They come from
@@ -126,8 +129,9 @@ import { RECEPTION } from './seed-till-demo.js';
  * owner's overview. That needs `BI_DEV_STAFF_PIN`, because a receipt
  * names a person who logged in. Without it every stay that ends leaves
  * with a note that nothing was paid, and stands in the list of stays
- * still to invoice. One stay in seven leaves that way in any case, as
- * a company's stay would. After a run with the PIN the reception has a
+ * still to invoice. One stay in seven of the last two weeks
+ * (`COMPANY_STAYS_OPEN_DAYS`) leaves that way in any case, as a
+ * company's stay would; an older one is paid. After a run with the PIN the reception has a
  * shift open, so a payment can be taken from the web app at once.
  *
  * And, once, a few charges on the bills of guests in the house
@@ -284,6 +288,17 @@ const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How many reservations the seed tries to make. Some find no room free and are left out. */
 const ATTEMPTS = 60;
+
+/**
+ * The hotel's past: the first night of history is this many days ago,
+ * and the last stay of it leaves yesterday. Eight weeks, so the group
+ * view's 28 days and the 28 before both have a hotel at work.
+ */
+const HISTORY_DAYS = 60;
+/** A company's stay that ended within this many days is still to invoice; an older one was paid. */
+const COMPANY_STAYS_OPEN_DAYS = 14;
+/** Arrivals on a day of the week, Sunday first: more for the weekend. */
+const HISTORY_ARRIVALS_BY_WEEKDAY = [5, 4, 4, 5, 6, 9, 8] as const;
 /** How many of them are stays that began in the last days and cover today, so that the house is not empty. */
 const IN_THE_HOUSE = 14;
 
@@ -458,6 +473,8 @@ export async function seedAccommodationDemo(
   if (anyReservation.reservations.length > 0) {
     console.info(`Seed: "${HOTEL}" has reservations; none were added.`);
   } else {
+    // The past first, so the stays around today take the rooms that are left.
+    await makeHistory(world, typeIds, planIds);
     await makeReservations(world, typeIds, planIds);
   }
   await seedBillSettings(world, unit.legalEntityId);
@@ -548,6 +565,113 @@ type SeedWorld = {
 
 /** A calendar date at an hour of it. Hours are UTC; the hotel is an hour or two ahead, the same day. */
 const at = (date: Date, hour: number) => new Date(date.getTime() + hour * 60 * 60 * 1000);
+
+/**
+ * Eight weeks of the hotel's past (`HISTORY_DAYS`), made once with the
+ * reservations around today: guests who arrived from two months ago and
+ * left by yesterday, about as many on a day as a city hotel of this
+ * size has, more at the weekend. Each is taken a few days before it
+ * arrives, with the clock set to that morning, and a few are cancelled
+ * or never come. The walk forward (`walkStaysForward`) then checks them
+ * in and out in order and the reception takes each payment, so the
+ * hotel has two months of invoices, revenue and occupancy. A fixed
+ * sequence, so every reset gives the same past.
+ */
+async function makeHistory(
+  world: SeedWorld,
+  typeIds: ReadonlyMap<RoomTypeName, RoomTypeId>,
+  planIds: readonly RatePlanId[],
+): Promise<void> {
+  const { userDb, unitId, today, deps, asSystem } = world;
+  const next = sequence(1956);
+  const pick = <T>(list: readonly T[]): T => {
+    const item = list[Math.floor(next() * list.length)];
+    if (item === undefined) throw new Error('Seed: an empty list to pick from.');
+    return item;
+  };
+  const typeOrder: readonly RoomTypeName[] = [
+    'Standard Double',
+    'Standard Double',
+    'Standard Double',
+    'Superior River View',
+    'Superior River View',
+    'Family',
+    'Suite',
+  ];
+
+  let made = 0;
+  let noRoom = 0;
+  const tally: Record<string, number> = {};
+  for (let ago = HISTORY_DAYS; ago >= 2; ago -= 1) {
+    const arrival = new Date(today.getTime() - ago * DAY_MS);
+    const arrivals = HISTORY_ARRIVALS_BY_WEEKDAY[arrival.getUTCDay()] ?? 5;
+    for (let k = 0; k < arrivals; k += 1) {
+      // One to four nights, and gone by yesterday.
+      const nights = Math.min(1 + Math.floor(next() * 4), ago - 1);
+      const departure = new Date(arrival.getTime() + nights * DAY_MS);
+      const typeName = pick(typeOrder);
+      const type = ROOM_TYPES.find((t) => t.name === typeName);
+      const roomTypeId = typeIds.get(typeName);
+      if (type === undefined || roomTypeId === undefined) {
+        throw new Error('Seed: a room type is missing.');
+      }
+      const adults = 1 + Math.floor(next() * Math.min(2, type.capacity));
+      const children = type.capacity > adults && next() < 0.3 ? 1 : 0;
+      const ratePlanId = pick(planIds);
+      const guestName = pick(GUESTS);
+      const channel = pick(CHANNELS);
+      const requests = pick(REQUESTS);
+      const takenOn = new Date(arrival.getTime() - (1 + Math.floor(next() * 14)) * DAY_MS);
+      const fate = next();
+
+      world.setClock(at(takenOn, 9));
+      const created = await asSystem(() =>
+        createReservation(userDb, deps, {
+          businessUnitId: unitId,
+          clientRequestId: randomUUID(),
+          guestName,
+          adults,
+          children,
+          roomTypeId,
+          arrival,
+          departure,
+          ratePlanId,
+          channel,
+          ...(requests === null ? {} : { requests }),
+        }),
+      );
+      if (!isOk(created)) {
+        if (created.error.kind === 'NoRoomFree') {
+          noRoom += 1;
+          continue;
+        }
+        throw new Error(`Seed: a reservation of the past failed: ${created.error.kind}`);
+      }
+      made += 1;
+      const status: ReservationStatusChange =
+        fate < 0.08 ? 'cancelled' : fate < 0.12 ? 'no-show' : 'confirmed';
+      world.setClock(status === 'no-show' ? at(arrival, 22) : at(takenOn, 15));
+      must(
+        `status ${status}`,
+        await asSystem(() =>
+          changeReservationStatus(userDb, deps, {
+            businessUnitId: unitId,
+            id: created.value.reservation.id,
+            status,
+          }),
+        ),
+      );
+      tally[status] = (tally[status] ?? 0) + 1;
+    }
+  }
+  world.setClock(world.now);
+  const parts = Object.entries(tally)
+    .map(([status, count]) => `${count} ${status}`)
+    .join(', ');
+  console.info(
+    `Seed: made ${made} reservations of the last ${HISTORY_DAYS} days at "${HOTEL}" (${parts}); ${noRoom} more found no room free.`,
+  );
+}
 
 async function makeReservations(
   world: SeedWorld,
@@ -757,7 +881,9 @@ async function walkStaysForward(world: SeedWorld, desk: Desk | null): Promise<vo
     if (step.what === 'clean') {
       result = await clean(step.roomId);
     } else if (step.what === 'check-out') {
-      if (desk === null || step.number % 7 === 3) {
+      // A company's stay is still to invoice only while it is recent: older ones were invoiced since.
+      const recent = now.getTime() - step.when.getTime() < COMPANY_STAYS_OPEN_DAYS * DAY_MS;
+      if (desk === null || (step.number % 7 === 3 && recent)) {
         result = await leave(step, desk === null ? LEFT_UNPAID.noDesk : LEFT_UNPAID.company);
         if (isOk(result)) unpaid += 1;
       } else {
