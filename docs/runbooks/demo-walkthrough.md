@@ -20,10 +20,10 @@ Everything runs on your machine. Four windows: the owner, the reception, a phone
    pnpm build
    pnpm db:migrate
    pnpm db:seed
-   pnpm db:seed:organization     # about fifteen minutes: 56 days at two bars, 60 days at the hotel
+   pnpm db:seed:organization     # about twenty minutes: 56 days at two bars, 60 days at the hotel
    ```
 
-   Read the last lines. They should say "made 56 days of trading" for "Caffe bar Centar" and for "Lobby bar", "made 330 reservations of the last 60 days" for "Hotel Dunav", and that the hotel checked out about 300 stays, nearly all "paid at the reception". If it says a register "has receipts already", the database was not clean.
+   Read the last lines. They should say "made 56 days of trading" for "Caffe bar Centar" and for "Lobby bar", "made 330 reservations of the last 60 days" for "Hotel Dunav", that it "entered" about 500 guests, and that the hotel checked out about 300 stays, nearly all "paid at the reception". If it says a register "has receipts already", the database was not clean.
 
 3. `pnpm dev`, then sign in. Every account has the password from `.env`; the addresses are the one in `.env` with a tag after a plus sign (`name+reception@…` for `name@…`):
 
@@ -48,7 +48,7 @@ Do not ring anything up or check anyone in yet. The cafe's Today should read €
 
 **3. Compare.** In the sidebar. One row per venue: revenue and its change; the "Operations" tab has utilization. Only the hotel has one: a cafe's would need guests and time at a table, which nothing records, so it shows "—" rather than an estimate. Click the hotel's row: the drawer has this period beside the one before.
 
-**4. Exceptions.** In the sidebar. "What needs someone's attention now, found in the records: nobody types these in." On the seeded data: stays whose guests are not registered a day after check-in (critical), and stays that ended with the bill still open. Click the second: it opens the Front desk on its "Unpaid" tab. Say why the first is long: the seed enters no guests' particulars, so every recent stay is still to register; in a real hotel the reception enters them at check-in (step 15).
+**4. Exceptions.** In the sidebar. "What needs someone's attention now, found in the records: nobody types these in." On the seeded data: stays of the last two weeks that ended with the bill still open, as a company's stay does until it is invoiced. Click it: it opens the Front desk on its "Unpaid" tab. Leave a stay you check in today without its guests until tomorrow, and it is a critical finding here.
 
 ### A sale (till and owner)
 
@@ -82,7 +82,7 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 **14. Check-in.** On "Arrivals", "Check in" on a guest due today, then "Check in" in the dialog. The room was assigned when the reservation was made and must be ready; another ready room of the same type can be chosen instead.
 
-**15. The guests.** Open the reservation and its Guests section: the particulars from an identity document go here, and are reported to eVisitor at once. Say it before they ask: **the eVisitor connection is simulated**, as fiscalization is; the section says so. Each guest's tourist tax follows from their age and any exemption.
+**15. The guests.** Open the reservation just checked in and its Guests section: the particulars from an identity document go here, and are reported to eVisitor at once. Every earlier stay of the seed has its guests entered and reported (invented people); this one is on the "To register" tab until you enter them. Say it before they ask: **the eVisitor connection is simulated**, as fiscalization is; the section says so. Each guest's tourist tax follows from their age and any exemption.
 
 **16. Check-out and payment.** On "Departures", "Check out" on a guest due out today. The dialog shows what the stay comes to and takes the payment: "Taken by Marta (demo) (you)", no PIN. "The receptionist's sign-in is linked to a staff record, so the invoice carries that person's name and OIB. A colleague without a sign-in uses 'Someone else' with name and PIN, as at a till." "Take … and check out": the invoice is a receipt of the reception's register, and the stay is closed. The room goes to housekeeping.
 
