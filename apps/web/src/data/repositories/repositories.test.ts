@@ -510,9 +510,11 @@ describe('the group\'s figures', () => {
     })
   })
 
-  const line = (id: string, revenue: number, currency = 'EUR') => ({ businessUnit: { id }, totals: [{ currency, revenue, expenses: 0, result: revenue }] })
-  const CURRENT: OverviewResponse = { businessUnits: [line('club', 1250050), line('lobby', 900476), { businessUnit: { id: 'hotel' }, totals: [] }] }
-  const PREVIOUS: OverviewResponse = { businessUnits: [line('club', 1000000)] }
+  const line = (id: string, revenue: number, currency = 'EUR') => ({ businessUnit: { id }, totals: [{ currency, revenue, expenses: 0, result: revenue }], roomNights: null })
+  const CURRENT: OverviewResponse = {
+    businessUnits: [line('club', 1250050), line('lobby', 900476), { businessUnit: { id: 'hotel' }, totals: [], roomNights: { stayed: 420, available: 672 } }],
+  }
+  const PREVIOUS: OverviewResponse = { businessUnits: [line('club', 1000000), { businessUnit: { id: 'hotel' }, totals: [], roomNights: { stayed: 0, available: 0 } }] }
   const periods = groupPeriods('2026-12-09', 28)
   const view = groupPerformanceOf(ORGANIZATION, CURRENT, PREVIOUS, periods, 28, new Date('2026-12-09T10:00:00.000Z'))
 
@@ -524,6 +526,12 @@ describe('the group\'s figures', () => {
     ])
     expect(view.units.find((unit) => unit.unitId === 'lobby')).toMatchObject({ companyId: 'le-hotels', industry: 'cafe', parentUnitId: 'hotel', city: null })
     expect(view.units.find((unit) => unit.unitId === 'club')).not.toHaveProperty('parentUnitId')
+  })
+
+  it('gives a venue with rooms its occupancy in each period, and no other venue any', () => {
+    // 420 of 672 room nights stayed; before, there were no rooms to sell, which is no figure rather than 0%.
+    expect(view.units.find((unit) => unit.unitId === 'hotel')?.utilization).toEqual({ value: 0.625, previous: null })
+    expect(view.units.find((unit) => unit.unitId === 'club')).not.toHaveProperty('utilization')
   })
 
   it('adds the venues up to their companies and the group, to the cent', () => {

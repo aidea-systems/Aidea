@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
+import { ChevronRight } from 'lucide-react'
+import { Link } from 'react-router'
 
 import { GROUP_SCREEN_LABELS, useAccess } from '@/core/access'
 import { useOrg } from '@/core/context'
@@ -15,10 +17,10 @@ import { cardMeasures, measureDefinitions, money, periodLabel } from '../lib/mea
  * business unit, grouped by company.
  *
  * It shows revenue, which is what this system records for every venue today:
- * each receipt of a venue's till is in the ledger. The original also shows
- * targets, an estimated contribution, labour cost, utilization, guest ratings
- * and open exceptions, and a company's name opens a page of its own. Those
- * are not here until something records them; see ../lib/measures.
+ * each receipt of a venue's till is in the ledger; and a hotel's occupancy.
+ * The original also shows targets, an estimated contribution, labour cost,
+ * guest ratings and open exceptions. Those are not here until something
+ * records them; see ../lib/measures. A company's name opens its page.
  */
 export function Portfolio() {
   const org = useOrg()
@@ -29,6 +31,7 @@ export function Portfolio() {
   const units = (data?.units ?? []).filter((unit) => access.canSee('financial', unit.unitId))
   const status: AsyncStatus = performance.isPending ? 'loading' : performance.isError ? 'error' : units.length === 0 ? 'empty' : 'ready'
   const retry = () => void performance.refetch()
+  const showsUtilization = units.some((unit) => unit.utilization && access.canSee('operational', unit.unitId))
   const companies = (data?.companies ?? [])
     .map((company) => ({ ...company, units: units.filter((unit) => unit.companyId === company.id) }))
     .filter((company) => company.units.length > 0)
@@ -44,7 +47,7 @@ export function Portfolio() {
           <h2 id="portfolio-units" className="text-lg font-semibold text-foreground">
             Business units
           </h2>
-          {data && status === 'ready' ? <MeasureLegend measures={cardMeasures()} definitions={measureDefinitions(data)} /> : null}
+          {data && status === 'ready' ? <MeasureLegend measures={cardMeasures(showsUtilization)} definitions={measureDefinitions(data)} /> : null}
         </div>
 
         {status === 'loading' ? (
@@ -61,7 +64,16 @@ export function Portfolio() {
           companies.map((company) => (
             <section key={company.id} aria-label={company.name} data-company={company.id} className="space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h3 className="text-base font-semibold text-foreground">{company.name}</h3>
+                <h3 className="text-base font-semibold text-foreground">
+                  {access.canOpenGroup('company', company.id) ? (
+                    <Link to={`/group/companies/${company.id}`} className="inline-flex items-center gap-1 hover:underline">
+                      {company.name}
+                      <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+                    </Link>
+                  ) : (
+                    company.name
+                  )}
+                </h3>
                 <p className="text-sm text-muted-foreground">{money(company.current.revenue)}</p>
               </div>
               <UnitCards units={company.units} days={data.period.days} headingLevel={4} />

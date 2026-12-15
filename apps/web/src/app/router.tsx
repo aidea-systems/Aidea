@@ -1,13 +1,13 @@
 import { createBrowserRouter, Outlet } from 'react-router'
 
 import { Modules, Organization, Users } from '@/apps/admin'
-import { Portfolio } from '@/apps/group'
+import { Compare, Portfolio } from '@/apps/group'
 
 import { NoAccess } from './pages/NoAccess'
 import { NotFound } from './pages/NotFound'
 import { RouteError } from './pages/RouteError'
 import { SignIn } from './pages/SignIn'
-import { AdminIndex, RequireAdmin, RequireGroup, RootRedirect } from './routes/guards'
+import { AdminIndex, CompanyRoute, RequireAdmin, RequireGroup, RootRedirect } from './routes/guards'
 import { UnitApp } from './routes/UnitApp'
 import { AppShell } from './shell/AppShell'
 
@@ -34,6 +34,8 @@ export const router = createBrowserRouter([
           { path: '/', element: <RootRedirect /> },
 
           { path: '/group', element: <RequireGroup screen="portfolio"><Portfolio /></RequireGroup> },
+          { path: '/group/compare', element: <RequireGroup screen="compare"><Compare /></RequireGroup> },
+          { path: '/group/companies/:companyId', element: <CompanyRoute /> },
 
           { path: '/unit/:unitId/*', element: <UnitApp /> },
 

@@ -13,7 +13,10 @@ import type { OrgIndustry } from './organization'
  *
  * The views keep the shape the group screens were built for, without the
  * fields nothing here can fill: targets, cost of goods, labour, the estimated
- * contribution, utilization and guest ratings. The overview also returns
+ * contribution and guest ratings. Utilization is a hotel's only: its room
+ * nights stayed out of those there were, from the same overview. A cafe's or
+ * a restaurant's would rest on guests and time at a table, which nothing here
+ * records, so they have none rather than an estimate. The overview also returns
  * expenses; they are left out on purpose. The only expenses in the ledger
  * today are cash paid out of a till, and a "result" made from those would
  * show every venue as almost pure profit.
@@ -40,6 +43,8 @@ export interface UnitPerformanceView extends ConsolidatedView {
   city: string | null
   /** Set for an outlet: the unit it lives in. */
   parentUnitId?: string
+  /** A venue with rooms: room nights stayed out of room nights there were, 0 to 1, in each period. null when there were none to sell. */
+  utilization?: { value: number | null; previous: number | null }
 }
 
 export interface GroupPerformanceView {
@@ -78,6 +83,12 @@ export function groupPeriods(today: string, days: number): { current: { from: st
   return { current: { from, to }, previous: { from: shifted(from, -days), to: shifted(from, -1) } }
 }
 
+const occupancyOf = (overview: OverviewResponse, unitId: string): number | null | undefined => {
+  const nights = overview.businessUnits.find((entry) => entry.businessUnit.id === unitId)?.roomNights
+  if (!nights) return undefined
+  return nights.available > 0 ? nights.stayed / nights.available : null
+}
+
 const revenueOf = (overview: OverviewResponse, unitId: string): number => {
   const line = overview.businessUnits.find((entry) => entry.businessUnit.id === unitId)
   const minorUnits = line?.totals.find((total) => total.currency === GROUP_CURRENCY)?.revenue ?? 0
@@ -101,16 +112,20 @@ export function groupPerformanceOf(
 ): GroupPerformanceView {
   const units: UnitPerformanceView[] = organization.businessUnits
     .filter((unit) => unit.isActive)
-    .map((unit) => ({
-      unitId: unit.id,
-      name: unit.name,
-      companyId: unit.legalEntityId,
-      industry: unit.industry,
-      city: unit.city,
-      ...(unit.parentUnitId === null ? {} : { parentUnitId: unit.parentUnitId }),
-      current: { revenue: revenueOf(current, unit.id) },
-      previous: { revenue: revenueOf(previous, unit.id) },
-    }))
+    .map((unit) => {
+      const occupancy = occupancyOf(current, unit.id)
+      return {
+        unitId: unit.id,
+        name: unit.name,
+        companyId: unit.legalEntityId,
+        industry: unit.industry,
+        city: unit.city,
+        ...(unit.parentUnitId === null ? {} : { parentUnitId: unit.parentUnitId }),
+        current: { revenue: revenueOf(current, unit.id) },
+        previous: { revenue: revenueOf(previous, unit.id) },
+        ...(occupancy === undefined ? {} : { utilization: { value: occupancy, previous: occupancyOf(previous, unit.id) ?? null } }),
+      }
+    })
   // In minor units, so that a sum of amounts with cents is exact.
   const total = (of: UnitPerformanceView[], pick: (unit: UnitPerformanceView) => number): number =>
     of.reduce((sum, unit) => sum + Math.round(pick(unit) * MINOR_UNITS), 0) / MINOR_UNITS

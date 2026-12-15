@@ -1,13 +1,24 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { useAccess } from '@/core/access'
 import { CONTEXT_ICONS, useOrg } from '@/core/context'
 import { formatChange } from '@/core/format'
 import { industryName, usePacks } from '@/core/packs'
+import { term } from '@/core/terminology'
 import { LoadingRegion, Skeleton } from '@/design/patterns'
 import type { UnitPerformanceView } from '@/data/repositories'
 
-import { money, revenueChange } from '../lib/measures'
+import { money, percent, revenueChange } from '../lib/measures'
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-6 items-center justify-between gap-3">
+      <dt className="truncate text-sm text-muted-foreground">{label}</dt>
+      <dd className="flex shrink-0 items-center gap-1.5 text-base text-foreground">{children}</dd>
+    </div>
+  )
+}
 
 export interface UnitCardProps {
   unit: UnitPerformanceView
@@ -21,9 +32,11 @@ export interface UnitCardProps {
  * One business unit on the Portfolio (spec 8.2): its revenue and how that
  * moved on the period before. The whole card opens the unit.
  *
+ * A hotel's card also shows its occupancy, to a role that sees operational
+ * data, as the original's shows utilization in the words of the industry.
  * The original card also shows revenue against target, a margin signal,
- * utilization, the guest rating, the exception count and the freshness of the
- * unit's import. None of those has anything behind it in this system yet.
+ * the guest rating, the exception count and the freshness of the unit's
+ * import. None of those has anything behind it in this system yet.
  */
 export function UnitCard({ unit, days, headingLevel = 3 }: UnitCardProps) {
   const Heading = headingLevel === 3 ? 'h3' : 'h4'
@@ -36,6 +49,7 @@ export function UnitCard({ unit, days, headingLevel = 3 }: UnitCardProps) {
   const parent = unit.parentUnitId ? org.byId.get(unit.parentUnitId) : undefined
   const change = revenueChange(unit)
   const sold = unit.current.revenue > 0 || unit.previous.revenue > 0
+  const occupancy = unit.utilization && access.canSee('operational', unit.unitId) ? unit.utilization : null
 
   return (
     <article
@@ -89,6 +103,14 @@ export function UnitCard({ unit, days, headingLevel = 3 }: UnitCardProps) {
           No sales recorded
         </p>
       )}
+
+      {occupancy ? (
+        <dl className="space-y-1">
+          <Fact label={term(pack.terms, 'utilization')}>
+            <span data-slot="unit-utilization">{percent(occupancy.value)}</span>
+          </Fact>
+        </dl>
+      ) : null}
     </article>
   )
 }

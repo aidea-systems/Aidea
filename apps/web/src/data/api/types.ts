@@ -196,6 +196,8 @@ export interface OverviewResponse {
     businessUnit: { id: string }
     /** One entry per currency with figures on the line; none when nothing was posted. */
     totals: { currency: string; revenue: number; expenses: number; result: number }[]
+    /** Room nights over the range, for a venue with rooms; null for one without. */
+    roomNights: { stayed: number; available: number } | null
   }[]
 }
 

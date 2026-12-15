@@ -1,2 +1,4 @@
-// Compare, Exceptions and the company page of the original return with the figures they rest on.
+// Exceptions of the original returns with the findings it rests on.
 export { Portfolio } from './screens/Portfolio'
+export { Compare } from './screens/Compare'
+export { Company } from './screens/Company'
