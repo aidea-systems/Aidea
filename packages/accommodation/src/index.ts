@@ -269,6 +269,7 @@ export {
   type AssignHousekeepingTaskError,
   type CompleteHousekeepingTaskError,
   type HousekeepingBoard,
+  type MyHousekeepingTasks,
   type HousekeepingBoardTask,
   type HousekeepingStaff,
   type InspectHousekeepingTaskError,
@@ -277,6 +278,7 @@ export {
   completeHousekeepingTask,
   inspectHousekeepingTask,
   readHousekeepingBoard,
+  readMyHousekeepingTasks,
   readHousekeepingTask,
   startHousekeepingTask,
 } from './services/housekeeping.js';

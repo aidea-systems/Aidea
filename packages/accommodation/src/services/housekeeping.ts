@@ -136,6 +136,67 @@ export async function readHousekeepingBoard(
   };
 }
 
+/** The rooms of one staff member, as "My rooms" shows them. */
+export type MyHousekeepingTasks = {
+  /** The venue's own calendar date. */
+  readonly today: Date;
+  /** The staff member, or `null` when they do not work at the venue (then there are no tasks). */
+  readonly staffMember: { readonly id: StaffMemberId; readonly name: string } | null;
+  /** Still to do, oldest first, then finished today. */
+  readonly tasks: readonly HousekeepingBoardTask[];
+};
+
+/**
+ * The rooms given to one staff member (docs/modules/accommodation.md,
+ * "Someone's own rooms"; ADR 0026, decision 17): of the board's tasks,
+ * those still to do and those finished today by the venue's date.
+ * Which staff member a signed-in user is, the caller says. Stores
+ * nothing; `null` when the unit is not in the caller's tenant.
+ */
+export async function readMyHousekeepingTasks(
+  tx: TenantTx,
+  deps: Pick<AccommodationDeps, 'clock' | 'businessUnits' | 'staff'>,
+  businessUnitId: BusinessUnitId,
+  staffMemberId: StaffMemberId,
+): Promise<MyHousekeepingTasks | null> {
+  const unit = await deps.businessUnits.findBusinessUnit(tx, businessUnitId);
+  if (unit === null) return null;
+  const board = await readHousekeepingBoard(tx, deps, businessUnitId);
+  if (board === null) return null;
+  const person = board.staff.find((entry) => entry.id === staffMemberId);
+  if (person === undefined) return { today: board.today, staffMember: null, tasks: [] };
+  const mine = board.tasks.filter((entry) => entry.task.assigneeStaffMemberId === staffMemberId);
+  const finishedToday = (task: HousekeepingTask) =>
+    task.completedAt !== null &&
+    localCalendarDateOf(task.completedAt, unit.timeZone).getTime() === board.today.getTime();
+  return {
+    today: board.today,
+    staffMember: { id: person.id, name: person.name },
+    tasks: [
+      ...mine.filter((entry) => isOpenTask(entry.task)),
+      ...mine.filter((entry) => !isOpenTask(entry.task) && finishedToday(entry.task)),
+    ],
+  };
+}
+
+/**
+ * With `assignedTo`, a task is someone's own only if it is given to
+ * that staff member and they still work at the venue; anything else is
+ * not found to them (ADR 0026, decision 17).
+ */
+async function isTheirs(
+  tx: TenantTx,
+  deps: Pick<AccommodationDeps, 'staff'>,
+  businessUnitId: BusinessUnitId,
+  task: HousekeepingTask,
+  assignedTo: StaffMemberId | undefined,
+): Promise<boolean> {
+  if (assignedTo === undefined) return true;
+  if (task.assigneeStaffMemberId !== assignedTo) return false;
+  const people = await deps.staff.listStaffAtUnit(tx, businessUnitId);
+  return people.some((person) => person.id === assignedTo);
+}
+
 /** Every room of the venue, in use or not, as the reception sees it. */
 async function roomEntriesOf(
   tx: TenantTx,
@@ -255,14 +316,19 @@ export type StartHousekeepingTaskError =
 
 /**
  * Say that a clean has begun: `pending` becomes `in-progress`. Asked
- * again, nothing changes. The room is still dirty.
+ * again, nothing changes. The room is still dirty. With `assignedTo`,
+ * only a task given to that staff member (see `isTheirs`).
  *
  * Tenant context required.
  */
 export async function startHousekeepingTask(
   db: Database,
   deps: Deps,
-  input: { businessUnitId: BusinessUnitId; taskId: HousekeepingTaskId },
+  input: {
+    businessUnitId: BusinessUnitId;
+    taskId: HousekeepingTaskId;
+    assignedTo?: StaffMemberId;
+  },
 ): Promise<Result<HousekeepingBoardTask, StartHousekeepingTaskError>> {
   const { businessUnitId, taskId } = input;
   type Outcome = Result<HousekeepingBoardTask, StartHousekeepingTaskError>;
@@ -270,7 +336,9 @@ export async function startHousekeepingTask(
     const gate = await requireActiveBusinessUnit(tx, deps.businessUnits, businessUnitId);
     if (!isOk(gate)) return err(gate.error);
     const task = await lockHousekeepingTaskById(tx, businessUnitId, taskId);
-    if (task === null) return err({ kind: 'HousekeepingTaskNotFound', id: taskId });
+    if (task === null || !(await isTheirs(tx, deps, businessUnitId, task, input.assignedTo))) {
+      return err({ kind: 'HousekeepingTaskNotFound', id: taskId });
+    }
     if (!isOpenTask(task)) {
       return err({ kind: 'HousekeepingTaskNotOpen', id: taskId, status: task.status });
     }
@@ -301,13 +369,19 @@ export type CompleteHousekeepingTaskError =
  * changes nothing, and overwrites no issue.
  *
  * Under the venue's booking lock, like every change of a room's state,
- * and then the task's row. Who said so is the signed-in user. Tenant
- * context required.
+ * and then the task's row. Who said so is the signed-in user. With
+ * `assignedTo`, only a task given to that staff member (see
+ * `isTheirs`). Tenant context required.
  */
 export async function completeHousekeepingTask(
   db: Database,
   deps: Deps,
-  input: { businessUnitId: BusinessUnitId; taskId: HousekeepingTaskId; issue?: string },
+  input: {
+    businessUnitId: BusinessUnitId;
+    taskId: HousekeepingTaskId;
+    issue?: string;
+    assignedTo?: StaffMemberId;
+  },
 ): Promise<Result<HousekeepingBoardTask, CompleteHousekeepingTaskError>> {
   const { businessUnitId, taskId } = input;
   const issue = input.issue ?? null;
@@ -324,7 +398,9 @@ export async function completeHousekeepingTask(
     if (!isOk(gate)) return err(gate.error);
     await lockBooking(tx, businessUnitId);
     const task = await lockHousekeepingTaskById(tx, businessUnitId, taskId);
-    if (task === null) return err({ kind: 'HousekeepingTaskNotFound', id: taskId });
+    if (task === null || !(await isTheirs(tx, deps, businessUnitId, task, input.assignedTo))) {
+      return err({ kind: 'HousekeepingTaskNotFound', id: taskId });
+    }
     if (!isOpenTask(task)) return ok(await readBoardTask(tx, deps, gate.value, task));
 
     // Two servers' clocks need not agree: a clean is never finished before it began.

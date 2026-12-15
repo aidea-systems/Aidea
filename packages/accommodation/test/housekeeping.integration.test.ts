@@ -20,6 +20,7 @@ import {
   createReservation,
   inspectHousekeepingTask,
   readHousekeepingBoard,
+  readMyHousekeepingTasks,
   readRoomBoard,
   returnRoomToService,
   setRoomHousekeepingStatus,
@@ -486,6 +487,59 @@ describe('the board', () => {
       departure: day('2026-12-16'),
     });
     expect(await onBoard()).toEqual([]);
+  });
+});
+
+describe('someone’s own rooms', () => {
+  const mine = async (staffMemberId: StaffMemberId) => {
+    const read = await inA((tx) => readMyHousekeepingTasks(tx, deps(), h.hotel, staffMemberId));
+    if (read === null) throw new Error('no rooms');
+    return read;
+  };
+  const startAs = (taskId: HousekeepingTaskId, assignedTo: StaffMemberId) =>
+    asA(() =>
+      startHousekeepingTask(userDb, deps(), { businessUnitId: h.hotel, taskId, assignedTo }),
+    );
+  const completeAs = (taskId: HousekeepingTaskId, assignedTo: StaffMemberId) =>
+    asA(() =>
+      completeHousekeepingTask(userDb, deps(), { businessUnitId: h.hotel, taskId, assignedTo }),
+    );
+
+  it('are the rooms given to them, still to do and finished today, and only those can they work', async () => {
+    const mira = await staffMember(userDb, 'Mira', null, [h.hotel]);
+    const sanja = await staffMember(userDb, 'Sanja', null, [h.hotel]);
+    const cafe = await businessUnit(userDb, asA, h.company, 'Kavana');
+    const elsewhere = await staffMember(userDb, 'Drugdje', null, [cafe]);
+    const ana = await inHouse('Ana Anić', { departure: day('2026-12-11') });
+    const iva = await inHouse('Iva Ivić', { roomId: h.room102, departure: day('2026-12-11') });
+    at('2026-12-11T08:00:00Z');
+    must('check-out', await checkOut(ana.id));
+    must('check-out', await checkOut(iva.id));
+    const t101 = (await taskOf('101')).task.id;
+    const t102 = (await taskOf('102')).task.id;
+    must('assign', await assign(t101, mira));
+    must('assign', await assign(t102, sanja));
+
+    expect((await mine(mira)).staffMember).toEqual({ id: mira, name: 'Mira' });
+    expect((await mine(mira)).tasks.map((t) => t.roomNumber)).toEqual(['101']);
+    // Someone who does not work at the venue has nothing here, and is told so by `null`.
+    expect(await mine(elsewhere)).toMatchObject({ staffMember: null, tasks: [] });
+
+    // Sanja's room is not Mira's to start or finish: not found, and nothing changes.
+    expect(kindOf(await startAs(t102, mira))).toBe('HousekeepingTaskNotFound');
+    expect(kindOf(await completeAs(t102, mira))).toBe('HousekeepingTaskNotFound');
+    expect((await taskOf('102')).task.status).toBe('pending');
+
+    expect(kindOf(await startAs(t101, mira))).toBe('ok');
+    expect(kindOf(await completeAs(t101, mira))).toBe('ok');
+    expect(await roomState(h.room101)).toBe('clean');
+    expect((await mine(mira)).tasks.map((t) => [t.roomNumber, t.task.status])).toEqual([
+      ['101', 'done'],
+    ]);
+
+    // The next day what she finished is no longer hers to look at.
+    at('2026-12-12T08:00:00Z');
+    expect((await mine(mira)).tasks).toEqual([]);
   });
 });
 
