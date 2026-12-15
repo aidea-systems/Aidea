@@ -9,6 +9,7 @@ import {
   type ReservationPage,
   type ReservationStatusChange,
   addStayCharge,
+  addStayGuest,
   assignHousekeepingTask,
   changeReservationStatus,
   checkInGuest,
@@ -117,6 +118,9 @@ import { RECEPTION } from './seed-till-demo.js';
  * (`walkStaysForward`): a reservation whose arrival date has passed is
  * checked in, one whose stay is over is checked out too and its room
  * cleaned, each with the clock set to the hour it would have happened.
+ * At each check-in the stay's guests are entered, with invented
+ * particulars (`guestEntry`), so they are reported to the simulated
+ * register while the stay is in the house, and again when it leaves.
  * So the front desk has guests in the house, some due out today, and
  * today's arrivals still to check in, also on a database seeded
  * before check-in existed. A reservation that arrives today or later
@@ -209,6 +213,43 @@ const GUESTS = [
   'Zsófia Nagy',
   'Jan Novák',
 ] as const;
+/**
+ * Where each invented guest is from, for their registration (ADR 0027).
+ * Countries are ISO alpha-3, as the register wants them. Also invented.
+ */
+const GUEST_ORIGINS: Readonly<
+  Record<(typeof GUESTS)[number], { sex: 'female' | 'male'; country: string; city: string }>
+> = {
+  'Marko Horvat': { sex: 'male', country: 'HRV', city: 'Zagreb' },
+  'Ivana Kovačević': { sex: 'female', country: 'HRV', city: 'Split' },
+  'Petra Babić': { sex: 'female', country: 'HRV', city: 'Rijeka' },
+  'Luka Marić': { sex: 'male', country: 'HRV', city: 'Osijek' },
+  'Ana Jurić': { sex: 'female', country: 'HRV', city: 'Zadar' },
+  'Tomislav Novak': { sex: 'male', country: 'HRV', city: 'Varaždin' },
+  'Maja Vuković': { sex: 'female', country: 'HRV', city: 'Vukovar' },
+  'Josip Knežević': { sex: 'male', country: 'HRV', city: 'Slavonski Brod' },
+  'Lucija Perić': { sex: 'female', country: 'HRV', city: 'Pula' },
+  'Filip Matić': { sex: 'male', country: 'HRV', city: 'Karlovac' },
+  'Hans Müller': { sex: 'male', country: 'DEU', city: 'München' },
+  'Sophie Wagner': { sex: 'female', country: 'AUT', city: 'Wien' },
+  'Giulia Rossi': { sex: 'female', country: 'ITA', city: 'Milano' },
+  'Marco Bianchi': { sex: 'male', country: 'ITA', city: 'Torino' },
+  'Emma Clarke': { sex: 'female', country: 'GBR', city: 'Manchester' },
+  'James Turner': { sex: 'male', country: 'GBR', city: 'London' },
+  'Katarina Šimić': { sex: 'female', country: 'HRV', city: 'Dubrovnik' },
+  'Nikola Pavlović': { sex: 'male', country: 'SRB', city: 'Novi Sad' },
+  'Elena Božić': { sex: 'female', country: 'SVN', city: 'Ljubljana' },
+  'Dario Lovrić': { sex: 'male', country: 'HRV', city: 'Šibenik' },
+  'Anna Schmidt': { sex: 'female', country: 'DEU', city: 'Berlin' },
+  'Pierre Laurent': { sex: 'male', country: 'FRA', city: 'Lyon' },
+  'Zsófia Nagy': { sex: 'female', country: 'HUN', city: 'Budapest' },
+  'Jan Novák': { sex: 'male', country: 'CZE', city: 'Praha' },
+};
+/** Given names of the people who travel with a guest. Invented too. */
+const COMPANIONS = {
+  female: ['Ema', 'Lea', 'Sara', 'Nina', 'Mia', 'Klara'],
+  male: ['Ivan', 'Leon', 'David', 'Matej', 'Petar', 'Noa'],
+} as const;
 const CHANNELS = [
   'Direct website',
   'Online travel agency',
@@ -818,6 +859,7 @@ async function walkStaysForward(world: SeedWorld, desk: Desk | null): Promise<vo
   const yesterday = new Date(today.getTime() - DAY_MS);
 
   const due: ReservationDetails[] = [];
+  const guests = guestEntry(world);
   let cursor: ReservationCursor | null = null;
   do {
     const from: ReservationCursor | null = cursor;
@@ -911,6 +953,9 @@ async function walkStaysForward(world: SeedWorld, desk: Desk | null): Promise<vo
         await clean(step.roomId);
         result = await asSystem(() => checkInGuest(userDb, deps, input));
       }
+      // The reception enters the guests at check-in, from their documents.
+      const details = due.find((entry) => entry.reservation.id === step.id);
+      if (isOk(result) && details !== undefined) await guests.enter(details);
     }
     if (isOk(result)) done[step.what] += 1;
     else refused[result.error.kind] = (refused[result.error.kind] ?? 0) + 1;
@@ -918,6 +963,7 @@ async function walkStaysForward(world: SeedWorld, desk: Desk | null): Promise<vo
   world.setClock(now);
 
   if (steps.length === 0) return;
+  guests.report();
   const skipped = Object.entries(refused)
     .map(([kind, count]) => `${count} ${kind}`)
     .join(', ');
@@ -930,6 +976,85 @@ async function walkStaysForward(world: SeedWorld, desk: Desk | null): Promise<vo
         'so those stays are listed as still to invoice.',
     );
   }
+}
+
+/**
+ * The guests of the stays the walk checks in, entered at the moment of
+ * check-in as a reception would (ADR 0027), so they are reported to the
+ * register while the stay is in the house and again when it leaves.
+ * The person who booked is the first; who travels with them shares the
+ * surname, and a child is between three and sixteen on arrival (so some
+ * pay half the tourist tax and the youngest none). Particulars come from
+ * fixed tables and a fixed sequence: the same people after every reset.
+ * Every document number is the seed's own and unique, so the register
+ * never takes two arrivals for one person. All of it is invented.
+ */
+function guestEntry(world: SeedWorld): {
+  enter: (details: ReservationDetails) => Promise<void>;
+  report: () => void;
+} {
+  const { userDb, unitId, deps, asSystem } = world;
+  const next = sequence(2771);
+  let documents = 0;
+  let entered = 0;
+  const refused: Record<string, number> = {};
+  const yearsBefore = (arrival: Date, years: number) => {
+    const born = new Date(arrival.getTime());
+    born.setUTCFullYear(born.getUTCFullYear() - years);
+    born.setUTCDate(1 + Math.floor(next() * 28));
+    born.setUTCMonth(Math.floor(next() * 12));
+    return born;
+  };
+  return {
+    async enter(details) {
+      const r = details.reservation;
+      const booker = GUEST_ORIGINS[r.guestName as (typeof GUESTS)[number]];
+      if (booker === undefined) return;
+      const [given = r.guestName, ...rest] = r.guestName.split(' ');
+      const surname = rest.join(' ') || given;
+      const people = r.adults + r.children;
+      for (let n = 0; n < people; n += 1) {
+        const child = n >= r.adults;
+        const sex = n === 0 ? booker.sex : next() < 0.5 ? 'female' : 'male';
+        const names = COMPANIONS[sex];
+        const givenName = n === 0 ? given : (names[Math.floor(next() * names.length)] ?? names[0]);
+        const age = child ? 3 + Math.floor(next() * 14) : 24 + Math.floor(next() * 46);
+        documents += 1;
+        const domestic = booker.country === 'HRV';
+        const added = await asSystem(() =>
+          addStayGuest(userDb, deps, {
+            businessUnitId: unitId,
+            reservationId: r.id,
+            particulars: {
+              givenName,
+              surname,
+              sex,
+              dateOfBirth: yearsBefore(r.arrival, age),
+              countryOfBirth: booker.country,
+              cityOfBirth: booker.city,
+              citizenship: booker.country,
+              countryOfResidence: booker.country,
+              cityOfResidence: booker.city,
+              residenceAddress: null,
+              documentType: domestic && !child ? 'identity-card' : 'passport',
+              documentNumber: `${domestic && !child ? '1' : 'P'}${String(documents).padStart(8, '0')}`,
+              taxExemption: null,
+            },
+          }),
+        );
+        if (isOk(added)) entered += 1;
+        else refused[added.error.kind] = (refused[added.error.kind] ?? 0) + 1;
+      }
+    },
+    report() {
+      const skipped = Object.entries(refused)
+        .map(([kind, count]) => `${count} ${kind}`)
+        .join(', ');
+      console.info(
+        `Seed: entered ${entered} guests of the stays checked in at "${HOTEL}" (invented particulars)${skipped === '' ? '' : `; refused: ${skipped}`}.`,
+      );
+    },
+  };
 }
 
 /**
