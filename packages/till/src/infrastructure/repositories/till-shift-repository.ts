@@ -13,7 +13,7 @@ import {
   parseBasisPoints,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
-import { type SQL, and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { type SQL, and, desc, eq, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { CASH_MOVEMENT_DRAWER_SIGN, CASH_MOVEMENT_KINDS } from '../../domain/cash-movement.js';
 import { sumOf } from '../../domain/money-sum.js';
@@ -368,5 +368,60 @@ export async function computeTillShiftTotals(
     })),
     cashMovements,
     expectedCash,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Findings: what of a venue's till needs attention (docs/modules/till.md).
+// ---------------------------------------------------------------------------
+
+/** Every open shift of a business unit, oldest first. */
+export async function listOpenTillShifts(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+): Promise<TillShift[]> {
+  const rows = await tx
+    .select()
+    .from(tillShifts)
+    .where(and(eq(tillShifts.businessUnitId, businessUnitId), isNull(tillShifts.closedAt)))
+    .orderBy(tillShifts.openedAt);
+  return rows.map(rowToTillShift);
+}
+
+/** The shifts of a business unit closed at or after `since` whose counted cash differs from the expected, oldest first. */
+export async function listShiftsClosedWithDifference(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  since: Date,
+): Promise<TillShift[]> {
+  const rows = await tx
+    .select()
+    .from(tillShifts)
+    .where(
+      and(
+        eq(tillShifts.businessUnitId, businessUnitId),
+        gte(tillShifts.closedAt, since),
+        ne(tillShifts.countedCash, tillShifts.expectedCash),
+      ),
+    )
+    .orderBy(tillShifts.closedAt);
+  return rows.map(rowToTillShift);
+}
+
+/** How many receipts of a business unit are not fiscalized yet, and when the oldest of them was issued. */
+export async function countUnfiscalizedReceipts(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+): Promise<{ count: number; oldestIssuedAt: Date | null }> {
+  const [row] = await tx
+    .select({
+      count: sql<number>`count(*)::int`,
+      oldest: sql<string | null>`min(${receipts.issuedAt})::text`,
+    })
+    .from(receipts)
+    .where(and(eq(receipts.businessUnitId, businessUnitId), eq(receipts.fiscalStatus, 'pending')));
+  return {
+    count: row?.count ?? 0,
+    oldestIssuedAt: row?.oldest ? new Date(row.oldest) : null,
   };
 }

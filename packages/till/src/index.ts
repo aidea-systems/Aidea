@@ -133,6 +133,12 @@ export type {
   TradingHour,
 } from './domain/trading-day.js';
 export { readTradingDay } from './services/read-trading-day.js';
+export {
+  CASH_DIFFERENCE_DAYS,
+  type FindingRegister,
+  type TillFindings,
+  readTillFindings,
+} from './services/read-till-findings.js';
 
 // Services.
 export type { TillDeps } from './services/till-deps.js';
