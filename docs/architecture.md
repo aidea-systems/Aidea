@@ -46,6 +46,7 @@ The overview is the point of the product: every business an owner runs, side by 
 - An outlet (a hotel's restaurant or bar) is a line of its own and names the unit it is inside. Its figures are not added to that unit's line; a reader that wants "the hotel with everything in it" adds them up.
 - Ledger entries that name no business unit, or name one that does not belong to the entry's legal entity, are reported per legal entity as unassigned. The lines of a legal entity therefore always add up to its total.
 - Figures are revenue and expenses without tax, per currency, per day or month. What was sold and at what time of day is not in the ledger; those views come from the selling module.
+- A venue with rooms also gets its **room nights** over the range, stayed and available, read from `accommodation` (`docs/modules/accommodation.md`, "Room nights"). The group view shows their ratio as the hotel's utilization. It is the one figure in the overview that does not come from the ledger, because a night stayed is not a posting.
 
 Because it reads only the ledger, anything that posts appears in it: a till today, a connector or another module later, with no change to the overview.
 

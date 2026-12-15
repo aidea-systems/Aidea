@@ -1173,9 +1173,9 @@ adapter.
 
 **What it'd take.** A table of out-of-order periods per room (since, until, reason, by whom), written by the two operations that exist, with the present state read from the open period.
 
-**Cost of not fixing.** Occupancy for a past day cannot leave out the rooms that could not be sold that day, which is how the frontend defines it.
+**Cost of not fixing.** Occupancy for a past day cannot leave out the rooms that could not be sold that day, which is how the frontend defines it. Since 2026-12-15 the group view shows a hotel's occupancy (`countRoomNights`), with every room not deactivated counted as available every night; its definition says so.
 
-**Trigger.** The hotel's Today or Revenue screen; or maintenance.
+**Trigger.** The hotel's Today or Revenue screen; maintenance; or an owner who finds the group view's occupancy too low for a hotel with rooms out of order.
 
 ---
 
