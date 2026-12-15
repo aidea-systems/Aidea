@@ -265,6 +265,9 @@ export const text = {
     tabletSignedOut: 'Ovaj tablet je odjavljen. Prijavite ga ponovno.',
     noOpenShift: 'Smjena na ovoj blagajni je zatvorena. Otvorite smjenu da biste mogli prodavati.',
     notPermitted: 'Račun kojim je tablet prijavljen nema ovlasti za to. Obratite se vlasniku.',
+    // The person logged in lacks a staff permission (ADR 0026, decision 16), not the tablet's account.
+    mayNotCancel: 'Nemate ovlast stornirati račune. Zamolite kolegu koji je ima ili vlasnika.',
+    mayNotTakeBackCash: 'Nemate ovlast poništavati unose gotovine. Zamolite kolegu koji je ima ili vlasnika.',
     tillOff: 'Blagajna je isključena za ovaj objekt.',
     tablesOff: 'Stolovi su isključeni za ovaj objekt.',
     tabChanged: 'Na stol je u međuvremenu nešto dodano ili je nešto skinuto. Pogledajte stol ponovno pa naplatite.',

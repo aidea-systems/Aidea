@@ -14,6 +14,8 @@ describe('telling the person at the till what went wrong', () => {
       [new ApiError(404, 'no_open_shift'), text.problems.noOpenShift],
       [new ApiError(403, 'module_not_enabled'), text.problems.tillOff],
       [new ApiError(403, 'not_permitted', { error: 'not_permitted', permission: 'till.operate' }), text.problems.notPermitted],
+      [new ApiError(403, 'staff_not_permitted', { error: 'staff_not_permitted', permission: 'cancel-receipts' }), text.problems.mayNotCancel],
+      [new ApiError(403, 'staff_not_permitted', { error: 'staff_not_permitted', permission: 'take-back-cash' }), text.problems.mayNotTakeBackCash],
       [new ApiError(409, 'TillNotSetUp'), text.problems.tillNotSetUp],
       [new ApiError(409, 'TillRegisterNotUsable'), text.problems.registerNotUsable],
       [new ApiError(409, 'StaffMemberHasNoOib'), text.problems.staffHasNoOib],

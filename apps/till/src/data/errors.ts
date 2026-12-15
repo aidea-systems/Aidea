@@ -26,6 +26,9 @@ export function describeProblem(error: unknown): string {
     case 'not_permitted':
       // The role of the account the tablet is signed in with does not include this (apps/api, ADR 0026).
       return p.notPermitted
+    case 'staff_not_permitted':
+      // The person logged in at the till may not do this; the answer names the permission.
+      return field(error.payload, 'permission') === 'take-back-cash' ? p.mayNotTakeBackCash : p.mayNotCancel
     case 'module_not_enabled':
       // The answer says which module is off: the till itself, or only the tables.
       return field(error.payload, 'moduleKey') === 'table-service' ? p.tablesOff : p.tillOff
