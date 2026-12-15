@@ -512,6 +512,14 @@ describe('GET /v1/overview', () => {
     expect(await lines(MANAGER)).toEqual(['Hotel Dunav', 'Lobby bar']);
   });
 
+  it('gives the exceptions to the owner and the manager, and to nobody else', async () => {
+    expect((await send(OWNER, 'GET', '/v1/exceptions')).status).toBe(200);
+    expect((await send(MANAGER, 'GET', '/v1/exceptions')).status).toBe(200);
+    for (const userId of [RECEPTION, HOUSEKEEPER, FINANCE]) {
+      expect(refusedFor(await send(userId, 'GET', '/v1/exceptions'))).toBe('exceptions.read');
+    }
+  });
+
   it('refuses a role that reads no figures', async () => {
     expect(refusedFor(await send(RECEPTION, 'GET', OVERVIEW))).toBe('figures.read');
     expect(refusedFor(await send(HOUSEKEEPER, 'GET', OVERVIEW))).toBe('figures.read');

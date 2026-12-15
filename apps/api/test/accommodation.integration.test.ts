@@ -1880,3 +1880,35 @@ describe('the guests of a stay', () => {
     expect(theirs.status).toBe(404);
   });
 });
+
+describe('the group’s exceptions', () => {
+  it('list a room out of order with its venue, follow the module’s switch, and show another tenant nothing', async () => {
+    const out = await post(`rooms/${room101}/out-of-order`, { reason: 'Leaking pipe' });
+    expect(out.status).toBe(200);
+
+    const listed = await call('GET', tokenA, '/v1/exceptions');
+    expect(listed.status).toBe(200);
+    expect(listed.body.exceptions).toEqual([
+      {
+        id: `room-out-of-order:${room101}`,
+        kind: 'room-out-of-order',
+        severity: 'info',
+        businessUnitId: hotel,
+        at: NOW.toISOString(),
+        roomId: room101,
+        roomNumber: '101',
+        reason: 'Leaking pipe',
+      },
+    ]);
+    expect((await call('GET', tokenB, '/v1/exceptions')).body.exceptions).toEqual([]);
+
+    const off = await call(
+      'POST',
+      tokenA,
+      `/v1/business-units/${hotel}/modules/accommodation/disable`,
+      {},
+    );
+    expect(off.status).toBe(200);
+    expect((await call('GET', tokenA, '/v1/exceptions')).body.exceptions).toEqual([]);
+  });
+});

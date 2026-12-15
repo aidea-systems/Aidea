@@ -25,6 +25,7 @@ import { bankAccountsRoutes } from './http/routes/bank-accounts.js';
 import { businessPremisesRoutes } from './http/routes/business-premises.js';
 import { cashRegistersRoutes } from './http/routes/cash-registers.js';
 import { catalogRoutes } from './http/routes/catalog/catalog.js';
+import { exceptionsRoutes } from './http/routes/exceptions.js';
 import { healthRoutes } from './http/routes/health.js';
 import { legalEntitiesRoutes } from './http/routes/legal-entities.js';
 import { meRoutes } from './http/routes/me.js';
@@ -196,22 +197,32 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     // `ReceiptIssuing`, like table service: a guest's invoice is a
     // receipt of the till, issued with the till's own clock, ledger and
     // fiscalization port (ADR 0025).
+    const accommodationDeps = {
+      clock,
+      businessUnits: businessUnitLookup,
+      taxClasses: taxClassLookup,
+      accounts: accountLookup,
+      receipts: createReceiptIssuing(tillDeps),
+      staff: staffDirectory,
+      guestRegistration,
+    };
     await protectedScope.register(accommodationRoutes, {
       userDb: opts.userDb,
       guardDeps: { modules: modules.registry },
-      deps: {
-        clock,
-        businessUnits: businessUnitLookup,
-        taxClasses: taxClassLookup,
-        accounts: accountLookup,
-        receipts: createReceiptIssuing(tillDeps),
-        staff: staffDirectory,
-        guestRegistration,
-      },
+      deps: accommodationDeps,
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.
     await protectedScope.register(overviewRoutes, { userDb: opts.userDb, clock });
+    // So do the group's exceptions: they ask each module that has
+    // findings for those of a venue, with the dependencies its own
+    // routes use.
+    await protectedScope.register(exceptionsRoutes, {
+      userDb: opts.userDb,
+      modules: modules.registry,
+      till: tillDeps,
+      accommodation: accommodationDeps,
+    });
     // So does the organization tree: the tenant's name, legal entities
     // from financial, business units from org.
     await protectedScope.register(organizationRoutes, {

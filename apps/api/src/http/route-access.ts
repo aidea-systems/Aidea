@@ -48,6 +48,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
 
   // The owner's overview. Cut to the venues and companies the caller's figures reach.
   'GET /v1/overview': anywhere('figures.read'),
+  'GET /v1/exceptions': anywhere('exceptions.read'),
 
   // The organisation's structure and the module switches: Administration. Asked at the
   // group, except reading one venue's switches, which every screen of that venue needs.

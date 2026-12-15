@@ -166,6 +166,11 @@ export const PERMISSIONS = {
     data: 'operational',
     allows: 'Assign a clean and record that it was started, finished and inspected.',
   },
+  'exceptions.read': {
+    data: 'operational',
+    allows:
+      'Read what in the records of the venues one reaches needs attention: the group’s exceptions. No guest’s name is in it.',
+  },
   'housekeeping.mine': {
     data: 'operational',
     allows:
@@ -209,6 +214,7 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'housekeeping.read',
   'housekeeping.write',
   'housekeeping.mine',
+  'exceptions.read',
 ];
 
 const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'users.names'] };
