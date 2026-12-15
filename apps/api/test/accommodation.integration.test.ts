@@ -70,6 +70,7 @@ async function cleanupTestData(db: Database): Promise<void> {
       'till_settings',
       'transaction_legs',
       'transactions',
+      'user_profiles',
       'staff_sessions',
       'staff_business_units',
       'staff_members',
@@ -858,6 +859,46 @@ describe('housekeeping', () => {
     expect((await get('housekeeping')).body.staff).toEqual([
       { id: mira, name: 'Mira', open: 0, finished: 1 },
     ]);
+  });
+
+  it('gives a linked user their own rooms, and only theirs to start and finish', async () => {
+    const mine = () => get('housekeeping/mine');
+    const myStep = (id: unknown, action: string, body: Json = {}) =>
+      post(`housekeeping/mine/${String(id)}/${action}`, body);
+    await roomToClean();
+    const id = (await tasks())[0]?.id;
+    const mira = await person('Mira', [hotel]);
+    const sanja = await person('Sanja', [hotel]);
+    await stepOn(id, 'assign', { staffMemberId: sanja });
+
+    // Not linked to a staff member: nothing is theirs, and no step is theirs to take.
+    expect((await mine()).body).toEqual({ today: '2026-12-10', staffMember: null, tasks: [] });
+    expect(await answer(myStep(id, 'start'))).toEqual([409, 'not_linked_to_staff']);
+
+    await serviceDb.execute(sql`
+      insert into app.user_profiles (tenant_id, user_id, staff_member_id)
+      values (${TENANT_A}::uuid, ${USER_A}::uuid, ${mira}::uuid)
+    `);
+    // Sanja's room is not Mira's: as if it were not there.
+    expect((await mine()).body).toMatchObject({
+      staffMember: { id: mira, name: 'Mira' },
+      tasks: [],
+    });
+    expect(await answer(myStep(id, 'start'))).toEqual([404, 'housekeeping_task_not_found']);
+    expect(await answer(myStep(id, 'complete'))).toEqual([404, 'housekeeping_task_not_found']);
+
+    await stepOn(id, 'assign', { staffMemberId: mira });
+    expect(((await mine()).body.tasks as Json[]).map((task) => task.roomNumber)).toEqual(['101']);
+    expect((await myStep(id, 'start')).body).toMatchObject({ status: 'in-progress' });
+    expect(await answer(myStep(id, 'complete', { issue: ' ' }))).toEqual([400, 'invalid_body']);
+    const done = await myStep(id, 'complete', { issue: 'Mrlja na tepihu' });
+    expect([done.status, done.body.status, done.body.roomStatus, done.body.completedBy]).toEqual([
+      200,
+      'done',
+      'clean',
+      USER_A,
+    ]);
+    expect(((await mine()).body.tasks as Json[]).map((task) => task.status)).toEqual(['done']);
   });
 
   it('finishes the task when the reception marks the room clean by hand', async () => {

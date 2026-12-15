@@ -179,9 +179,9 @@ describe('what a caller may do', () => {
     const both = holding(['front-office', at(hotel)], ['housekeeping', at(cafe)]);
 
     expect(mayAtUnit(both, 'reception.read', hotel)).toBe(true);
-    expect(mayAtUnit(both, 'housekeeping.read', cafe)).toBe(true);
+    expect(mayAtUnit(both, 'housekeeping.mine', cafe)).toBe(true);
     expect(mayAtUnit(both, 'reception.read', cafe)).toBe(false);
-    expect(mayAtUnit(both, 'housekeeping.read', hotel)).toBe(false);
+    expect(mayAtUnit(both, 'housekeeping.mine', hotel)).toBe(false);
   });
 
   it('counts only a grant at the group as "at the group"', () => {
@@ -203,7 +203,7 @@ describe('what a caller may do', () => {
   });
 
   it('answers "anywhere" for a permission held at any place', () => {
-    expect(mayAnywhere(holding(['housekeeping', at(hotel)]), 'housekeeping.read')).toBe(true);
+    expect(mayAnywhere(holding(['housekeeping', at(hotel)]), 'housekeeping.mine')).toBe(true);
     expect(mayAnywhere(holding(['housekeeping', at(hotel)]), 'reception.read')).toBe(false);
     expect(mayAnywhere(holding(), 'unit.open')).toBe(false);
   });

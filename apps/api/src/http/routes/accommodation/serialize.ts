@@ -4,6 +4,7 @@ import {
   type GuestsOfStay,
   type HousekeepingBoard,
   type HousekeepingBoardTask,
+  type MyHousekeepingTasks,
   type RatePlan,
   type Reservation,
   type ReservationDetails,
@@ -387,6 +388,15 @@ export function serializeHousekeepingBoard(board: HousekeepingBoard): Record<str
       open: person.open,
       finished: person.finished,
     })),
+  };
+}
+
+/** One staff member's own rooms ("My rooms"). `staffMember` is `null` for someone who has none here. */
+export function serializeMyHousekeepingTasks(mine: MyHousekeepingTasks): Record<string, unknown> {
+  return {
+    today: calendar(mine.today),
+    staffMember: mine.staffMember,
+    tasks: mine.tasks.map(serializeHousekeepingTask),
   };
 }
 

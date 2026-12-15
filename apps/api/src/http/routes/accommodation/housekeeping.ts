@@ -3,10 +3,18 @@ import {
   completeHousekeepingTask,
   inspectHousekeepingTask,
   readHousekeepingBoard,
+  readMyHousekeepingTasks,
   startHousekeepingTask,
 } from '@bi/accommodation';
-import { isOk, parseHousekeepingTaskId } from '@bi/core';
-import { withTenantTx } from '@bi/db';
+import {
+  type StaffMemberId,
+  getCurrentTenantContext,
+  isOk,
+  localCalendarDateOf,
+  parseHousekeepingTaskId,
+} from '@bi/core';
+import { type Database, withTenantTx } from '@bi/db';
+import { findUserWithStaffMember } from '@bi/org';
 import type { FastifyInstance } from 'fastify';
 import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import {
@@ -20,7 +28,11 @@ import {
   replyWithAccommodationError,
   replyWithBadId,
 } from './context.js';
-import { serializeHousekeepingBoard, serializeHousekeepingTask } from './serialize.js';
+import {
+  serializeHousekeepingBoard,
+  serializeHousekeepingTask,
+  serializeMyHousekeepingTasks,
+} from './serialize.js';
 
 /**
  * Housekeeping: the cleans of a venue's rooms (docs/modules/
@@ -32,6 +44,18 @@ import { serializeHousekeepingBoard, serializeHousekeepingTask } from './seriali
  *   POST .../accommodation/housekeeping/tasks/:id/start
  *   POST .../accommodation/housekeeping/tasks/:id/complete   { issue? }
  *   POST .../accommodation/housekeeping/tasks/:id/inspect
+ *
+ *   GET  .../accommodation/housekeeping/mine
+ *   POST .../accommodation/housekeeping/mine/:id/start
+ *   POST .../accommodation/housekeeping/mine/:id/complete    { issue? }
+ *
+ * The board and the `tasks` routes are a supervisor's; `mine` is a room
+ * attendant's (ADR 0026, decision 17): the tasks given to the staff
+ * member the signed-in user is linked to. Whose they are is read here,
+ * from `org`, and handed to accommodation as a staff member. A user
+ * who is not linked reads an empty list with `staffMember: null`, and
+ * is answered 409 `not_linked_to_staff` for a step; a task that is not
+ * theirs is 404, as if it were not there.
  *
  * A task is written by the server when a room becomes dirty (a guest
  * leaves it, it comes back into service, someone says so); there is no
@@ -60,6 +84,14 @@ import { serializeHousekeepingBoard, serializeHousekeepingTask } from './seriali
  */
 const BOARD = `${ACCOMMODATION_BASE_PATH}/housekeeping`;
 const TASK = `${BOARD}/tasks/:id`;
+const MINE = `${BOARD}/mine`;
+
+/** The staff member the signed-in user is linked to, or `null`. */
+async function myStaffMember(db: Database): Promise<StaffMemberId | null> {
+  const { userId } = getCurrentTenantContext();
+  const found = await withTenantTx(db, (tx) => findUserWithStaffMember(tx, userId));
+  return found?.staffMember?.id ?? null;
+}
 
 export function registerHousekeepingRoutes(
   app: FastifyInstance,
@@ -74,6 +106,56 @@ export function registerHousekeepingRoutes(
     // The guard has just read the unit; `null` means it vanished in between.
     if (board === null) return reply.code(404).send({ error: 'business_unit_not_found' });
     return reply.code(200).send(serializeHousekeepingBoard(board));
+  });
+
+  app.get(MINE, { preHandler }, async (request, reply) => {
+    const unit = guardedBusinessUnit(request);
+    const staffMemberId = await myStaffMember(db);
+    if (staffMemberId === null) {
+      return reply.code(200).send({
+        today: localCalendarDateOf(deps.clock(), unit.timeZone).toISOString().slice(0, 10),
+        staffMember: null,
+        tasks: [],
+      });
+    }
+    const mine = await withTenantTx(db, (tx) =>
+      readMyHousekeepingTasks(tx, deps, unit.id, staffMemberId),
+    );
+    if (mine === null) return reply.code(404).send({ error: 'business_unit_not_found' });
+    return reply.code(200).send(serializeMyHousekeepingTasks(mine));
+  });
+
+  app.post(`${MINE}/:id/start`, { preHandler }, async (request, reply) => {
+    const path = parseIdParam(request.params, parseHousekeepingTaskId);
+    if (path.kind !== 'ok') return replyWithBadId(reply, 'housekeeping_task', path);
+    const staffMemberId = await myStaffMember(db);
+    if (staffMemberId === null) return reply.code(409).send({ error: 'not_linked_to_staff' });
+    const result = await startHousekeepingTask(db, deps, {
+      businessUnitId: guardedBusinessUnit(request).id,
+      taskId: path.id,
+      assignedTo: staffMemberId,
+    });
+    if (!isOk(result)) return replyWithAccommodationError(reply, result.error);
+    return reply.code(200).send(serializeHousekeepingTask(result.value));
+  });
+
+  app.post(`${MINE}/:id/complete`, { preHandler }, async (request, reply) => {
+    const path = parseIdParam(request.params, parseHousekeepingTaskId);
+    if (path.kind !== 'ok') return replyWithBadId(reply, 'housekeeping_task', path);
+    const body = parseCompleteTaskBody(request.body);
+    if (!isOk(body)) {
+      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+    const staffMemberId = await myStaffMember(db);
+    if (staffMemberId === null) return reply.code(409).send({ error: 'not_linked_to_staff' });
+    const result = await completeHousekeepingTask(db, deps, {
+      businessUnitId: guardedBusinessUnit(request).id,
+      taskId: path.id,
+      ...body.value,
+      assignedTo: staffMemberId,
+    });
+    if (!isOk(result)) return replyWithAccommodationError(reply, result.error);
+    return reply.code(200).send(serializeHousekeepingTask(result.value));
   });
 
   app.post(`${TASK}/assign`, { preHandler }, async (request, reply) => {

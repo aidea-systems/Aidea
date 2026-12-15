@@ -9,6 +9,7 @@ import {
   type ReservationPage,
   type ReservationStatusChange,
   addStayCharge,
+  assignHousekeepingTask,
   changeReservationStatus,
   checkInGuest,
   checkOutGuest,
@@ -23,6 +24,7 @@ import {
   listRoomTypes,
   listRooms,
   payStayBill,
+  readHousekeepingBoard,
   setBillSettings,
   setRoomHousekeepingStatus,
   stayCharges,
@@ -62,6 +64,7 @@ import {
 import {
   MAX_LIST_LIMIT as ORG_LIST_LIMIT,
   businessUnitLookup,
+  createStaffMember,
   endStaffSession,
   listStaffMembers,
   parsePin,
@@ -464,6 +467,68 @@ export async function seedAccommodationDemo(
   moment = now;
   await seedCharges(world);
   moment = now;
+  await seedHousekeeper(world, staffPin);
+}
+
+/** The demo room attendant; the seed links the housekeeper's sign-in to her (seed-organization.ts). */
+const DEMO_HOUSEKEEPER = 'Jasna (demo)';
+
+/**
+ * A room attendant for "My rooms" (ADR 0026, decision 17): the staff
+ * member "Jasna (demo)" at the hotel, made only with the staff PIN like
+ * every demo staff member, holding no staff permission (she cleans; she
+ * issues no receipt). On every run she is given the rooms still to
+ * clean that nobody has, so her list is not empty after the walk.
+ */
+async function seedHousekeeper(world: SeedWorld, staffPin: string | undefined): Promise<void> {
+  const { userDb, unitId, deps, asSystem, read } = world;
+  const staff = await read((tx) =>
+    listStaffMembers(tx, { includeInactive: true }, null, ORG_LIST_LIMIT),
+  );
+  let jasna = staff.staffMembers.find((member) => member.name === DEMO_HOUSEKEEPER);
+  if (jasna === undefined) {
+    if (staffPin === undefined || staffPin === '') {
+      console.info(`Seed: BI_DEV_STAFF_PIN is not set, so "${DEMO_HOUSEKEEPER}" was not created.`);
+      return;
+    }
+    const pin = parsePin(staffPin);
+    // The reason only. A PIN is never printed.
+    if (!isOk(pin))
+      throw new Error(`Seed: BI_DEV_STAFF_PIN is not a valid PIN (${pin.error.reason}).`);
+    jasna = must(
+      `staff member "${DEMO_HOUSEKEEPER}"`,
+      await asSystem(() =>
+        createStaffMember(userDb, {
+          name: DEMO_HOUSEKEEPER,
+          pin: pin.value,
+          businessUnitIds: [unitId],
+        }),
+      ),
+    );
+    console.info(`Seed: created staff member "${DEMO_HOUSEKEEPER}" at "${HOTEL}".`);
+  }
+  const attendant = jasna.id;
+  const board = await read((tx) => readHousekeepingBoard(tx, deps, unitId));
+  const unassigned = (board?.tasks ?? []).filter(
+    (entry) =>
+      entry.task.assigneeStaffMemberId === null &&
+      (entry.task.status === 'pending' || entry.task.status === 'in-progress'),
+  );
+  for (const entry of unassigned) {
+    must(
+      `room ${entry.roomNumber} for "${DEMO_HOUSEKEEPER}"`,
+      await asSystem(() =>
+        assignHousekeepingTask(userDb, deps, {
+          businessUnitId: unitId,
+          taskId: entry.task.id,
+          staffMemberId: attendant,
+        }),
+      ),
+    );
+  }
+  console.info(
+    `Seed: gave "${DEMO_HOUSEKEEPER}" ${unassigned.length} rooms to clean that nobody had.`,
+  );
 }
 
 /** What the two halves of the seed below share. `setClock` moves the clock the services read. */

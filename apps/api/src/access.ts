@@ -166,6 +166,11 @@ export const PERMISSIONS = {
     data: 'operational',
     allows: 'Assign a clean and record that it was started, finished and inspected.',
   },
+  'housekeeping.mine': {
+    data: 'operational',
+    allows:
+      'Read the rooms given to the staff member one’s sign-in is linked to, start them and say they are cleaned.',
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -203,6 +208,7 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'reception.write',
   'housekeeping.read',
   'housekeeping.write',
+  'housekeeping.mine',
 ];
 
 const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'users.names'] };
@@ -256,10 +262,12 @@ export const ROLES = {
     ],
   },
 
-  // The cleaning board and nothing with a guest's name on it.
+  // A room attendant: the rooms given to them, and nothing with a
+  // guest's name on it. The board, assigning and inspecting are a
+  // supervisor's, which is a manager (ADR 0026, decision 17).
   housekeeping: {
     data: ['operational'],
-    permissions: ['unit.open', 'housekeeping.read', 'housekeeping.write'],
+    permissions: ['unit.open', 'housekeeping.mine'],
   },
 
   // The account a till's tablet is signed in with: what the tablet app

@@ -240,6 +240,7 @@ describe('what each role may call at its venue', () => {
       'POST',
       U(unitId, `accommodation/housekeeping/tasks/${UNKNOWN_ID}/start`),
     ],
+    'housekeeping.mine': ['GET', U(unitId, 'accommodation/housekeeping/mine')],
   });
 
   /** The permissions among the probes that the access check let this user through for. */
@@ -277,12 +278,8 @@ describe('what each role may call at its venue', () => {
     ]);
   });
 
-  it('lets housekeeping see and work the cleaning board, and nothing with a guest on it', async () => {
-    expect(await letThrough(HOUSEKEEPER, hotel)).toEqual([
-      'unit.open',
-      'housekeeping.read',
-      'housekeeping.write',
-    ]);
+  it('lets housekeeping work its own rooms, and not the board or anything with a guest on it', async () => {
+    expect(await letThrough(HOUSEKEEPER, hotel)).toEqual(['unit.open', 'housekeeping.mine']);
   });
 
   it('lets finance read figures and nothing of the operations', async () => {
@@ -523,15 +520,15 @@ describe('GET /v1/overview', () => {
 
 describe('a grant that changes', () => {
   it('works from the next request after it is handed out, and stops at the next after it is taken back', async () => {
-    const board = () => send(TEMP, 'GET', U(hotel, 'accommodation/housekeeping'));
-    expect(refusedFor(await board())).toBe('housekeeping.read');
+    const rooms = () => send(TEMP, 'GET', U(hotel, 'accommodation/housekeeping/mine'));
+    expect(refusedFor(await rooms())).toBe('housekeeping.mine');
 
     const grant = await give(TEMP, 'housekeeping', atUnit(hotel));
-    expect((await board()).status).toBe(200);
+    expect((await rooms()).status).toBe(200);
 
     const revoked = await asOwner(() => revokeGrant(userDb, grantDeps, { id: grant.id }));
     expect(isOk(revoked)).toBe(true);
-    expect(refusedFor(await board())).toBe('housekeeping.read');
+    expect(refusedFor(await rooms())).toBe('housekeeping.mine');
   });
 });
 

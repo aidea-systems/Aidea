@@ -98,7 +98,13 @@ const ACCOUNTS: readonly {
     at: 'Hotel Dunav',
     staff: 'Marta (demo)',
   },
-  { tag: 'housekeeping', name: 'Jasna (demo)', role: 'housekeeping', at: 'Hotel Dunav' },
+  {
+    tag: 'housekeeping',
+    name: 'Jasna (demo)',
+    role: 'housekeeping',
+    at: 'Hotel Dunav',
+    staff: 'Jasna (demo)',
+  },
   { tag: 'till', name: 'Till at Caffe bar Centar', role: 'till-device', at: 'Caffe bar Centar' },
 ];
 

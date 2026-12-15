@@ -272,4 +272,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`POST ${U}/accommodation/housekeeping/tasks/:id/complete`]: unit('housekeeping.write'),
   [`POST ${U}/accommodation/housekeeping/tasks/:id/inspect`]: unit('housekeeping.write'),
   [`POST ${U}/accommodation/housekeeping/tasks/:id/start`]: unit('housekeeping.write'),
+  [`GET ${U}/accommodation/housekeeping/mine`]: unit('housekeeping.mine'),
+  [`POST ${U}/accommodation/housekeeping/mine/:id/start`]: unit('housekeeping.mine'),
+  [`POST ${U}/accommodation/housekeeping/mine/:id/complete`]: unit('housekeeping.mine'),
 };
