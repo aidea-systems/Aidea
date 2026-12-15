@@ -157,9 +157,11 @@ A task can be given to a staff member of the venue (`org`'s staff, through its `
 
 Every change is made by whoever is signed in, and their user id is kept on the task. So the supervisor board is where a task is started, finished and inspected. The frontend's "My rooms", a room attendant's own list on a phone, waits for accounts and roles; without it the board gets two buttons the original's board does not have, "Start" and "Mark as cleaned".
 
+*Amended 2026-12-15 (ADR 0026, decision 17):* a signed-in user linked to a staff member is that person, so "My rooms" exists: the attendant sees the tasks given to their staff member and starts and finishes them. The board and its two buttons stay, for a supervisor.
+
 ### Left out
 
-Checklists and Room standards; what a clean used, and Linen; lost and found; maintenance faults; stayover cleans; "My rooms". Each has its own data to decide first.
+Checklists and Room standards; what a clean used, and Linen; lost and found; maintenance faults; stayover cleans. ("My rooms" came on 2026-12-15.) Each has its own data to decide first.
 
 ### Locks
 

@@ -136,7 +136,7 @@ The original lists users and role templates and changes nothing. Decided with th
 
 ## Third stage: staff at a till or a desk (2026-12-15)
 
-Grants say what a signed-in user may do. A receipt, though, is issued by a staff member who said who they are with a name and a PIN, and until now any staff member logged in at a venue could do everything a till allows, cancelling a receipt included. This stage gives staff permissions of their own, and lets a signed-in user who is a staff member act as that person without a PIN. Decided with the user; "My rooms" for a housekeeper is the next piece and is not in this stage.
+Grants say what a signed-in user may do. A receipt, though, is issued by a staff member who said who they are with a name and a PIN, and until now any staff member logged in at a venue could do everything a till allows, cancelling a receipt included. This stage gives staff permissions of their own, lets a signed-in user who is a staff member act as that person without a PIN, and gives a housekeeper their own rooms. Decided with the user; decisions 15 and 16 were built first, decision 17 ("My rooms") the same day as the next piece.
 
 ### 15. A linked user is their staff member at the desk, without a PIN
 
@@ -160,9 +160,21 @@ Everything else a logged-in staff member does stays open to every one of them: s
 - **Existing staff kept everything**: the migration gave every staff member both. **A staff member created afterwards starts with neither** (decided with the user): an owner hands them out.
 - Only an owner changes them, with the rest of a staff record (`staff.manage`, decision 6). A screen comes with the staff screens.
 
+### 17. A housekeeper sees their own rooms; the board is a supervisor's (2026-12-15)
+
+The frontend's own rule: whoever may approve housekeeping gets the supervisor board, a room attendant gets "My rooms", the rooms given to them, made for a phone. Here an attendant is a signed-in user linked to a staff member (decision 11), and their rooms are the tasks assigned to that staff member.
+
+- **A new permission, `housekeeping.mine`**, asked at the venue: read the tasks given to one's own staff member, start one, say it is cleaned. The role `housekeeping` holds it and nothing of the board.
+- **The board, assigning and inspecting are a supervisor's**: `housekeeping.read` and `housekeeping.write` stay with the owner and the managers, and the role `housekeeping` no longer holds them. So an attendant cannot give a room to someone, inspect their own clean, or see who else has which room. The frontend's template for the role has no `approve`, which is what shows it "My rooms".
+- **Whose rooms is the API's question, not accommodation's.** The route reads the caller's link through `org` (it is the composition root) and hands accommodation a staff member; accommodation knows only "the tasks given to this staff member". A task given to someone else is not found, as if it were not there.
+- **A housekeeper who is not linked, or whose staff member does not work at the venue, has no rooms** and is told to ask an owner to link them. Nothing is refused for it; there is simply nothing that is theirs.
+- Who took a step is still the signed-in user (`completed_by`), as on the board.
+
+*Considered:* a supervisor role of its own, between the attendant and the manager. The frontend has none: a manager supervises. One can be added when a hotel asks.
+
 ### What the third stage does not do
 
-- "My rooms" for a housekeeper, and the board kept for supervisors: the next piece.
+- A housekeeping supervisor who is not a manager (decision 17).
 - Permissions per venue, or an approval by someone else before a cancellation.
 - A staff member who is a manager managing other staff (decision 6 still holds).
 

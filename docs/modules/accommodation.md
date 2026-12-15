@@ -130,6 +130,8 @@ Setting a room's cleaning state by hand (`setRoomHousekeepingStatus`) goes the s
 
 A guest's name is not on the board.
 
+**Someone's own rooms** (`readMyHousekeepingTasks`, ADR 0026, decision 17): of the board's tasks, those given to one staff member that are still to do, and those of theirs finished today by the venue's date. Each as the board shows it. `startHousekeepingTask` and `completeHousekeepingTask` take an optional `assignedTo`: given, a task that is not given to that staff member is `HousekeepingTaskNotFound`. Which staff member a signed-in user is, accommodation does not know; the API says.
+
 ## RatePlan
 
 **Purpose.** A named way the price of a night differs from the room type's: "With breakfast", "Non-refundable".

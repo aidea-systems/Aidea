@@ -1143,15 +1143,15 @@ adapter.
 
 ---
 
-### Accommodation: housekeeping has departure cleans only, and nobody has "their" rooms
+### Accommodation: housekeeping has departure cleans only
 
-**Why it's here.** Built on 2026-12-14 as the first step of housekeeping (ADR 0024, "Housekeeping: cleaning tasks"). Two things were asked of the user and not answered, and were built as proposed: there are no stayover cleans, because how often an occupied room is cleaned is the hotel's own rule; and "Mark as clean" stays in a room's drawer. A room attendant is a staff member, not a sign-in account, so the frontend's "My rooms" (the attendant's own list on a phone) did not move, and the supervisor board is where a room is started and marked as cleaned.
+**Why it's here.** Built on 2026-12-14 as the first step of housekeeping (ADR 0024, "Housekeeping: cleaning tasks"). Two things were asked of the user and not answered, and were built as proposed: there are no stayover cleans, because how often an occupied room is cleaned is the hotel's own rule; and "Mark as clean" stays in a room's drawer. Since 2026-12-15 an attendant linked to a staff member has "My rooms" (ADR 0026, decision 17); an attendant without a sign-in still has their rooms started and marked as cleaned on the supervisor board.
 
-**What it'd take.** The user's rule for stayover cleans (every day, every few days, on request), then a second kind of task and how it comes to exist without a nightly job. Accounts or a PIN step for attendants, then "My rooms" as built in the original. Then ask again whether "Mark as clean" stays.
+**What it'd take.** The user's rule for stayover cleans (every day, every few days, on request), then a second kind of task and how it comes to exist without a nightly job. Then ask again whether "Mark as clean" stays.
 
-**Cost of not fixing.** A room is cleaned only between guests as far as the system knows. Whoever is signed in ticks rooms off for everyone; who cleaned is a name the supervisor chose, and who said so is the signed-in user.
+**Cost of not fixing.** A room is cleaned only between guests as far as the system knows.
 
-**Trigger.** The user's answer on stayover cleans; the link from a sign-in account to a staff member (ADR 0026, second stage), which is what tells a housekeeper's own rooms from the others.
+**Trigger.** The user's answer on stayover cleans.
 
 ---
 
@@ -1263,19 +1263,18 @@ adapter.
 
 ---
 
-### Roles: a person cannot be removed, and nothing follows from the staff link
+### Roles: a person cannot be removed, and a change leaves no history
 
-**Why it's here.** Built on 2026-12-14 (ADR 0026, second stage). Administration > Users hands roles out and takes them back. Three things it leaves:
+**Why it's here.** Built on 2026-12-14 (ADR 0026, second stage). Administration > Users hands roles out and takes them back. Two things it leaves:
 
 - Nobody is removed. Taking back every role closes everything to a person; their profile stays in the list with "No role", and their access row stays on. A user whose access row was switched off in the database is still listed.
-- The link from a user to a staff member is read at the desk since 2026-12-15 (a linked receptionist takes a payment without a PIN, ADR 0026, decision 15), and nowhere else yet: a housekeeper has no list of their own rooms.
 - A change of a name leaves no history. Who was handed which role, by whom, and when it was taken back is in `app.access_grants` for good, but no screen shows a grant that was taken back.
 
-**What it'd take.** For removal: a service-mode write to the access row behind a route for an owner, and the list reading that row. For the link: "My rooms", the next piece of the third stage. For history: a tab in the user's drawer over the grants, standing and taken back.
+**What it'd take.** For removal: a service-mode write to the access row behind a route for an owner, and the list reading that row. For history: a tab in the user's drawer over the grants, standing and taken back.
 
 **Cost of not fixing.** A list that grows with everyone who ever had a role.
 
-**Trigger.** Permissions for staff with a PIN (ADR 0026, third stage); the first customer who lets someone go.
+**Trigger.** The first customer who lets someone go.
 
 ---
 
