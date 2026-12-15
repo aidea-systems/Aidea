@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { CircleCheck, Play, SprayCan } from 'lucide-react'
+import { ArrowLeft, CircleCheck, Play, SprayCan } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -13,9 +13,12 @@ import { Textarea } from '@/design/ui/textarea'
 import {
   assignHousekeepingTask,
   completeHousekeepingTask,
+  completeMyRoom,
   getHousekeepingBoard,
+  getMyRooms,
   inspectHousekeepingTask,
   startHousekeepingTask,
+  startMyRoom,
   type HousekeepingBoardView,
   type HousekeepingStaffView,
   type HousekeepingTaskView,
@@ -30,8 +33,19 @@ const NONE = 'none'
 const isOpen = (task: HousekeepingTaskView) => task.status === 'pending' || task.status === 'in-progress'
 
 /**
- * Housekeeping (spec 8.4): the supervisor board. Rooms by cleaning status,
- * give a room to someone, say that it is cleaned, inspect it.
+ * Housekeeping (spec 8.4). Whoever may approve sees the supervisor board: rooms
+ * by cleaning status, assign and inspect. A room attendant sees "My rooms", the
+ * rooms given to the staff member their sign-in is linked to (ADR 0026,
+ * decision 17). The original's own rule.
+ */
+export function Housekeeping() {
+  const { may } = useUnit()
+  return may('approve', 'housekeeping') ? <SupervisorBoard /> : <MyRooms />
+}
+
+/**
+ * The supervisor board. Rooms by cleaning status, give a room to someone, say
+ * that it is cleaned, inspect it.
  *
  * Trimmed to what this system records so far (ADR 0024, "Housekeeping:
  * cleaning tasks"):
@@ -40,17 +54,16 @@ const isOpen = (task: HousekeepingTaskView) => task.status === 'pending' || task
  *   is the hotel's own rule, and it is not decided yet.
  * - No checklist, no room standard and no consumables: the task's drawer has
  *   no tabs. No lost and found, and no "Register a found item".
- * - No "My rooms", the room attendant's own list on a phone. A staff member
- *   is not someone who signs in here, so the board is where a room is
- *   started and marked as cleaned: two buttons the original's board does not
- *   have, because there the attendant presses them.
+ * - The board can also start a room and mark it as cleaned: two buttons the
+ *   original's board does not have, because there only the attendant presses
+ *   them. Here an attendant without a sign-in has nobody else to do it.
  * - An attendant has a name and no job title: the server holds none.
  *
  * A room appears here when it becomes dirty (a guest leaves it, it comes back
  * into service) and stays until it is cleaned; "Mark as clean" in a room's own
  * drawer finishes it here too.
  */
-export function Housekeeping() {
+function SupervisorBoard() {
   const { unitId, unitName, labelOf } = useUnit()
   const [recordId, setRecord] = useRecordParam()
   const [floor, setFloor] = useState(ALL)
@@ -335,5 +348,179 @@ function Workload({ board }: { board: UseQueryResult<HousekeepingBoardView> }) {
       error={loadError('The attendants', board)}
       empty={{ title: 'Nobody works at this property yet', description: 'The people a room can be given to are the staff of this property, kept in the organization.' }}
     />
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* My rooms: the attendant's phone view                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The original's "My rooms", trimmed to what this system records: no
+ * checklist and no consumables, so a room is started and then marked as
+ * cleaned, with a line for anything the clean found; no "Report an issue"
+ * (there is no Maintenance) and no "Found an item" (no lost and found).
+ * Every clean is a departure clean.
+ */
+function MyRooms() {
+  const { unitId, unitName } = useUnit()
+  const [taskId, setTask] = useRecordParam('task')
+  const rooms = useQuery({ queryKey: ['unit', unitId, 'housekeeping', 'mine'], queryFn: () => getMyRooms(unitId) })
+  const mine = rooms.data?.tasks ?? []
+  const open = mine.filter(isOpen)
+  const finished = mine.filter((task) => !isOpen(task))
+  const task = mine.find((entry) => entry.id === taskId)
+  const day = rooms.data?.date ?? demoNow()
+  const who = rooms.data?.staffMember
+
+  if (taskId !== null) {
+    return (
+      <div data-slot="my-rooms" className="mx-auto max-w-xl space-y-4">
+        <button type="button" onClick={() => setTask(null)} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline max-md:min-h-11">
+          <ArrowLeft aria-hidden className="size-4" />
+          My rooms
+        </button>
+        {task ? (
+          <RoomTask key={task.id} task={task} next={open.find((entry) => entry.id !== task.id)} onOpen={setTask} />
+        ) : (
+          <Panel title="Room" status={statusOf(rooms) ?? 'error'} error={rooms.isError ? loadError('The room', rooms) : { title: 'This room is not on your list', message: 'It may have been given to someone else. Go back to see your rooms.' }}>
+            {null}
+          </Panel>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div data-slot="my-rooms" className="mx-auto max-w-xl space-y-4">
+      <PageHeader title="My rooms" context={`${unitName}${who ? ` · ${who.name}` : ''} · ${format(day, 'EEEE')} ${formatDate(day)}`} />
+      {rooms.data && !who ? (
+        <Panel title="To clean" status="empty" empty={{ title: 'You are not listed as staff here', description: 'Your sign-in is not linked to a staff member of this property, so no room can be given to you. Ask an owner to link you under Administration, Users and roles.' }}>
+          {null}
+        </Panel>
+      ) : (
+        <Panel
+          title="To clean"
+          description={rooms.data ? `${countOf(open.length, 'room')} left · ${finished.length} finished` : undefined}
+          status={statusOf(rooms) ?? (open.length === 0 ? 'empty' : undefined)}
+          empty={finished.length > 0 ? { title: 'Every room is finished', description: 'Nothing is left on your list for today.' } : { title: 'No rooms on your list', description: 'The supervisor assigns rooms in the morning. They appear here at once.' }}
+          error={loadError('Your rooms', rooms)}
+        >
+          <ul className="space-y-2">
+            {open.map((entry) => (
+              <li key={entry.id}>
+                <MyRoom task={entry} onOpen={() => setTask(entry.id)} />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      {finished.length > 0 ? (
+        <Panel title="Finished today" description={countOf(finished.length, 'room')}>
+          <ul className="space-y-2">
+            {finished.map((entry) => (
+              <li key={entry.id}>
+                <MyRoom task={entry} onOpen={() => setTask(entry.id)} />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+    </div>
+  )
+}
+
+function MyRoom({ task, onOpen }: { task: HousekeepingTaskView; onOpen: () => void }) {
+  const status = TASK_STATUS[task.status]
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      data-slot="my-room"
+      data-status={task.status}
+      aria-label={`Room ${task.roomNumber}, ${TASK_TYPE[task.type]}, ${status.label}`}
+      className="flex min-h-16 w-full min-w-0 items-center justify-between gap-3 rounded-md border border-border bg-surface px-4 py-3 text-left hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <span className="min-w-0">
+        <span className="block text-lg font-semibold text-foreground">{`Room ${task.roomNumber}`}</span>
+        <span className="block truncate text-sm text-muted-foreground">{`${TASK_TYPE[task.type]} · ${task.roomTypeName}`}</span>
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1">
+        <StatusChip tone={status.tone} label={status.label} size="sm" />
+        {task.priority && isOpen(task) ? <StatusChip tone="warn" label="Arrival today" size="sm" /> : null}
+      </span>
+    </button>
+  )
+}
+
+/** One room: start, then cleaned, with anything the clean found. */
+function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: HousekeepingTaskView | undefined; onOpen: (id: string | null) => void }) {
+  const { unitId } = useUnit()
+  const queryClient = useQueryClient()
+  const [issue, setIssue] = useState('')
+  // The room's state moves with the task: Rooms and the front desk read it again too.
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
+  const start = useMutation({ mutationFn: () => startMyRoom(unitId, task.id), onSuccess: refresh, onError: (error) => toast.error(actionMessage(error)) })
+  const complete = useMutation({
+    mutationFn: () => completeMyRoom(unitId, task.id, issue),
+    onSuccess: async (done) => {
+      await refresh()
+      toast.success(`Room ${done.roomNumber} is clean`)
+    },
+    onError: (error) => toast.error(actionMessage(error)),
+  })
+
+  if (!isOpen(task)) {
+    return (
+      <div data-slot="room-done" className="space-y-4">
+        <div className="flex flex-col items-center gap-2 rounded-lg border border-border bg-surface px-4 py-6 text-center">
+          <CircleCheck aria-hidden className="size-10 text-good" />
+          <h1 className="text-xl font-semibold text-foreground">{`Room ${task.roomNumber} is done`}</h1>
+          <p className="text-base text-muted-foreground">{task.status === 'done' ? 'Cleaned. The supervisor inspects it next.' : 'The room is clean and inspected: ready for a guest.'}</p>
+          {task.completedAt ? <p className="text-sm text-muted-foreground">{`Finished at ${formatTime(task.completedAt)}`}</p> : null}
+          {task.issue ? <p className="text-sm text-muted-foreground">{`Noted: ${task.issue}`}</p> : null}
+        </div>
+        {next ? (
+          <Button onClick={() => onOpen(next.id)} className="h-11 w-full">{`Next room: ${next.roomNumber}`}</Button>
+        ) : (
+          <Button variant="outline" onClick={() => onOpen(null)} className="h-11 w-full">
+            Back to my rooms
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div data-slot="room-task" data-step={task.status === 'pending' ? 'start' : 'clean'} className="space-y-4">
+      <div className="space-y-3 rounded-lg border border-border bg-surface p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold text-foreground">{`Room ${task.roomNumber}`}</h1>
+            <p className="text-base text-muted-foreground">{`${TASK_TYPE[task.type]} · ${task.roomTypeName} · floor ${task.floor}`}</p>
+          </div>
+          <StatusChip tone={TASK_STATUS[task.status].tone} label={TASK_STATUS[task.status].label} />
+        </div>
+        {task.priority ? <StatusChip tone="warn" label="A guest arrives to this room today" /> : null}
+        {task.status === 'pending' ? (
+          <Button onClick={() => start.mutate()} disabled={start.isPending} className="h-11 w-full">
+            <Play aria-hidden />
+            Start cleaning
+          </Button>
+        ) : (
+          <>
+            {task.startedAt ? <p className="text-sm text-muted-foreground">{`Started at ${formatTime(task.startedAt)}`}</p> : null}
+            <div className="grid gap-1">
+              <Label htmlFor="my-room-issue">Anything the clean found (optional)</Label>
+              <Textarea id="my-room-issue" value={issue} onChange={(event) => setIssue(event.target.value)} maxLength={500} placeholder="A lamp that does not work, a stain on the carpet" />
+            </div>
+            <Button onClick={() => complete.mutate()} disabled={complete.isPending} className="h-11 w-full">
+              <SprayCan aria-hidden />
+              Complete room
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
   )
 }

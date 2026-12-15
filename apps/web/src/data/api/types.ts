@@ -443,6 +443,13 @@ export interface HousekeepingBoardResponse {
   staff: { id: string; name: string; open: number; finished: number }[]
 }
 
+/** A room attendant's own rooms: GET .../accommodation/housekeeping/mine. `staffMember` is null for someone who is no staff member here. */
+export interface MyHousekeepingResponse {
+  today: string
+  staffMember: { id: string; name: string } | null
+  tasks: HousekeepingTaskResponse[]
+}
+
 /** One guest of a stay, as the API reads them back. Personal data: shown at the reception, kept nowhere else. */
 export interface StayGuestResponse {
   id: string

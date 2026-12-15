@@ -8,6 +8,7 @@ import type {
   GuestBillResponse,
   HousekeepingBoardResponse,
   HousekeepingTaskResponse,
+  MyHousekeepingResponse,
   PriceResponse,
   ReservationResponse,
   ReservationsResponse,
@@ -930,6 +931,40 @@ export const completeHousekeepingTask = (unitId: string, taskId: string, issue?:
 
 /** Says that a cleaned room has been looked at. */
 export const inspectHousekeepingTask = (unitId: string, taskId: string): Promise<HousekeepingTaskView> => taskAction(unitId, taskId, 'inspect')
+
+/** A room attendant's own rooms ("My rooms"): those given to the staff member the signed-in user is. */
+export interface MyRoomsView {
+  /** The property's own date. */
+  date: Date
+  /** Who the signed-in user is here, or null: their sign-in is linked to no staff member of this property. */
+  staffMember: { id: string; name: string } | null
+  /** Still to clean, then finished today. */
+  tasks: HousekeepingTaskView[]
+}
+
+const myRoomsPath = (unitId: string) => `${accommodation(unitId)}/housekeeping/mine`
+
+/** The rooms given to the signed-in user, as a staff member of the property (ADR 0026, decision 17). */
+export async function getMyRooms(unitId: string): Promise<MyRoomsView> {
+  const answer = await apiGet<MyHousekeepingResponse>(myRoomsPath(unitId))
+  return { date: fromWire(answer.today), staffMember: answer.staffMember, tasks: answer.tasks.map(housekeepingTaskViewOf) }
+}
+
+const MY_ROOM_REFUSALS = {
+  ...REFUSALS,
+  not_linked_to_staff: 'Your sign-in is not linked to a staff member of this property. Ask an owner to link you under Administration, Users and roles.',
+  housekeeping_task_not_found: 'That room is no longer on your list. It may have been given to someone else.',
+} as const
+
+const myRoomAction = async (unitId: string, taskId: string, action: 'start' | 'complete', body: Record<string, unknown> = {}): Promise<HousekeepingTaskView> =>
+  housekeepingTaskViewOf(await withSentences(() => apiPost<HousekeepingTaskResponse>(`${myRoomsPath(unitId)}/${encodeURIComponent(taskId)}/${action}`, body), MY_ROOM_REFUSALS))
+
+/** Starts cleaning one of one's own rooms. */
+export const startMyRoom = (unitId: string, taskId: string): Promise<HousekeepingTaskView> => myRoomAction(unitId, taskId, 'start')
+
+/** Says one of one's own rooms is cleaned. `issue` is something the clean found. */
+export const completeMyRoom = (unitId: string, taskId: string, issue?: string): Promise<HousekeepingTaskView> =>
+  myRoomAction(unitId, taskId, 'complete', issue?.trim() ? { issue: issue.trim() } : {})
 
 /* ---------- The guests of a stay (apps/api, ADR 0027) ---------- */
 
