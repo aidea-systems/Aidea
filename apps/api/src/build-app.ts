@@ -211,7 +211,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.
-    await protectedScope.register(overviewRoutes, { userDb: opts.userDb });
+    await protectedScope.register(overviewRoutes, { userDb: opts.userDb, clock });
     // So does the organization tree: the tenant's name, legal entities
     // from financial, business units from org.
     await protectedScope.register(organizationRoutes, {

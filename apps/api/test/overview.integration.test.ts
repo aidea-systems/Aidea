@@ -240,6 +240,8 @@ describe('GET /v1/overview', () => {
         { period: '2026-03-01', currency: 'EUR', revenue: 1000, expenses: 300, result: 700 },
         { period: '2026-04-01', currency: 'EUR', revenue: 500, expenses: 0, result: 500 },
       ],
+      // No rooms, so no room nights.
+      roomNights: null,
     });
     expect(totalsOf(lines[1])).toEqual([['EUR', 60000, 45000, 15000]]);
     expect(totalsOf(lines[2])).toEqual([['EUR', 4000, 0, 4000]]);

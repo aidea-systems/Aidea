@@ -1,6 +1,8 @@
+import { readRoomNights } from '@bi/accommodation';
 import { isOk } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import { dateToIsoDateString, summarizeRevenueAndExpenses } from '@bi/financial';
+import { businessUnitLookup } from '@bi/org';
 import type { FastifyPluginAsync } from 'fastify';
 import { mayAtCompany, mayAtUnit } from '../../access.js';
 import { callerAccess } from '../lib/access-guard.js';
@@ -22,9 +24,10 @@ import { parseOverviewQuery } from '../validation/overview.js';
  *   GET /v1/overview?from=YYYY-MM-DD&to=YYYY-MM-DD&granularity=day|month
  *                    [&legalEntityId=...]
  *
- * This route belongs to no module. It is the one place that reads from
- * two of them, `org` for the business units and `financial` for the
- * figures, which only the composition root may do.
+ * This route belongs to no module. It reads from three of them, `org`
+ * for the business units, `financial` for the figures and
+ * `accommodation` for a hotel's room nights, which only the composition
+ * root may do.
  *
  * The answer:
  *   - `periods`: every period start in the range, so a client can draw
@@ -37,6 +40,11 @@ import { parseOverviewQuery } from '../validation/overview.js';
  *   - `unassigned`: per legal entity, what was posted without a
  *     business unit.
  *   - `totals`: everything added up.
+ *
+ * A venue's line also carries `roomNights`, `{ stayed, available }`
+ * over the whole range, for a venue that has rooms, and `null` for one
+ * that has none (docs/modules/accommodation.md, "Room nights"). Their
+ * ratio is what the group view shows as a hotel's utilization.
  *
  * Only what the caller's figures reach is in the answer, and in its
  * totals (ADR 0026): the lines of the venues they reach, and a
@@ -52,6 +60,8 @@ import { parseOverviewQuery } from '../validation/overview.js';
  */
 export interface OverviewRoutesOptions {
   userDb: Database;
+  /** What "tonight" is for a guest still in the house. */
+  clock: () => Date;
 }
 
 export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (app, opts) => {
@@ -75,7 +85,7 @@ export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (
     }
     const { from, to, granularity, legalEntityId } = parsed.value;
 
-    const { units, rows } = await withTenantTx(opts.userDb, async (tx) => ({
+    const { units, rows, roomNights } = await withTenantTx(opts.userDb, async (tx) => ({
       units: await listAllBusinessUnits(tx, legalEntityId),
       rows: await summarizeRevenueAndExpenses(tx, {
         from,
@@ -84,6 +94,11 @@ export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (
         tagKey: BUSINESS_UNIT_TAG,
         ...(legalEntityId === null ? {} : { legalEntityId }),
       }),
+      roomNights: await readRoomNights(
+        tx,
+        { clock: opts.clock, businessUnits: businessUnitLookup },
+        { from, to },
+      ),
     }));
 
     const overview = buildOverview(units, rows, enumeratePeriods(from, to, granularity), {
@@ -107,6 +122,7 @@ export const overviewRoutes: FastifyPluginAsync<OverviewRoutesOptions> = async (
           isActive: line.businessUnit.isActive,
         },
         ...serializeLine(line),
+        roomNights: roomNights.get(line.businessUnit.id) ?? null,
       })),
       unassigned: overview.unassigned.map((line) => ({
         legalEntityId: line.legalEntityId,

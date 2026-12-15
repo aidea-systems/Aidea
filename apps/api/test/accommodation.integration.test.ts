@@ -1421,6 +1421,12 @@ describe('the guest’s bill', () => {
         (line) => (line.businessUnit as Json).id === hotel,
       );
       expect(ofHotel?.totals).toMatchObject([{ currency: 'EUR', revenue: 10442, expenses: 0 }]);
+      // The night stayed, against the hotel's two rooms; a venue without rooms has none.
+      expect(ofHotel?.roomNights).toEqual({ stayed: 1, available: 2 });
+      const ofCafe = (overview.body.businessUnits as Json[]).find(
+        (line) => (line.businessUnit as Json).id === cafe,
+      );
+      expect(ofCafe?.roomNights).toBeNull();
     });
 
     it('is refused by the till as the till refuses a sale, and the guest stays in the house', async () => {
