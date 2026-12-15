@@ -672,6 +672,32 @@ describe('reversing a cash movement', () => {
   });
 });
 
+describe('who may take cash back', () => {
+  it('only a staff member who holds take-back-cash, while anyone may record a movement', async () => {
+    const waiter = await staffMember(
+      userDb,
+      asA,
+      'Iva',
+      OIB_SECOND_WAITER,
+      [v.cafe],
+      ['cancel-receipts'],
+    );
+    const token = await logIn(userDb, asA, clock, v.cafe, waiter);
+    const mine = await recorded({ staffSessionToken: token });
+
+    const refused = await reverse(mine.id, { staffSessionToken: token });
+
+    expect(isErr(refused) && refused.error).toEqual({
+      kind: 'StaffNotPermitted',
+      staffMemberId: waiter,
+      permission: 'take-back-cash',
+    });
+    expect(await countOf('till_cash_movements')).toBe(1);
+    // Someone who holds it takes it back.
+    expect(isOk(await reverse(mine.id))).toBe(true);
+  });
+});
+
 describe('listing cash movements', () => {
   it('lists newest first, by shift, register and kind, and marks what was reversed', async () => {
     const toSafe = await recorded({ kind: 'to_safe', amount: 2000n });

@@ -25,6 +25,7 @@ const USER_B = '00000000-0000-0000-0000-0000000bd0a2';
 
 const OIB_COMPANY = '18683136487';
 const OIB_WAITER = '34567890125';
+const OIB_SECOND_WAITER = '55500011128';
 const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
 const PIN = '4821';
 
@@ -305,6 +306,8 @@ beforeEach(async () => {
         pin: PIN,
         oib: OIB_WAITER,
         businessUnitIds: [cafe],
+        // A new staff member holds no permission until given one (ADR 0026, decision 16).
+        permissions: ['cancel-receipts', 'take-back-cash'],
       })
     ).id,
   );
@@ -1210,6 +1213,34 @@ describe('cancelling a receipt over HTTP', () => {
     // Nothing was cancelled by any of it.
     const list = await call('GET', tokenA, till(cafe, 'receipts'));
     expect((list.body.receipts as Json[]).map((r) => r.cancelledByReceiptId)).toEqual([null]);
+  });
+
+  it('refuses a cancellation by someone who does not hold cancel-receipts, with 403 and never 401', async () => {
+    const { sale } = await aSale();
+    const iva = await created('/v1/staff', {
+      name: 'Iva',
+      pin: PIN,
+      oib: OIB_SECOND_WAITER,
+      businessUnitIds: [cafe],
+    });
+    const ivaSession = String(
+      (await created(`/v1/business-units/${cafe}/staff/${String(iva.id)}/sessions`, { pin: PIN }))
+        .token,
+    );
+
+    const res = await call('POST', tokenA, cancelUrl(sale.id), cancelBody(), {
+      staffSession: ivaSession,
+    });
+
+    expect([res.status, res.body]).toEqual([
+      403,
+      {
+        error: 'staff_not_permitted',
+        kind: 'StaffNotPermitted',
+        staffMemberId: iva.id,
+        permission: 'cancel-receipts',
+      },
+    ]);
   });
 
   it('refuses a cancellation that cannot be made, with 404 or 409 and the reason', async () => {

@@ -1,4 +1,4 @@
-import { isOk, match, parseStaffMemberId } from '@bi/core';
+import { getCurrentTenantContext, isOk, match, parseStaffMemberId } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import {
   type StaffAssignmentError,
@@ -14,6 +14,7 @@ import {
   resolveStaffSession,
   setStaffPin,
   staffDirectory,
+  startOwnStaffSession,
   startStaffSession,
   updateStaffMember,
   verifyStaffPin,
@@ -49,6 +50,7 @@ import {
  *   POST  /v1/business-units/:unitId/staff/:id/verify-pin
  *   POST  /v1/business-units/:unitId/staff/:id/sessions       log in
  *   GET   /v1/business-units/:unitId/staff-names              names to choose from
+ *   POST  /v1/business-units/:unitId/staff-sessions/mine      log in as oneself, no PIN
  *   GET   /v1/business-units/:unitId/staff-sessions/current   who is logged in
  *   POST  /v1/business-units/:unitId/staff-sessions/end       log out
  *
@@ -265,6 +267,39 @@ export const staffRoutes: FastifyPluginAsync<StaffRoutesOptions> = async (app, o
     return reply.code(200).send({ items: names.map(({ id, name }) => ({ id, name })) });
   });
 
+  // Log in as oneself, with no PIN (ADR 0026, decision 15): the
+  // staff member the signed-in user is linked to. Answered like a log-in
+  // with a PIN; who may ask is the access table's (`staff.self`).
+  app.post('/v1/business-units/:unitId/staff-sessions/mine', async (request, reply) => {
+    const path = parseUnitIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_business_unit_id') {
+      return reply.code(400).send({ error: 'invalid_business_unit_id', details: path.details });
+    }
+    const result = await startOwnStaffSession(
+      opts.userDb,
+      { clock: opts.clock },
+      { businessUnitId: path.businessUnitId, userId: getCurrentTenantContext().userId },
+    );
+    if (!isOk(result)) {
+      const e = result.error;
+      switch (e.kind) {
+        case 'NotLinkedToStaff':
+          return reply.code(409).send({ error: 'not_linked_to_staff' });
+        case 'StaffMemberNotFound':
+          return reply.code(404).send({ error: 'staff_member_not_found', ...e });
+      }
+    }
+    return reply.code(201).send({
+      // The only time the token is sent. The client keeps it.
+      token: result.value.token,
+      expiresAt: result.value.session.expiresAt.toISOString(),
+      staffMember: serializeStaffMember(result.value.staffMember),
+    });
+  });
+
   app.get('/v1/business-units/:unitId/staff-sessions/current', async (request, reply) => {
     const path = parseUnitIdPathParam(request.params);
     if (path.kind === 'invalid_path_param') {
@@ -396,6 +431,7 @@ function serializeStaffMember(member: StaffMember): Record<string, unknown> {
     name: member.name,
     oib: member.oib,
     businessUnitIds: member.businessUnitIds,
+    permissions: member.permissions,
     pinLockedUntil: member.pinLockedUntil === null ? null : member.pinLockedUntil.toISOString(),
     metadata: member.metadata,
     isActive: member.isActive,

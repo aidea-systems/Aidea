@@ -17,6 +17,7 @@ import type {
   NoOpenShiftError,
   OperatorError,
   RegisterError,
+  StaffNotPermittedError,
   TillRegisterNotUsableReason,
 } from '@bi/till-api';
 import type { ReceiptWithDetails } from '../domain/receipt.js';
@@ -81,6 +82,32 @@ export async function requireOperator(
     return err({ kind: 'StaffMemberHasNoOib', staffMemberId: holder.staffMemberId });
   }
   return ok({ staffMemberId: holder.staffMemberId, name: holder.name, oib: holder.oib });
+}
+
+/**
+ * Whether the staff member at the till holds a permission (ADR 0026,
+ * decision 16): asked by the steps that take something back. The
+ * session is read again rather than carried from `requireOperator`, so
+ * a receipt's operator stays what is copied onto the receipt. A session
+ * that is not valid answers as it would anywhere else.
+ */
+export async function requireStaffPermission(
+  tx: TenantTx,
+  deps: Pick<TillDeps, 'clock' | 'staffSessions'>,
+  businessUnitId: BusinessUnitId,
+  staffSessionToken: string,
+  permission: StaffNotPermittedError['permission'],
+): Promise<Result<void, StaffNotPermittedError | { kind: 'StaffSessionNotValid' }>> {
+  const holder = await deps.staffSessions.resolveStaffSession(tx, {
+    businessUnitId,
+    token: staffSessionToken,
+    now: deps.clock(),
+  });
+  if (holder === null) return err({ kind: 'StaffSessionNotValid' });
+  if (!holder.permissions.includes(permission)) {
+    return err({ kind: 'StaffNotPermitted', staffMemberId: holder.staffMemberId, permission });
+  }
+  return ok(undefined);
 }
 
 /**

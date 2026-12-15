@@ -47,6 +47,7 @@ import {
   staffSessionLookup,
   startStaffSession,
 } from '@bi/org';
+import { STAFF_PERMISSIONS } from '@bi/org-api';
 import {
   type FiscalizationPort,
   type TillDeps,
@@ -158,6 +159,8 @@ export async function staffMember(
       name,
       pin,
       businessUnitIds,
+      // Every staff permission, as everyone held before they existed (ADR 0026).
+      permissions: STAFF_PERMISSIONS,
       ...(oibRaw === null ? {} : { oib: must('OIB', parseOib(oibRaw)) }),
     }),
   );

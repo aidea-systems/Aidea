@@ -14,6 +14,7 @@ import {
 } from '@bi/core';
 import type { Database, TenantTx } from '@bi/db';
 import type { ReverseTransactionError } from '@bi/financial-api';
+import type { StaffNotPermittedError } from '@bi/till-api';
 import { CASH_MOVEMENT_TEXT_MAX_LENGTH, type CashMovement } from '../domain/cash-movement.js';
 import {
   findCashMovementByClientRequestId,
@@ -26,7 +27,7 @@ import { lockReceiptNumbering } from '../infrastructure/repositories/receipt-rep
 import { findTillRegisterById } from '../infrastructure/repositories/till-register-repository.js';
 import { findOpenTillShift } from '../infrastructure/repositories/till-shift-repository.js';
 import { TILL_MODULE_KEY } from '../module.js';
-import { requireLoggedIn, withRaceRetry } from './issuing-steps.js';
+import { requireLoggedIn, requireStaffPermission, withRaceRetry } from './issuing-steps.js';
 import type { RecordedCashMovement } from './record-cash-movement.js';
 import {
   type BusinessUnitGateError,
@@ -60,6 +61,7 @@ export type ReverseCashMovementInput = {
  */
 export type ReverseCashMovementError =
   | { kind: 'StaffSessionNotValid' }
+  | StaffNotPermittedError
   | BusinessUnitGateError
   | { kind: 'InvalidReversalReason' }
   | { kind: 'ClientRequestIdAlreadyUsed'; movementId: TillCashMovementId }
@@ -95,6 +97,16 @@ async function reverseInTx(
       : err({ kind: 'ClientRequestIdAlreadyUsed', movementId: existing.id });
   const existing = await findCashMovementByClientRequestId(tx, businessUnitId, clientRequestId);
   if (existing !== null) return asRepeat(existing);
+
+  // Who may: taking cash back asks `take-back-cash` (ADR 0026, decision 16).
+  const permitted = await requireStaffPermission(
+    tx,
+    deps,
+    businessUnitId,
+    input.staffSessionToken,
+    'take-back-cash',
+  );
+  if (!isOk(permitted)) return err(permitted.error);
 
   const gate = await requireActiveBusinessUnit(tx, deps.businessUnits, businessUnitId);
   if (!isOk(gate)) return err(gate.error);

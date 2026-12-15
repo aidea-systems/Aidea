@@ -28,6 +28,7 @@ import {
   commitThenFiscalize,
   requireOpenShift,
   requireOperator,
+  requireStaffPermission,
   requireUsableRegister,
   takeNextNumber,
 } from './issuing-steps.js';
@@ -97,6 +98,18 @@ async function cancelInTx(
   if (existing !== null) {
     return asRepeat(existing, receiptId);
   }
+
+  // Who may: a cancellation asks `cancel-receipts` of whoever makes it
+  // (ADR 0026, decision 16). After the repeat check, so that a request
+  // sent again finds the cancellation it already made.
+  const permitted = await requireStaffPermission(
+    tx,
+    deps,
+    businessUnitId,
+    input.staffSessionToken,
+    'cancel-receipts',
+  );
+  if (!isOk(permitted)) return err(permitted.error);
 
   const gate = await requireActiveBusinessUnit(tx, deps.businessUnits, businessUnitId);
   if (!isOk(gate)) return err(gate.error);

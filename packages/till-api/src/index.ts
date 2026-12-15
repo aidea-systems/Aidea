@@ -12,6 +12,7 @@ export type {
   BusinessUnitGateError,
   CancelDocumentInTxInput,
   CancelReceiptError,
+  StaffNotPermittedError,
   CancelledDocumentRef,
   IssueDocumentError,
   IssueDocumentInTxInput,

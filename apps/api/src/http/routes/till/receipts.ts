@@ -261,6 +261,9 @@ function replyWithPeriodClosed(
  */
 export function replyWithCancelError(reply: FastifyReply, e: CancelReceiptError): FastifyReply {
   switch (e.kind) {
+    // The person at the till does not hold cancel-receipts (ADR 0026, decision 16).
+    case 'StaffNotPermitted':
+      return reply.code(403).send({ error: 'staff_not_permitted', ...e });
     case 'StaffSessionNotValid':
     case 'StaffMemberHasNoOib':
     case 'TillRegisterNotFound':

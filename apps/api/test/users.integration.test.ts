@@ -450,6 +450,53 @@ describe('PATCH /v1/users/:userId', () => {
   });
 });
 
+describe('a desk session without a PIN', () => {
+  const mine = (as: string, unit = hotel) =>
+    send(as, 'POST', `/v1/business-units/${unit}/staff-sessions/mine`, {});
+
+  it('logs a linked user in as their staff member, with a token that works like one from a PIN', async () => {
+    await give(MARTA, 'front-office', atHotel());
+    await rename(MARTA, { staffMemberId: ana });
+
+    const res = await mine(MARTA);
+
+    expect(res.status).toBe(201);
+    expect(res.body.staffMember).toMatchObject({ id: ana, name: 'Ana' });
+    const token = String(res.body.token);
+    const current = await app.inject({
+      method: 'GET',
+      url: `/v1/business-units/${hotel}/staff-sessions/current`,
+      headers: { authorization: `Bearer ${String(tokens.get(MARTA))}`, 'x-staff-session': token },
+    });
+    expect([current.statusCode, (current.json() as Json).staffMember]).toMatchObject([
+      200,
+      { id: ana },
+    ]);
+  });
+
+  it('refuses a user with no staff member, and a staff member not at that venue', async () => {
+    await give(MARTA, 'front-office', { kind: 'group' });
+    const unlinked = await mine(MARTA);
+    await rename(MARTA, { staffMemberId: ana });
+    const elsewhere = await mine(MARTA, lobbyBar);
+
+    expect([unlinked.status, unlinked.body.error]).toEqual([409, 'not_linked_to_staff']);
+    expect([elsewhere.status, elsewhere.body.error]).toEqual([404, 'staff_member_not_found']);
+  });
+
+  it('is not for a till device or a housekeeper, linked or not', async () => {
+    await give(MARTA, 'till-device', atHotel());
+    await give(IVO, 'housekeeping', atHotel());
+    await rename(MARTA, { staffMemberId: ana });
+    await rename(IVO, { staffMemberId: bruno });
+
+    expect([refusedFor(await mine(MARTA)), refusedFor(await mine(IVO))]).toEqual([
+      'staff.self',
+      'staff.self',
+    ]);
+  });
+});
+
 describe('who may', () => {
   it('keeps users and their roles to an owner', async () => {
     await give(MARTA, 'general-manager', {

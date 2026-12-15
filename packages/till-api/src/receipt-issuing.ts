@@ -251,8 +251,21 @@ export type IssuedDocumentRef = IssuedSaleRef & {
  *     believing its document was invoiced, so only that module may ask
  *     for it (ADR 0022, "Receipts for another module's document").
  */
+/**
+ * The staff member at the till does not hold a permission the step asks
+ * (ADR 0026, decision 16). The words are `STAFF_PERMISSIONS` of
+ * `@bi/org-api`; the till asks `cancel-receipts` to cancel a receipt and
+ * `take-back-cash` to reverse a cash movement.
+ */
+export type StaffNotPermittedError = {
+  kind: 'StaffNotPermitted';
+  staffMemberId: StaffMemberId;
+  permission: 'cancel-receipts' | 'take-back-cash';
+};
+
 export type CancelReceiptError =
   | OperatorError
+  | StaffNotPermittedError
   | BusinessUnitGateError
   | { kind: 'InvalidCancellationReason' }
   | { kind: 'ClientRequestIdAlreadyUsed'; receiptId: ReceiptId }

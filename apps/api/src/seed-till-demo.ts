@@ -40,6 +40,7 @@ import {
 } from '@bi/financial';
 import {
   MAX_LIST_LIMIT as ORG_LIST_LIMIT,
+  STAFF_PERMISSIONS,
   businessUnitLookup,
   createStaffMember,
   listStaffMembers,
@@ -584,6 +585,8 @@ async function seedVenue(
         pin: pin.value,
         oib: must('demo OIB', parseOib(WAITER.oib)),
         businessUnitIds: [unitId],
+        // The demo staff may do everything at a till (ADR 0026, decision 16).
+        permissions: STAFF_PERMISSIONS,
       }),
     ),
   );

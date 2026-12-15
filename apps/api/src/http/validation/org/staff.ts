@@ -19,6 +19,7 @@ import {
   MAX_LIST_LIMIT,
   type Pin,
   STAFF_NAME_MAX_LENGTH,
+  STAFF_PERMISSIONS,
   type StaffMemberCursor,
   type StaffMemberListFilters,
   type UpdatableStaffMemberFields,
@@ -188,12 +189,16 @@ function parseBusinessUnitIds(
   return ok(ids);
 }
 
+// The closed list of staff permissions (ADR 0026, decision 16), the whole set each time.
+const permissionsSchema = z.array(z.enum(STAFF_PERMISSIONS)).max(STAFF_PERMISSIONS.length);
+
 const createBodySchema = z
   .object({
     name: nameSchema,
     pin: pinSchema,
     oib: z.string().optional(),
     businessUnitIds: businessUnitIdsSchema.optional(),
+    permissions: permissionsSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
@@ -223,6 +228,7 @@ export function parseCreateStaffBody(raw: unknown): Result<CreateStaffMemberInpu
     if (!isOk(ids)) return err(ids.error);
     input.businessUnitIds = ids.value;
   }
+  if (b.permissions !== undefined) input.permissions = b.permissions;
   if (b.metadata !== undefined) input.metadata = b.metadata;
   return ok(input);
 }
@@ -237,6 +243,7 @@ const updateBodySchema = z
     name: nameSchema.optional(),
     oib: z.union([z.string(), z.null()]).optional(),
     businessUnitIds: businessUnitIdsSchema.optional(),
+    permissions: permissionsSchema.optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
@@ -266,6 +273,7 @@ export function parseUpdateStaffBody(
     if (!isOk(ids)) return err(ids.error);
     fields.businessUnitIds = ids.value;
   }
+  if (b.permissions !== undefined) fields.permissions = b.permissions;
   if (b.metadata !== undefined) fields.metadata = b.metadata;
   return ok(fields);
 }

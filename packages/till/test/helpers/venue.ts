@@ -43,6 +43,7 @@ import {
   staffSessionLookup,
   startStaffSession,
 } from '@bi/org';
+import { STAFF_PERMISSIONS, type StaffPermission } from '@bi/org-api';
 import {
   type TillDeps,
   type TillRegister,
@@ -242,13 +243,19 @@ export async function article(
   return must(`article ${name}`, created).id;
 }
 
-/** A staff member assigned to the given units, with the fixture PIN. `oib: null` leaves it out. */
+/**
+ * A staff member assigned to the given units, with the fixture PIN.
+ * `oib: null` leaves it out. They hold every staff permission unless
+ * `permissions` says otherwise, as everyone did before permissions
+ * existed (ADR 0026, decision 16).
+ */
 export async function staffMember(
   db: Database,
   as: As,
   name: string,
   oibRaw: string | null,
   businessUnitIds: readonly BusinessUnitId[],
+  permissions: readonly StaffPermission[] = STAFF_PERMISSIONS,
 ): Promise<StaffMemberId> {
   const pin = must('PIN', parsePin(PIN));
   const created = await as(() =>
@@ -256,6 +263,7 @@ export async function staffMember(
       name,
       pin,
       businessUnitIds,
+      permissions,
       ...(oibRaw === null ? {} : { oib: must('OIB', parseOib(oibRaw)) }),
     }),
   );

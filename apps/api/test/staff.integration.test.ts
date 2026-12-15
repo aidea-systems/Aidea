@@ -234,6 +234,32 @@ describe('/v1/staff', () => {
     expect(fetched.text).not.toContain('scrypt');
   });
 
+  it('takes permissions from the closed list, none unless given, and replaces them whole', async () => {
+    const ana = await created(tokenA, '/v1/staff', staffBody());
+    expect(ana.permissions).toEqual([]);
+
+    const given = await call('PATCH', tokenA, `/v1/staff/${String(ana.id)}`, {
+      permissions: ['cancel-receipts'],
+    });
+    expect([given.status, given.body.permissions]).toEqual([200, ['cancel-receipts']]);
+    const cleared = await call('PATCH', tokenA, `/v1/staff/${String(ana.id)}`, { permissions: [] });
+    expect(cleared.body.permissions).toEqual([]);
+
+    const unknown = await call('PATCH', tokenA, `/v1/staff/${String(ana.id)}`, {
+      permissions: ['sell-at-cost'],
+    });
+    expect([unknown.status, unknown.body.error]).toEqual([400, 'invalid_body']);
+    const atCreation = await created(
+      tokenA,
+      '/v1/staff',
+      staffBody({ name: 'Iva', permissions: ['take-back-cash', 'cancel-receipts'] }),
+    );
+    expect([...(atCreation.permissions as string[])].sort()).toEqual([
+      'cancel-receipts',
+      'take-back-cash',
+    ]);
+  });
+
   it('gives each venue its pick list', async () => {
     const ana = await created(tokenA, '/v1/staff', staffBody());
     const marko = await created(

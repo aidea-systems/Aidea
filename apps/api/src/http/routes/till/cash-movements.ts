@@ -153,6 +153,10 @@ export function registerCashMovementRoutes(app: FastifyInstance, ctx: TillRouteC
         case 'BusinessUnitNotFound':
         case 'BusinessUnitInactive':
           return replyWithUnitError(reply, e);
+        // The person at the till does not hold take-back-cash (ADR 0026, decision 16).
+        // Not 401 and not the role check's not_permitted: the sign-in is fine.
+        case 'StaffNotPermitted':
+          return reply.code(403).send({ error: 'staff_not_permitted', ...e });
         case 'InvalidReversalReason':
           // The request schema already refuses this; here for completeness.
           return reply.code(400).send({ error: e.kind, ...e });

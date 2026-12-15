@@ -141,6 +141,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   'GET /v1/transactions/:id': group('ledger.read'),
   'POST /v1/transactions/:id/reverse': group('ledger.manage'),
 
+  // A user who is a staff member logs in at the desk as themselves, with no PIN (ADR 0026,
+  // decision 15). A till device's account does not hold it.
+  [`POST ${U}/staff-sessions/mine`]: unit('staff.self'),
+
   // A venue's staff as a till or a desk needs them: names to choose from, and logging in
   // and out with a PIN.
   [`GET ${U}/staff-names`]: unit('staff.names'),

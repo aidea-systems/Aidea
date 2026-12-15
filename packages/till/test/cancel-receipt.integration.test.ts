@@ -15,7 +15,7 @@ import {
   summarizeRevenueAndExpenses,
   updateCashRegister,
 } from '@bi/financial';
-import { businessUnitLookup } from '@bi/org';
+import { businessUnitLookup, updateStaffMember } from '@bi/org';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -562,6 +562,58 @@ describe('what a cancellation is refused for', () => {
       kind: 'StaffMemberHasNoOib',
       staffMemberId: temp,
     });
+  });
+
+  it('a staff member who does not hold cancel-receipts, and nothing is written or numbered', async () => {
+    const sale = await round();
+    const waiter = await staffMember(
+      userDb,
+      asA,
+      'Iva',
+      OIB_SECOND_WAITER,
+      [v.cafe],
+      ['take-back-cash'],
+    );
+    const token = await logIn(userDb, asA, clock, v.cafe, waiter);
+    const receiptsBefore = await countOf('receipts');
+
+    const refused = await cancel(sale.receipt.id, { staffSessionToken: token });
+
+    expect(isErr(refused) && refused.error).toEqual({
+      kind: 'StaffNotPermitted',
+      staffMemberId: waiter,
+      permission: 'cancel-receipts',
+    });
+    expect(await countOf('receipts')).toBe(receiptsBefore);
+    // Given the permission, the same person cancels at once: it is read with every request.
+    await asA(() => updateStaffMember(userDb, waiter, { permissions: ['cancel-receipts'] }));
+    const done = await cancelled(sale.receipt.id, { staffSessionToken: token });
+    // The next number: the refusal used none.
+    expect(done.receipt.number).toBe(sale.receipt.number + 1);
+  });
+
+  it('a repeat of a cancellation that was made, which still finds it after the permission is gone', async () => {
+    const sale = await round();
+    const clientRequestId = randomUUID();
+    const first = await cancelled(sale.receipt.id, { clientRequestId });
+    const anaId = (
+      await inA((tx) =>
+        deps.staffSessions.resolveStaffSession(tx, {
+          businessUnitId: v.cafe,
+          token: v.token,
+          now: clock.now,
+        }),
+      )
+    )?.staffMemberId;
+    if (anaId === undefined) throw new Error('no holder');
+    await asA(() => updateStaffMember(userDb, anaId, { permissions: [] }));
+
+    const again = await cancel(sale.receipt.id, { clientRequestId });
+
+    expect(isOk(again) && [again.value.repeated, again.value.receipt.id]).toEqual([
+      true,
+      first.receipt.id,
+    ]);
   });
 
   it('a receipt that is unknown, of another unit, or of another tenant', async () => {

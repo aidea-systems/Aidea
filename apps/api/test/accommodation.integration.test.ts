@@ -1262,6 +1262,7 @@ describe('the guest’s bill', () => {
             pin: PIN,
             oib: OIB_RECEPTIONIST,
             businessUnitIds: [hotel],
+            permissions: ['cancel-receipts'],
           })
         ).id,
       );

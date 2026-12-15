@@ -105,6 +105,10 @@ export const PERMISSIONS = {
     data: 'operational',
     allows: 'List the names of the people who work at the venue.',
   },
+  'staff.self': {
+    data: 'operational',
+    allows: 'Act at the venue as the staff member one is linked to, without a PIN.',
+  },
   'staff.identify': {
     data: 'operational',
     allows: 'Let a staff member log in and out at the venue with their PIN.',
@@ -182,6 +186,7 @@ type RoleDefinition = RoleDefinitionOf<Permission>;
 /** Everything that is asked at a venue: what the person who runs the venue may do there. */
 const RUNS_A_VENUE: readonly Permission[] = [
   'unit.open',
+  'staff.self',
   'staff.names',
   'staff.identify',
   'figures.read',
@@ -241,6 +246,7 @@ export const ROLES = {
     permissions: [
       'unit.open',
       'users.names',
+      'staff.self',
       'staff.names',
       'staff.identify',
       'till.registers',
