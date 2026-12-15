@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 import { ApiError, apiGet, apiPost } from '../api/http'
-import type { StaffNamesResponse, StartedStaffSessionResponse, TillRegistersResponse } from '../api/types'
+import type { MeResponse, StaffNamesResponse, StartedStaffSessionResponse, TillRegistersResponse } from '../api/types'
 
 import { ActionError, withSentences } from './errors'
 
@@ -10,8 +10,9 @@ import { ActionError, withSentences } from './errors'
  *
  * A guest's invoice is a receipt of the till (ADR 0025), and a receipt names
  * the person who issued it. So before a payment is taken someone says who they
- * are, with the name and PIN they use at a till. The server answers with a
- * session token.
+ * are, with the name and PIN they use at a till, or, when the signed-in
+ * user is linked to a staff member, as that person without a PIN. The server
+ * answers with a session token.
  *
  * **The token stays in this file.** It is kept in memory only, for one
  * property at a time, and is gone when the page is reloaded, when the
@@ -82,12 +83,40 @@ export async function logInAtDesk(unitId: string, staffMemberId: string, pin: st
     () => apiPost<StartedStaffSessionResponse>(`${unitPath(unitId)}/staff/${encodeURIComponent(staffMemberId)}/sessions`, { pin }),
     LOG_IN_REFUSALS,
   )
+  return remember(unitId, started)
+}
+
+function remember(unitId: string, started: StartedStaffSessionResponse): DeskOperatorView {
   const view = { staffMemberId: started.staffMember.id, name: started.staffMember.name }
   useDeskStore.setState((state) => ({ operators: { ...state.operators, [unitId]: { token: started.token, expiresAt: new Date(started.expiresAt).getTime(), view } } }))
   return view
 }
 
+/** The staff member the signed-in user is linked to, or null: who they are at a desk without a PIN (GET /v1/me). */
+export async function getMyStaffMember(): Promise<DeskOperatorView | null> {
+  const me = await apiGet<MeResponse>('/v1/me')
+  return me.staffMember ? { staffMemberId: me.staffMember.id, name: me.staffMember.name } : null
+}
+
+/** What to say when the log-in without a PIN is refused. The codes are org's and the access check's (apps/api). */
+const OWN_LOG_IN_REFUSALS = {
+  not_linked_to_staff: 'Your sign-in is no longer linked to a staff member. Choose your name and enter your PIN.',
+  staff_member_not_found: 'You are not listed as working at this property. Choose a name and enter the PIN.',
+  not_permitted: 'Your role does not take payments without a PIN. Choose your name and enter your PIN.',
+} as const
+
 /**
+ * Say who is at the desk without a PIN: the signed-in user, as the staff
+ * member their sign-in is linked to (ADR 0026, decision 15). The session is
+ * the same as one started with a PIN.
+ */
+export async function logInAtDeskAsMe(unitId: string): Promise<DeskOperatorView> {
+  const started = await withSentences(() => apiPost<StartedStaffSessionResponse>(`${unitPath(unitId)}/staff-sessions/mine`, {}), OWN_LOG_IN_REFUSALS)
+  return remember(unitId, started)
+}
+
+/**
+ * Runs a request as the person at the desk./**
  * Runs a request as the person at the desk. Without one, and when the server
  * says the log-in has ended, the person is asked again: the desk forgets who
  * was there and the screen shows the PIN field.

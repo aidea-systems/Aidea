@@ -113,6 +113,8 @@ const REFUSALS = {
   TouristTaxAccountNotSet: 'This property has not said which account the tourist tax is owed to, so a bill with tourist tax on it cannot be invoiced. It is set with the bill settings.',
   // The till's own refusals: a guest's invoice is a receipt of the till.
   NoOpenShift: 'The reception\'s drawer has not been counted in. Open the shift at the reception\'s register in the till app, then try again.',
+  // Only an invoice is cancelled at the desk; the till asks for this permission there and for taking cash back.
+  staff_not_permitted: 'The person logged in at the desk may not cancel invoices. Someone who may has to do it: choose "Someone else".',
   StaffMemberHasNoOib: 'An invoice must carry the OIB of whoever issues it, and this person has none on record. Add it under staff, or let a colleague take the payment.',
   TillNotSetUp: 'The till of this property is not set up: it has no ledger accounts yet.',
   TillRegisterNotUsable: 'That register cannot issue a receipt now: it, its cash register or its premises is out of use, or it has no cash account.',
