@@ -123,7 +123,12 @@ export {
   type StaffSession,
   type StaffSessionEndReason,
 } from './domain/staff-session.js';
-export { type StartedStaffSession, startStaffSession } from './services/start-staff-session.js';
+export {
+  type StartOwnStaffSessionError,
+  type StartedStaffSession,
+  startOwnStaffSession,
+  startStaffSession,
+} from './services/start-staff-session.js';
 export {
   type ResolveStaffSessionInput,
   type ResolvedStaffSession,

@@ -171,6 +171,8 @@ describe('createStaffMember', () => {
       name: 'Ana',
       oib: OIB_PERSON,
       pinLockedUntil: null,
+      // A new staff member holds no permission until an owner gives one (ADR 0026, decision 16).
+      permissions: [],
       isActive: true,
       metadata: { role: 'waiter' },
     });
@@ -304,6 +306,54 @@ describe('updateStaffMember', () => {
       kind: 'CannotUpdateInactiveStaffMember',
       id: ana.id,
     });
+  });
+});
+
+describe('staff permissions', () => {
+  it('are given at creation, replaced whole by an update, and never doubled', async () => {
+    const created = await asA(() =>
+      createStaffMember(userDb, {
+        name: 'Mia',
+        pin: pin('4821'),
+        businessUnitIds: [cafe],
+        permissions: ['take-back-cash', 'take-back-cash'],
+      }),
+    );
+    if (!isOk(created)) throw new Error('fixture staff');
+    expect(created.value.permissions).toEqual(['take-back-cash']);
+
+    const both = await asA(() =>
+      updateStaffMember(userDb, created.value.id, {
+        permissions: ['cancel-receipts', 'take-back-cash'],
+      }),
+    );
+    expect(isOk(both) && [...both.value.permissions].sort()).toEqual([
+      'cancel-receipts',
+      'take-back-cash',
+    ]);
+    const none = await asA(() => updateStaffMember(userDb, created.value.id, { permissions: [] }));
+    expect(isOk(none) && none.value.permissions).toEqual([]);
+    // Leaving them out of an update leaves them as they are.
+    await asA(() =>
+      updateStaffMember(userDb, created.value.id, { permissions: ['cancel-receipts'] }),
+    );
+    const renamed = await asA(() =>
+      updateStaffMember(userDb, created.value.id, { name: 'Mia K.' }),
+    );
+    expect(isOk(renamed) && renamed.value.permissions).toEqual(['cancel-receipts']);
+  });
+
+  it('are refused by the database when they are not on the list', async () => {
+    const created = await asA(() =>
+      createStaffMember(userDb, { name: 'Mia', pin: pin('4821'), businessUnitIds: [cafe] }),
+    );
+    if (!isOk(created)) throw new Error('fixture staff');
+
+    await expect(
+      superuserDb.execute(
+        sql`update app.staff_members set permissions = array['sell-at-cost'] where id = ${created.value.id}`,
+      ),
+    ).rejects.toMatchObject({ code: '23514', constraint_name: 'staff_members_permissions_check' });
   });
 });
 

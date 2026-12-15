@@ -1,4 +1,12 @@
-import { type Result, getCurrentTenantContext, isOk, ok } from '@bi/core';
+import {
+  type BusinessUnitId,
+  type Result,
+  type StaffMemberId,
+  err,
+  getCurrentTenantContext,
+  isOk,
+  ok,
+} from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import type { StaffMember } from '../domain/staff-member.js';
 import {
@@ -7,7 +15,13 @@ import {
   hashStaffSessionToken,
   newStaffSessionToken,
 } from '../domain/staff-session.js';
+import { findBusinessUnitById } from '../infrastructure/repositories/business-unit-repository.js';
+import {
+  findStaffMemberById,
+  hasActiveAssignment,
+} from '../infrastructure/repositories/staff-member-repository.js';
 import { insertStaffSession } from '../infrastructure/repositories/staff-session-repository.js';
+import { findUserProfile } from '../infrastructure/repositories/user-profile-repository.js';
 import {
   type VerifyStaffPinDeps,
   type VerifyStaffPinError,
@@ -63,4 +77,63 @@ export async function startStaffSession(
     });
     return ok({ session, token, staffMember: checked.value });
   });
+}
+
+export type StartOwnStaffSessionError =
+  | { kind: 'NotLinkedToStaff'; userId: string }
+  | { kind: 'StaffMemberNotFound'; staffMemberId: StaffMemberId; businessUnitId: BusinessUnitId };
+
+/**
+ * Log in at a venue as oneself, with no PIN (ADR 0026, decision 15;
+ * docs/modules/org.md, "StaffSession").
+ *
+ * The signed-in user's profile names the staff member they are; that
+ * staff member gets an ordinary session at the venue, as a correct PIN
+ * would give. Refused when the user is linked to nobody
+ * (`NotLinkedToStaff`), and when the staff member cannot work at the
+ * venue: inactive, not assigned, the venue missing or closed
+ * (`StaffMemberNotFound`, one answer for all, as for a PIN).
+ *
+ * No PIN is looked at, so no try is counted and a PIN lockout does not
+ * stop it: the person proved who they are by signing in. Who may ask
+ * for this is the API's rule; a till device's account may not.
+ *
+ * Tenant context required. The token is returned once; never log it.
+ */
+export async function startOwnStaffSession(
+  db: Database,
+  deps: { clock: () => Date },
+  input: { businessUnitId: BusinessUnitId; userId: string },
+): Promise<Result<StartedStaffSession, StartOwnStaffSessionError>> {
+  const now = deps.clock();
+  return withTenantTx(
+    db,
+    async (tx): Promise<Result<StartedStaffSession, StartOwnStaffSessionError>> => {
+      const profile = await findUserProfile(tx, input.userId);
+      const staffMemberId = profile?.staffMemberId ?? null;
+      if (staffMemberId === null) return err({ kind: 'NotLinkedToStaff', userId: input.userId });
+      const notFound = err({
+        kind: 'StaffMemberNotFound' as const,
+        staffMemberId,
+        businessUnitId: input.businessUnitId,
+      });
+
+      const member = await findStaffMemberById(tx, staffMemberId);
+      if (member === null || !member.isActive) return notFound;
+      const unit = await findBusinessUnitById(tx, input.businessUnitId);
+      if (unit === null || !unit.isActive) return notFound;
+      if (!(await hasActiveAssignment(tx, staffMemberId, input.businessUnitId))) return notFound;
+
+      const token = newStaffSessionToken();
+      const session = await insertStaffSession(tx, {
+        tenantId: getCurrentTenantContext().tenantId,
+        staffMemberId,
+        businessUnitId: input.businessUnitId,
+        tokenHash: hashStaffSessionToken(token),
+        startedAt: now,
+        expiresAt: new Date(now.getTime() + STAFF_SESSION_MAX_AGE_MS),
+      });
+      return ok({ session, token, staffMember: member });
+    },
+  );
 }

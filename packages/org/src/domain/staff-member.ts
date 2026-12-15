@@ -1,4 +1,5 @@
 import { type BusinessUnitId, type Oib, type StaffMemberId, isOk, parseOib } from '@bi/core';
+import { type StaffPermission, isStaffPermission } from '@bi/org-api';
 import type { staffMembers } from '../infrastructure/db/tables/staff-members.js';
 
 /**
@@ -27,6 +28,8 @@ export type StaffMember = {
   readonly oib: Oib | null;
   readonly businessUnitIds: readonly BusinessUnitId[];
   readonly pinLockedUntil: Date | null;
+  /** What the person may do beyond what everyone logged in may (ADR 0026, decision 16). */
+  readonly permissions: readonly StaffPermission[];
   readonly isActive: boolean;
   readonly deactivatedAt: Date | null;
   readonly metadata: Record<string, unknown>;
@@ -45,6 +48,8 @@ export type UpdatableStaffMemberFields = {
   name: string;
   oib: Oib | null;
   businessUnitIds: readonly BusinessUnitId[];
+  /** The whole set: a permission left out is taken away. */
+  permissions: readonly StaffPermission[];
   metadata: Record<string, unknown>;
 };
 
@@ -72,6 +77,12 @@ export function rowToStaffMember(
     oib,
     businessUnitIds,
     pinLockedUntil: row.pinLockedUntil,
+    permissions: row.permissions.map((word) => {
+      if (!isStaffPermission(word)) {
+        throw new Error(`staff_members.permissions: unknown permission on row ${row.id}`);
+      }
+      return word;
+    }),
     isActive: row.isActive,
     deactivatedAt: row.deactivatedAt,
     metadata: row.metadata,

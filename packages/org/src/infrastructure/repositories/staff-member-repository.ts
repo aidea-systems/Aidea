@@ -1,5 +1,6 @@
 import type { BusinessUnitId, Oib, StaffMemberId } from '@bi/core';
 import type { TenantTx } from '@bi/db';
+import type { StaffPermission } from '@bi/org-api';
 import { type SQL, and, eq, inArray, sql } from 'drizzle-orm';
 import { type StaffMember, rowToStaffMember } from '../../domain/staff-member.js';
 import { staffBusinessUnits } from '../db/tables/staff-business-units.js';
@@ -119,6 +120,7 @@ export type StaffMemberInsertData = {
   name: string;
   oib: Oib | null;
   pinHash: string;
+  permissions: readonly StaffPermission[];
   metadata: Record<string, unknown>;
 };
 
@@ -132,7 +134,10 @@ export async function insertStaffMember(
   tx: TenantTx,
   data: StaffMemberInsertData,
 ): Promise<StaffMemberId> {
-  const inserted = await tx.insert(staffMembers).values(data).returning({ id: staffMembers.id });
+  const inserted = await tx
+    .insert(staffMembers)
+    .values({ ...data, permissions: [...new Set(data.permissions)] })
+    .returning({ id: staffMembers.id });
   const row = inserted[0];
   if (!row) {
     throw new Error('insertStaffMember: returning() yielded no row');
@@ -184,6 +189,7 @@ export async function lockStaffMemberPinState(
 export type UpdatableStaffMemberRowFields = {
   name?: string;
   oib?: Oib | null;
+  permissions?: readonly StaffPermission[];
   metadata?: Record<string, unknown>;
 };
 
@@ -196,6 +202,7 @@ export async function updateStaffMemberFields(
   const set: Record<string, unknown> = {};
   if (fields.name !== undefined) set.name = fields.name;
   if (fields.oib !== undefined) set.oib = fields.oib;
+  if (fields.permissions !== undefined) set.permissions = [...new Set(fields.permissions)];
   if (fields.metadata !== undefined) set.metadata = fields.metadata;
 
   if (Object.keys(set).length === 0) return;

@@ -24,13 +24,16 @@ import {
   deactivateBusinessUnit,
   deactivateStaffMember,
   endStaffSession,
+  ensureUserProfile,
   parsePin,
   reactivateStaffMember,
   resolveStaffSession,
   setStaffPin,
   staffSessionLookup,
+  startOwnStaffSession,
   startStaffSession,
   updateStaffMember,
+  updateUserProfile,
 } from '../src/index.js';
 import { getTestDbClients } from './helpers/db-clients.js';
 import { fixturePresets, fixtureRegistry } from './helpers/fixture-modules.js';
@@ -245,6 +248,77 @@ describe('startStaffSession', () => {
   });
 });
 
+describe('startOwnStaffSession', () => {
+  // A signed-in user, as the sign-in service knows them; linked to Ana in most tests.
+  const ANA_USER = '00000000-0000-0000-0000-00000000c1f1';
+  const link = async (staffMemberId: StaffMemberId | null) => {
+    await asA(() => ensureUserProfile(userDb, { userId: ANA_USER }));
+    const r = await asA(() => updateUserProfile(userDb, ANA_USER, { staffMemberId }));
+    if (!isOk(r)) throw new Error(`fixture link: ${JSON.stringify(r.error)}`);
+  };
+  const own = (businessUnitId: BusinessUnitId = cafe) =>
+    asA(() => startOwnStaffSession(userDb, deps, { businessUnitId, userId: ANA_USER }));
+
+  it('starts an ordinary session for the staff member the user is, with no PIN', async () => {
+    await link(ana.id);
+
+    const r = await own();
+
+    if (!isOk(r)) throw new Error(`unexpected err: ${JSON.stringify(r.error)}`);
+    expect(r.value.staffMember).toMatchObject({ id: ana.id, name: 'Ana' });
+    expect(r.value.session).toMatchObject({ staffMemberId: ana.id, businessUnitId: cafe });
+    expect(await holder(r.value.token)).toBe('Ana');
+    // It ends like any other.
+    now = new Date(START.getTime() + STAFF_SESSION_MAX_AGE_MS);
+    expect(await holder(r.value.token)).toBeNull();
+  });
+
+  it('is not stopped by a PIN lockout, and counts no try', async () => {
+    await link(ana.id);
+    for (let i = 0; i < MAX_FAILED_PIN_ATTEMPTS; i += 1) await start(ana.id, '0000');
+    expect(isErr(await start(ana.id, '4821'))).toBe(true);
+
+    const r = await own();
+
+    expect(isOk(r)).toBe(true);
+    // The lockout itself is untouched: the PIN is still refused until it runs out.
+    expect(isErr(await start(ana.id, '4821'))).toBe(true);
+  });
+
+  it('refuses a user linked to nobody', async () => {
+    await link(null);
+
+    expect(await own()).toEqual({
+      kind: 'err',
+      error: { kind: 'NotLinkedToStaff', userId: ANA_USER },
+    });
+    // Nor one without a profile at all.
+    const stranger = await asA(() =>
+      startOwnStaffSession(userDb, deps, {
+        businessUnitId: cafe,
+        userId: '00000000-0000-0000-0000-00000000c1f9',
+      }),
+    );
+    expect(isErr(stranger) && stranger.error.kind).toBe('NotLinkedToStaff');
+  });
+
+  it('refuses where the staff member cannot work: another venue, deactivated, a closed venue', async () => {
+    await link(ana.id);
+    const notFound = { kind: 'StaffMemberNotFound', staffMemberId: ana.id };
+
+    expect(isErr(await own(restaurant)) && (await own(restaurant))).toMatchObject({
+      error: { ...notFound, businessUnitId: restaurant },
+    });
+    await asA(() => deactivateStaffMember(userDb, ana.id));
+    expect((await own()).kind === 'err' && (await own())).toMatchObject({ error: notFound });
+    await asA(() => reactivateStaffMember(userDb, ana.id));
+    expect(isOk(await own())).toBe(true);
+    await asA(() => deactivateBusinessUnit(userDb, cafe));
+    expect(isErr(await own())).toBe(true);
+    expect(await sessionRows()).toHaveLength(1);
+  });
+});
+
 describe('resolveStaffSession', () => {
   it('is valid until the moment it expires, and not from then on', async () => {
     const token = await logIn();
@@ -390,7 +464,24 @@ describe('staffSessionLookup (the interface other modules call)', () => {
       staffMemberId: ana.id,
       name: 'Ana',
       oib: OIB_PERSON,
+      // Created without any: a new staff member holds no permission.
+      permissions: [],
     });
+  });
+
+  it('carries the permissions the person holds now, not when they logged in', async () => {
+    const token = await logIn();
+    const permissionsNow = async () =>
+      (
+        await withExplicitTenant(userDb, ORG_TENANT_A, ORG_USER_A, (tx) =>
+          staffSessionLookup.resolveStaffSession(tx, { businessUnitId: cafe, token, now }),
+        )
+      )?.permissions;
+
+    await asA(() => updateStaffMember(userDb, ana.id, { permissions: ['cancel-receipts'] }));
+    expect(await permissionsNow()).toEqual(['cancel-receipts']);
+    await asA(() => updateStaffMember(userDb, ana.id, { permissions: [] }));
+    expect(await permissionsNow()).toEqual([]);
   });
 
   it('returns null for a session that is not valid', async () => {

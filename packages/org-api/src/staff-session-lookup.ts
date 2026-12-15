@@ -1,5 +1,6 @@
 import type { BusinessUnitId, Oib, StaffMemberId, StaffSessionId } from '@bi/core';
 import type { TenantTx } from '@bi/db';
+import type { StaffPermission } from './staff-permission.js';
 
 /**
  * Who a staff session belongs to: what another module is allowed to
@@ -7,13 +8,19 @@ import type { TenantTx } from '@bi/db';
  *
  * `name` is what a receipt shows as its operator. `oib` may be null:
  * whether a staff member without one may do something is the calling
- * module's rule.
+ * module's rule. So is what a permission allows.
  */
 export type StaffSessionHolder = {
   readonly sessionId: StaffSessionId;
   readonly staffMemberId: StaffMemberId;
   readonly name: string;
   readonly oib: Oib | null;
+  /**
+   * What the person may do beyond what everyone logged in may (ADR
+   * 0026, decision 16). Read when the session is resolved, so a
+   * permission taken away stops working at the next request.
+   */
+  readonly permissions: readonly StaffPermission[];
 };
 
 /**

@@ -7,6 +7,7 @@ import {
   ok,
 } from '@bi/core';
 import { type Database, type TenantTx, withTenantTx } from '@bi/db';
+import type { StaffPermission } from '@bi/org-api';
 import { type Pin, hashPin } from '../domain/pin.js';
 import type { StaffMember } from '../domain/staff-member.js';
 import { findBusinessUnitById } from '../infrastructure/repositories/business-unit-repository.js';
@@ -21,13 +22,15 @@ import {
 /**
  * `name` must already be trimmed. `pin` is a parsed `Pin`. `oib`
  * defaults to none, `businessUnitIds` to none (the person exists but
- * cannot identify themselves anywhere yet), `metadata` to `{}`.
+ * cannot identify themselves anywhere yet), `permissions` to none (ADR
+ * 0026, decision 16: an owner hands them out), `metadata` to `{}`.
  */
 export type CreateStaffMemberInput = {
   name: string;
   pin: Pin;
   oib?: Oib;
   businessUnitIds?: readonly BusinessUnitId[];
+  permissions?: readonly StaffPermission[];
   metadata?: Record<string, unknown>;
 };
 
@@ -93,6 +96,7 @@ export async function createStaffMember(
         name: input.name,
         oib: input.oib ?? null,
         pinHash,
+        permissions: input.permissions ?? [],
         metadata: input.metadata ?? {},
       });
       await replaceStaffAssignments(tx, ctx.tenantId, id, businessUnitIds);

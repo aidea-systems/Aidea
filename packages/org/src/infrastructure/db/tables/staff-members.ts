@@ -23,6 +23,8 @@ export const staffMembers = appSchema.table('staff_members', {
   pinLockedUntil: timestamp('pin_locked_until', { withTimezone: true }),
   isActive: boolean('is_active').notNull().default(true),
   deactivatedAt: timestamp('deactivated_at', { withTimezone: true }),
+  // A set from STAFF_PERMISSIONS in @bi/org-api; the mapper narrows it.
+  permissions: text('permissions').array().notNull().default(sql`'{}'::text[]`),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -18,6 +18,7 @@ export const staffSessionLookup: StaffSessionLookup = {
       staffMemberId: resolved.staffMember.id,
       name: resolved.staffMember.name,
       oib: resolved.staffMember.oib,
+      permissions: resolved.staffMember.permissions,
     };
   },
 };

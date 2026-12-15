@@ -27,7 +27,7 @@ export type UpdateStaffMemberError =
 
 /**
  * Apply a partial update to a staff member per ADR 0013: `name`, `oib`,
- * `businessUnitIds` and/or `metadata`. The PIN is changed with
+ * `businessUnitIds`, `permissions` and/or `metadata`. The PIN is changed with
  * `setStaffPin`, not here.
  *
  * `businessUnitIds` is the whole list. A unit that is being newly
@@ -67,6 +67,7 @@ export async function updateStaffMember(
       const rowFields: UpdatableStaffMemberRowFields = {};
       if (fields.name !== undefined) rowFields.name = fields.name;
       if (fields.oib !== undefined) rowFields.oib = fields.oib;
+      if (fields.permissions !== undefined) rowFields.permissions = fields.permissions;
       if (fields.metadata !== undefined) rowFields.metadata = fields.metadata;
       await updateStaffMemberFields(tx, id, rowFields);
 
