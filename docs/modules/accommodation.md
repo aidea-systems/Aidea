@@ -433,7 +433,7 @@ A bill shows **paid** (what its standing invoices come to) and **balance** (what
 `cancelStayInvoice` takes the reservation, the invoice, a reason, the staff session of whoever cancels, and the client's request id (ADR 0025, "Cancelling an invoice").
 
 1. The invoice is of this reservation (`StayInvoiceNotFound`) and standing (`InvoiceAlreadyCancelled`).
-2. The till cancels its receipt, asked in accommodation's name (`CancellationRefused` carries the till's own reason: no open shift on the register that issued it, no valid staff session, and so on).
+2. The till cancels its receipt, asked in accommodation's name (`CancellationRefused` carries the till's own reason: no open shift on the register that issued it, no valid staff session, a staff member who does not hold `cancel-receipts`, and so on).
 3. The invoice is marked cancelled, with the cancellation receipt, and the stay is marked as unpaid with the reason and the invoice's number.
 
 One transaction, the till asked first: a refusal writes nothing. Fiscalization of the cancellation follows the commit. Safe to repeat by the client's request id.

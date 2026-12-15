@@ -134,6 +134,38 @@ The original lists users and role templates and changes nothing. Decided with th
 - Nothing follows from the staff link yet.
 - A change of a name is not recorded as history; who was handed which role, and when it was taken back, is.
 
+## Third stage: staff at a till or a desk (2026-12-15)
+
+Grants say what a signed-in user may do. A receipt, though, is issued by a staff member who said who they are with a name and a PIN, and until now any staff member logged in at a venue could do everything a till allows, cancelling a receipt included. This stage gives staff permissions of their own, and lets a signed-in user who is a staff member act as that person without a PIN. Decided with the user; "My rooms" for a housekeeper is the next piece and is not in this stage.
+
+### 15. A linked user is their staff member at the desk, without a PIN
+
+A user linked to a staff member (decision 11) can start a staff session for that staff member without a PIN: they have just signed in as themselves, which is a stronger proof than four digits. The session is an ordinary staff session, with its 16 hours and its ways of ending, and everything that takes a staff session takes it as it is.
+
+- It asks the permission `staff.self` at the venue. The owner, the managers and the front office hold it. **The till device does not**: a tablet's account is shared by whoever stands at the counter, and must never be anyone in particular. The till's tablet keeps the PIN.
+- The staff member must be active and assigned to the venue, and the venue open, as for a PIN.
+- A browser left signed in can then issue receipts as its user. That is what an open staff session already allows, and was accepted as such.
+
+### 16. Staff hold a short list of permissions, fixed in code
+
+A staff member holds some of a closed list of permissions, the same at every venue they work at (as an operator's rights are kept in Remaris):
+
+- `cancel-receipts`: cancel a till receipt, and cancel a hotel invoice, which is a till receipt.
+- `take-back-cash`: reverse a cash movement.
+
+Everything else a logged-in staff member does stays open to every one of them: selling, taking a payment, a table's tab, opening and closing a shift, cash in and out.
+
+- **The list is in `@bi/org-api`.** Unlike roles (decision 2), a staff permission is a word several modules read on the holder of a session, so it is shared vocabulary; `org` stores it and each module enforces its own. Adding one is a change to that list, a migration of the CHECK, and the code that asks it.
+- **The till asks, not the API.** Cancelling is the till's own step, used by its routes and by accommodation alike; the check sits in the step, so neither path can skip it.
+- **Existing staff kept everything**: the migration gave every staff member both. **A staff member created afterwards starts with neither** (decided with the user): an owner hands them out.
+- Only an owner changes them, with the rest of a staff record (`staff.manage`, decision 6). A screen comes with the staff screens.
+
+### What the third stage does not do
+
+- "My rooms" for a housekeeper, and the board kept for supervisors: the next piece.
+- Permissions per venue, or an approval by someone else before a cancellation.
+- A staff member who is a manager managing other staff (decision 6 still holds).
+
 ## Alternatives considered
 
 **Reading the `roles` array of the tenant access row.** It is a flat list per tenant. It cannot say "manager at this venue and staff at that one", which is the frontend's model and a common case in a group of venues.

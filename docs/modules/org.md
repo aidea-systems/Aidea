@@ -146,6 +146,7 @@ The prose model for the `org` module. Code implements this document; when they d
 - `pin_locked_until` - nullable. While it is in the future, no PIN is accepted for this person.
 - `is_active`, `deactivated_at` - lifecycle per ADR 0009.
 - `metadata` - jsonb. Holds `lifecycle_history` (ADR 0013); otherwise free for callers.
+- `permissions` - the staff permissions the person holds, a set from the closed list `STAFF_PERMISSIONS` in `@bi/org-api`: `cancel-receipts`, `take-back-cash` (ADR 0026, decision 16). The same at every venue they work at. Empty for a new staff member; migration `0009` gave everyone who existed both.
 - `created_at`, `updated_at`.
 
 **Assignments** (`app.staff_business_units`, one row per staff member and business unit once they have ever been assigned). A row is active or not; un-assigning keeps the row. A staff member's `businessUnitIds` are their active assignments.
@@ -175,12 +176,12 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **Operations.**
 
-- `createStaffMember` - with a name, a PIN, optionally an OIB and business units.
-- `updateStaffMember` - changes `name`, `oib`, `businessUnitIds` (the whole list) and/or `metadata`.
+- `createStaffMember` - with a name, a PIN, optionally an OIB, business units and permissions (none when left out).
+- `updateStaffMember` - changes `name`, `oib`, `businessUnitIds` (the whole list), `permissions` (the whole list) and/or `metadata`.
 - `setStaffPin`.
 - `deactivateStaffMember`, `reactivateStaffMember` - idempotent, with an optional reason.
 - `verifyStaffPin`.
-- `startStaffSession`, `endStaffSession`, `resolveStaffSession` - see StaffSession.
+- `startStaffSession`, `startOwnStaffSession`, `endStaffSession`, `resolveStaffSession` - see StaffSession.
 
 ---
 
@@ -209,11 +210,13 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **Starting** (`startStaffSession`). Given a business unit, a staff member and a PIN: the PIN is checked exactly as `verifyStaffPin` does, with the same answers for a wrong PIN, a lockout and "no such staff member here". On success a session is stored and its token returned with the time it expires.
 
+**Starting as oneself** (`startOwnStaffSession`, ADR 0026, decision 15). Given a business unit and a signed-in user: the staff member that user is linked to (`app.user_profiles.staff_member_id`) gets a session at the unit with no PIN asked. Refused when the user is linked to nobody (`NotLinkedToStaff`), and, as for a PIN, when the staff member cannot work there: inactive, not assigned, venue missing or closed (`StaffMemberNotFound`). No PIN try is counted and a PIN lockout does not stop it: the person proved who they are by signing in. Who may ask for it is the API's rule (`staff.self`); a till device's account may not.
+
 **Ending** (`endStaffSession`). Given a business unit and a token: the session the token names at that unit is ended with reason `logout`. A token that names no open session there is not an error; the answer is the same either way, so the call cannot be used to test tokens. `ended_at` is the database's clock: it records when the row was ended and is never compared with anything, unlike `started_at` and `expires_at`, which come from the application's clock because validity is judged against it.
 
 **Resolving** (`resolveStaffSession`). Given a business unit, a token and the current time: the staff member whose valid session this is, or "not valid". There is one answer for every way of being not valid (unknown token, ended, expired, another venue, person or venue no longer active), so nothing can be learned from it. Other modules call it through `StaffSessionLookup` in `@bi/org-api`, inside their own transaction.
 
-**What it does not do.** It does not say what the person may do. Permissions per staff member (who may cancel a receipt) come with the operations that need them.
+**What it carries.** The holder of a session, as other modules read it (`StaffSessionHolder` in `@bi/org-api`), is the person's id, name, OIB and `permissions`, read when the session is resolved: a permission taken away stops working at the next request.
 
 ---
 

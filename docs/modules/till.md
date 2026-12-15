@@ -156,6 +156,7 @@ The Act requires every payout of cash to a citizen to be recorded (ADR 0022, "Ca
 
 - A movement is recorded only while its register has an open shift, and belongs to that shift. The database refuses one for a closed shift.
 - A movement is never edited or deleted; the application's roles can only insert. A wrong one is reversed by a second record: the same kind, the amount with the opposite sign, a reason. A movement is reversed at most once, a reversal cannot be reversed, and both are in the same shift.
+- **Only a staff member holding `take-back-cash` can reverse a movement** (ADR 0026, decision 16; `StaffNotPermitted`). Recording one is open to everyone logged in.
 - **A movement can be reversed only while its shift is still open.** Once the shift is closed, its count has been made against what was recorded; a correction then would change a closed shift's figures. What was wrong is explained in the closing note.
 - `(business_unit_id, client_request_id)` is unique: the same request sent twice records one movement.
 - Every movement has exactly one ledger entry; a reversal's entry is the reversal of the entry it takes back.
@@ -243,7 +244,7 @@ A receipt is never edited (the law treats software that can change an issued rec
 
 Given a business unit, a staff session, the receipt to cancel, a reason and a client request id:
 
-1. **Who.** As for a sale: a valid staff session, and a staff member with an OIB. Anyone logged in at the till may cancel; there are no permissions per staff member yet. The cancellation carries the name and OIB of the person who cancelled, not of the person who sold.
+1. **Who.** As for a sale: a valid staff session, and a staff member with an OIB. **The staff member must hold `cancel-receipts`** (ADR 0026, decision 16; `StaffNotPermitted` otherwise). This is checked in the step itself, so it holds for a hotel invoice cancelled through accommodation too. The cancellation carries the name and OIB of the person who cancelled, not of the person who sold.
 2. **Repeat.** A request with a client request id the unit has seen returns the cancellation issued for it. If that id belongs to some other receipt, the request is refused.
 3. **What.** The receipt exists in this unit, is a sale, and has not been cancelled. A receipt still `pending` at fiscalization can be cancelled like any other.
 4. **Where.** On the register that issued it. That register must be active here and in the financial core, and its premises active. A linked account is not asked for: the ledger entry is a reversal and uses the accounts of the original.
@@ -254,7 +255,7 @@ Given a business unit, a staff session, the receipt to cancel, a reason and a cl
 
 There is no time limit: a receipt can be cancelled on a later day. A cancellation cannot be cancelled; if one was made by mistake, the sale is rung up again.
 
-**Not built:** taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation, and changing the payment method without a cancellation (the rulebook has a message of its own for that, on the day of issue only).
+**Not built:** taking back part of a receipt, cancelling from another register, an owner's approval before a cancellation (a staff permission says who may; nobody approves), and changing the payment method without a cancellation (the rulebook has a message of its own for that, on the day of issue only).
 
 ### A receipt for another module's document
 
