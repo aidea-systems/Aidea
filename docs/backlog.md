@@ -667,23 +667,23 @@ adapter.
 
 **Why it's here.** Surfaced on 2026-12-08. `GET .../shifts/current` returns the expected cash, and a close that differs without a note answers with both amounts. Someone who is short can therefore see by how much before entering the count. A blind count, where the amount is entered first and compared afterwards, is the usual control; it cannot be enforced while everyone at the tablet has the same rights.
 
-**What it'd take.** Permissions per staff member (who may see a shift's totals), then hiding the expected amount from the others, and accepting a count that differs without telling the person by how much.
+**What it'd take.** A third staff permission (who may see a shift's totals; the list is `STAFF_PERMISSIONS` since 2026-12-15), then hiding the expected amount from the others, and accepting a count that differs without telling the person by how much.
 
 **Cost of not fixing.** The count is a check on honest mistakes only.
 
-**Trigger.** Permissions for staff who identify themselves with a PIN (ADR 0026, third stage); the same trigger as for who may cancel a receipt.
+**Trigger.** The first owner who asks for a blind count. Staff permissions exist (ADR 0026, decision 16).
 
 ---
 
-### Anyone logged in at a till can cancel a receipt
+### An owner does not see cancellations without asking, and cannot approve one
 
-**Why it's here.** Decided on 2026-12-08 (ADR 0022, "Cancelling a receipt"). Permissions per staff member do not exist, and the user chose to build cancelling now and let any logged-in staff member with an OIB do it, with a required reason. Cancelling after taking the cash is the classic way money leaves a till. What stands against it today: every cancellation records who made it and why, and `GET .../till/receipts?kind=cancellation` lists them.
+**Why it's here.** Since 2026-12-15 only a staff member holding `cancel-receipts` may cancel (ADR 0026, decision 16), and nobody can say which staff members hold it but the API: no screen shows staff yet. Cancelling after taking the cash is the classic way money leaves a till. What stands against it: the permission, every cancellation recording who made it and why, and `GET .../till/receipts?kind=cancellation` listing them.
 
-**What it'd take.** A permission ("may cancel"), which needs the roles the hotel slice is to bring. Or the route Remaris offers: a cancellation is requested at the till and approved by the owner. And a place where the owner sees cancellations without asking for them: a count on the day's figures, or a notice.
+**What it'd take.** The route Remaris offers: a cancellation is requested at the till and approved by the owner. A place where the owner sees cancellations without asking for them: a count on the day's figures, or a notice. And the permissions on the Employees screen when it arrives.
 
-**Cost of not fixing.** An owner has to look at the list to notice a waiter who cancels often.
+**Cost of not fixing.** An owner has to look at the list to notice a waiter who cancels often, and sets permissions through the API.
 
-**Trigger.** Permissions for staff who identify themselves with a PIN (ADR 0026, third stage), the cafe screens showing a day's receipts, or the first owner asking who may cancel.
+**Trigger.** The cafe screens showing a day's receipts, Employees connected, or the first owner asking.
 
 ---
 
@@ -1071,15 +1071,15 @@ adapter.
 
 ---
 
-### Accommodation: an invoice is cancelled whole, by anyone at the desk, and the money goes back by hand
+### Accommodation: an invoice is cancelled whole, and the money goes back by hand
 
-**Why it's here.** Built on 2026-12-11 (ADR 0025, "Cancelling an invoice"). A hotel invoice is cancelled as a whole and the bill is then paid again; part of an invoice cannot be taken back. Anyone at the reception with a PIN and an OIB may cancel, as at the till. Nothing records that the money went back: a cash invoice cancelled lowers what the open shift's drawer should hold, and a card is refunded on the terminal, outside the system. A cancellation is issued on the register that issued the invoice, in whatever shift is open there, however long ago the invoice was.
+**Why it's here.** Built on 2026-12-11 (ADR 0025, "Cancelling an invoice"). A hotel invoice is cancelled as a whole and the bill is then paid again; part of an invoice cannot be taken back. Since 2026-12-15 the person at the desk must hold `cancel-receipts`, as at the till. Nothing records that the money went back: a cash invoice cancelled lowers what the open shift's drawer should hold, and a card is refunded on the terminal, outside the system. A cancellation is issued on the register that issued the invoice, in whatever shift is open there, however long ago the invoice was.
 
 **What it'd take.** An owner's approval before a cancellation, which belongs with roles and is already listed for the till; a partial cancellation, which the till does not have either; a refund recorded as a payment, which belongs with the financial core's Payment.
 
-**Cost of not fixing.** A receptionist can cancel any invoice of any past stay and take its cash out of today's drawer; the cancellation names them and the reason, and the closing of the shift shows it, but nothing stops it.
+**Cost of not fixing.** A receptionist who holds `cancel-receipts` can cancel any invoice of any past stay and take its cash out of today's drawer; the cancellation names them and the reason, and the closing of the shift shows it, but nothing stops it.
 
-**Trigger.** Permissions for staff who identify themselves with a PIN (ADR 0026, third stage); or the first hotel whose owner asks who may cancel.
+**Trigger.** The first hotel whose owner asks for approval or for partial cancellation.
 
 ---
 
@@ -1268,12 +1268,12 @@ adapter.
 **Why it's here.** Built on 2026-12-14 (ADR 0026, second stage). Administration > Users hands roles out and takes them back. Three things it leaves:
 
 - Nobody is removed. Taking back every role closes everything to a person; their profile stays in the list with "No role", and their access row stays on. A user whose access row was switched off in the database is still listed.
-- The link from a user to a staff member is stored and shown, and nothing reads it. A receptionist signed in as themselves is still asked for a name and a PIN at a payment, and a housekeeper has no list of their own rooms.
+- The link from a user to a staff member is read at the desk since 2026-12-15 (a linked receptionist takes a payment without a PIN, ADR 0026, decision 15), and nowhere else yet: a housekeeper has no list of their own rooms.
 - A change of a name leaves no history. Who was handed which role, by whom, and when it was taken back is in `app.access_grants` for good, but no screen shows a grant that was taken back.
 
-**What it'd take.** For removal: a service-mode write to the access row behind a route for an owner, and the list reading that row. For the link: the third stage (the session of a linked user standing in for a staff session where a receipt is issued, with the OIB rule kept; "My rooms"). For history: a tab in the user's drawer over the grants, standing and taken back.
+**What it'd take.** For removal: a service-mode write to the access row behind a route for an owner, and the list reading that row. For the link: "My rooms", the next piece of the third stage. For history: a tab in the user's drawer over the grants, standing and taken back.
 
-**Cost of not fixing.** A list that grows with everyone who ever had a role. Two ways of saying who you are at a reception.
+**Cost of not fixing.** A list that grows with everyone who ever had a role.
 
 **Trigger.** Permissions for staff with a PIN (ADR 0026, third stage); the first customer who lets someone go.
 
@@ -1424,6 +1424,8 @@ adapter.
 ## Recently closed
 
 - `Accommodation: a guest is checked in without being registered` and `Accommodation: the tourist tax is charged for adults only, and nobody is exempt` — closed 2026-12-14 by ADR 0027 (accommodation migrations 0006 and 0007): a stay's guests with the particulars the eVisitor rulebook lists, the tourist tax worked out per person with the basis of each exemption on the invoice, and the reports through a port with a simulator. What is left is in the entries "guests are reported to a simulator", "a pending report is sent again only when someone asks", "three rules of the tourist tax are ours", "a guest joins and leaves with the stay".
+
+- `Anyone logged in at a till can cancel a receipt` — closed 2026-12-15 by staff permissions (ADR 0026, decision 16; org migration 0009): cancelling asks `cancel-receipts`, taking a cash movement back `take-back-cash`. What remains is under "An owner does not see cancellations without asking, and cannot approve one".
 
 - `Roles: no screen hands out or takes back a role` and `Web app: a reservation's history names only the person reading it` — closed 2026-12-14 by the second stage of roles (ADR 0026, decisions 11 to 14; org migration 0008). `app.user_profiles` holds a name per user and an optional staff member; an owner lists users and hands roles out and takes them back in Administration > Users; `GET /v1/user-names` gives the roles whose screens show a history each user's name. What is left is the entry "Roles: a person cannot be removed, and nothing follows from the staff link".
 

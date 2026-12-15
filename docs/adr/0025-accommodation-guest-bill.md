@@ -217,6 +217,8 @@ A StayInvoice is not a fiscal document; the receipt is. So, unlike a receipt or 
 
 Whoever is at the desk with a PIN and an OIB, as at the till and as for a payment. There are no permissions yet; who cancelled and why is on the cancellation receipt and on the invoice's row. An owner's approval is in the backlog for the till and applies here the same.
 
+*Amended 2026-12-15 (ADR 0026, decisions 15 and 16):* the person at the desk must hold the staff permission `cancel-receipts`, because the till asks it of every cancellation, this one included. And a signed-in user linked to a staff member is at the desk as that person without a PIN; their OIB is still required.
+
 ### A charge can be added after check-out (chosen by the user)
 
 Decision 6 let a charge be added only while the guest is in the house, which is the frontend's rule. With that, a cancelled invoice could only be corrected downwards, and a minibar found by housekeeping after departure could never be invoiced.
