@@ -38,20 +38,26 @@ export const comparisonLabel = (period: Period) => `vs previous ${period.days} d
 
 /* ---------- Definitions ---------- */
 
-export type MeasureId = 'revenue' | 'change' | 'utilization'
+export type MeasureId = 'revenue' | 'change' | 'utilization' | 'exceptions'
 
 export const MEASURE_LABELS: Record<MeasureId, string> = {
   revenue: 'Revenue',
   change: 'Change',
   utilization: 'Utilization',
+  exceptions: 'Open exceptions',
 }
 
-/** What a unit card shows, for the legend above the cards. Utilization when a card shows it: a hotel, for a role that sees operations. */
-export function cardMeasures(withUtilization = false): { id: MeasureId; label: string }[] {
+/**
+ * What a unit card shows, for the legend above the cards. Utilization when a
+ * card shows it (a hotel, for a role that sees operations); exceptions for a
+ * role that reads them.
+ */
+export function cardMeasures(withUtilization = false, withExceptions = false): { id: MeasureId; label: string }[] {
   return [
     { id: 'revenue', label: MEASURE_LABELS.revenue },
     { id: 'change', label: MEASURE_LABELS.change },
     ...(withUtilization ? [{ id: 'utilization' as const, label: MEASURE_LABELS.utilization }] : []),
+    ...(withExceptions ? [{ id: 'exceptions' as const, label: 'Exceptions' }] : []),
   ]
 }
 
@@ -72,6 +78,13 @@ export function measureDefinitions(performance: GroupPerformanceView): Record<Me
       source: 'Reservations and the rooms of each hotel',
       calculatedAt,
       completeness: 'Every room not deactivated counts for every night, also a night it was out of order: when a room was out of order is not recorded.',
+    },
+    exceptions: {
+      definition:
+        'Findings that are open now: receipts not delivered for fiscalization, guests not registered, a stay that ended with the bill open, a till shift left open or a drawer that did not count right, a guest who never arrived, a room out of order. Each is found in the records, not entered by hand, and goes away when the record is dealt with.',
+      source: 'The till and the hotel’s records',
+      calculatedAt,
+      completeness: 'Covers the venues your role reaches, and only the modules switched on there. Read again whenever the screen opens.',
     },
   }
 }

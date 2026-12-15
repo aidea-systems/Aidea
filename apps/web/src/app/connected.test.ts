@@ -47,11 +47,11 @@ describe('the owner in an app where little is connected', () => {
     expect(access.canOpenAdmin('integrations')).toBe(false)
   })
 
-  it('finds Portfolio, Compare and the company page, and not Exceptions, although the owner role includes them all', () => {
+  it('finds every group screen: Portfolio, Compare, Exceptions and the company page', () => {
     expect(access.canOpenGroup('portfolio')).toBe(true)
     expect(access.canOpenGroup('compare')).toBe(true)
+    expect(access.canOpenGroup('exceptions')).toBe(true)
     expect(access.canOpenGroup('company', 'company')).toBe(true)
-    expect(access.canOpenGroup('exceptions')).toBe(false)
   })
 
   it('lands on Portfolio', () => {

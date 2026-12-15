@@ -11,6 +11,7 @@ import { HeadlineKpis } from '../components/HeadlineKpis'
 import { MeasureLegend } from '../components/MeasureLegend'
 import { PeopleWithAccess } from '../components/PeopleWithAccess'
 import { UnitCards, UnitCardsSkeleton } from '../components/UnitCards'
+import { useOpenExceptions } from '../lib/queries'
 import { cardMeasures, measureDefinitions, periodLabel } from '../lib/measures'
 
 /**
@@ -35,6 +36,10 @@ export function Company({ companyId }: { companyId: string }) {
   const units = (data?.units ?? []).filter((unit) => unit.companyId === companyId && access.canSee('financial', unit.unitId))
   const status: AsyncStatus = performance.isPending ? 'loading' : performance.isError ? 'error' : !company || units.length === 0 ? 'empty' : 'ready'
   const retry = () => void performance.refetch()
+  // Read for a user who may open the Exceptions screen: the server gives them to whoever holds exceptions.read.
+  const readsExceptions = access.canOpenGroup('exceptions')
+  const openExceptions = useOpenExceptions(readsExceptions)
+  const companyExceptions = { ...openExceptions, entries: openExceptions.entries.filter((entry) => units.some((unit) => unit.unitId === entry.unitId)) }
   const showsUtilization = units.some((unit) => unit.utilization && access.canSee('operational', unit.unitId))
 
   const name = node?.name ?? company?.name ?? 'Company'
@@ -44,14 +49,14 @@ export function Company({ companyId }: { companyId: string }) {
     <div data-slot="company" className="space-y-6">
       <PageHeader title={name} context={context} />
 
-      <HeadlineKpis scope={name} performance={data} figures={company} units={units} status={status} onRetry={retry} />
+      <HeadlineKpis scope={name} performance={data} figures={company} units={units} status={status} onRetry={retry} exceptions={readsExceptions ? companyExceptions : null} />
 
       <section aria-labelledby="company-units" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
           <h2 id="company-units" className="text-lg font-semibold text-foreground">
             Business units
           </h2>
-          {data && status === 'ready' ? <MeasureLegend measures={cardMeasures(showsUtilization)} definitions={measureDefinitions(data)} /> : null}
+          {data && status === 'ready' ? <MeasureLegend measures={cardMeasures(showsUtilization, readsExceptions)} definitions={measureDefinitions(data)} /> : null}
         </div>
         {status === 'loading' ? (
           <UnitCardsSkeleton />
@@ -64,7 +69,7 @@ export function Company({ companyId }: { companyId: string }) {
             <EmptyState title="No business units to show" description="This company has no units your role includes." />
           </div>
         ) : (
-          <UnitCards units={units} days={data.period.days} />
+          <UnitCards units={units} days={data.period.days} exceptions={readsExceptions ? companyExceptions : null} />
         )}
       </section>
 

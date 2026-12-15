@@ -6,9 +6,10 @@ import { CONTEXT_ICONS, useOrg } from '@/core/context'
 import { formatChange } from '@/core/format'
 import { industryName, usePacks } from '@/core/packs'
 import { term } from '@/core/terminology'
-import { LoadingRegion, Skeleton } from '@/design/patterns'
+import { LoadingRegion, Skeleton, StatusChip, type AsyncStatus } from '@/design/patterns'
 import type { UnitPerformanceView } from '@/data/repositories'
 
+import { worstSeverity, type OpenException } from '../lib/exceptions'
 import { money, percent, revenueChange } from '../lib/measures'
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -26,6 +27,8 @@ export interface UnitCardProps {
   days: number
   /** The heading level of the unit's name, so the page outline stays in order. */
   headingLevel?: 3 | 4
+  /** The unit's open exceptions; absent for a user who may not read them. */
+  exceptions?: { entries: OpenException[]; status: AsyncStatus }
 }
 
 /**
@@ -35,10 +38,11 @@ export interface UnitCardProps {
  * A hotel's card also shows its occupancy, to a role that sees operational
  * data, as the original's shows utilization in the words of the industry.
  * The original card also shows revenue against target, a margin signal,
- * the guest rating, the exception count and the freshness of the unit's
- * import. None of those has anything behind it in this system yet.
+ * the guest rating and the freshness of the unit's import. None of those has
+ * anything behind it in this system yet. The exception count is here, as
+ * built, for a user who reads exceptions.
  */
-export function UnitCard({ unit, days, headingLevel = 3 }: UnitCardProps) {
+export function UnitCard({ unit, days, headingLevel = 3, exceptions }: UnitCardProps) {
   const Heading = headingLevel === 3 ? 'h3' : 'h4'
   const access = useAccess()
   const org = useOrg()
@@ -104,11 +108,32 @@ export function UnitCard({ unit, days, headingLevel = 3 }: UnitCardProps) {
         </p>
       )}
 
-      {occupancy ? (
+      {occupancy || exceptions ? (
         <dl className="space-y-1">
-          <Fact label={term(pack.terms, 'utilization')}>
-            <span data-slot="unit-utilization">{percent(occupancy.value)}</span>
-          </Fact>
+          {occupancy ? (
+            <Fact label={term(pack.terms, 'utilization')}>
+              <span data-slot="unit-utilization">{percent(occupancy.value)}</span>
+            </Fact>
+          ) : null}
+          {exceptions ? (
+            <Fact label="Exceptions">
+              <span data-slot="unit-exceptions" className="contents">
+                {exceptions.status === 'loading' ? (
+                  <Skeleton className="h-5 w-16" />
+                ) : exceptions.status === 'error' ? (
+                  <span className="text-sm text-muted-foreground">Not loaded</span>
+                ) : exceptions.entries.length === 0 ? (
+                  <StatusChip label="None open" tone="good" size="sm" />
+                ) : (
+                  <StatusChip
+                    label={`${exceptions.entries.length} open`}
+                    tone={worstSeverity(exceptions.entries) === 'critical' ? 'bad' : worstSeverity(exceptions.entries) === 'warning' ? 'warn' : 'neutral'}
+                    size="sm"
+                  />
+                )}
+              </span>
+            </Fact>
+          ) : null}
         </dl>
       ) : null}
     </article>

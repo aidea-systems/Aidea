@@ -524,3 +524,23 @@ export interface StaysToRegisterResponse {
     pendingReports: number
   }[]
 }
+
+/** One finding of GET /v1/exceptions. `at` is when it began; the rest are the facts of its kind. */
+export type ExceptionResponse = {
+  id: string
+  severity: 'critical' | 'warning' | 'info'
+  businessUnitId: string
+  at: string
+} & (
+  | { kind: 'receipts-not-fiscalized'; receipts: number }
+  | { kind: 'guests-not-registered'; stays: number; refusedReports: number }
+  | { kind: 'stays-left-unpaid'; stays: number }
+  | { kind: 'arrivals-overdue'; reservations: number }
+  | { kind: 'shift-left-open'; shiftId: string; register: { name: string; code: string }; businessDate: string }
+  | { kind: 'cash-difference'; shiftId: string; register: { name: string; code: string }; difference: { amount: number; currency: string } }
+  | { kind: 'room-out-of-order'; roomId: string; roomNumber: string; reason: string }
+)
+
+export interface ExceptionsResponse {
+  exceptions: ExceptionResponse[]
+}

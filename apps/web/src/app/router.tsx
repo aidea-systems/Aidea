@@ -1,7 +1,7 @@
 import { createBrowserRouter, Outlet } from 'react-router'
 
 import { Modules, Organization, Users } from '@/apps/admin'
-import { Compare, Portfolio } from '@/apps/group'
+import { Compare, Exceptions, Portfolio } from '@/apps/group'
 
 import { NoAccess } from './pages/NoAccess'
 import { NotFound } from './pages/NotFound'
@@ -35,6 +35,7 @@ export const router = createBrowserRouter([
 
           { path: '/group', element: <RequireGroup screen="portfolio"><Portfolio /></RequireGroup> },
           { path: '/group/compare', element: <RequireGroup screen="compare"><Compare /></RequireGroup> },
+          { path: '/group/exceptions', element: <RequireGroup screen="exceptions"><Exceptions /></RequireGroup> },
           { path: '/group/companies/:companyId', element: <CompanyRoute /> },
 
           { path: '/unit/:unitId/*', element: <UnitApp /> },

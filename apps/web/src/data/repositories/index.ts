@@ -10,6 +10,7 @@
 export * from './desk'
 export * from './entitlements'
 export * from './errors'
+export * from './exceptions'
 export * from './group'
 export * from './hotel'
 export * from './links'

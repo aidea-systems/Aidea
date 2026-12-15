@@ -10,6 +10,7 @@ import { getGroupPerformance } from '@/data/repositories'
 import { HeadlineKpis } from '../components/HeadlineKpis'
 import { MeasureLegend } from '../components/MeasureLegend'
 import { UnitCards, UnitCardsSkeleton } from '../components/UnitCards'
+import { useOpenExceptions } from '../lib/queries'
 import { cardMeasures, measureDefinitions, money, periodLabel } from '../lib/measures'
 
 /**
@@ -31,6 +32,9 @@ export function Portfolio() {
   const units = (data?.units ?? []).filter((unit) => access.canSee('financial', unit.unitId))
   const status: AsyncStatus = performance.isPending ? 'loading' : performance.isError ? 'error' : units.length === 0 ? 'empty' : 'ready'
   const retry = () => void performance.refetch()
+  // Read for a user who may open the Exceptions screen: the server gives them to whoever holds exceptions.read.
+  const readsExceptions = access.canOpenGroup('exceptions')
+  const openExceptions = useOpenExceptions(readsExceptions)
   const showsUtilization = units.some((unit) => unit.utilization && access.canSee('operational', unit.unitId))
   const companies = (data?.companies ?? [])
     .map((company) => ({ ...company, units: units.filter((unit) => unit.companyId === company.id) }))
@@ -40,14 +44,14 @@ export function Portfolio() {
     <div data-slot="portfolio" className="space-y-6">
       <PageHeader title={GROUP_SCREEN_LABELS.portfolio} context={data ? `${org.root.name} · ${periodLabel(data.period)}` : org.root.name} />
 
-      <HeadlineKpis scope="the group" performance={data} figures={data?.group} units={units} status={status} onRetry={retry} />
+      <HeadlineKpis scope="the group" performance={data} figures={data?.group} units={units} status={status} onRetry={retry} exceptions={readsExceptions ? openExceptions : null} />
 
       <section aria-labelledby="portfolio-units" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1">
           <h2 id="portfolio-units" className="text-lg font-semibold text-foreground">
             Business units
           </h2>
-          {data && status === 'ready' ? <MeasureLegend measures={cardMeasures(showsUtilization)} definitions={measureDefinitions(data)} /> : null}
+          {data && status === 'ready' ? <MeasureLegend measures={cardMeasures(showsUtilization, readsExceptions)} definitions={measureDefinitions(data)} /> : null}
         </div>
 
         {status === 'loading' ? (
@@ -76,7 +80,7 @@ export function Portfolio() {
                 </h3>
                 <p className="text-sm text-muted-foreground">{money(company.current.revenue)}</p>
               </div>
-              <UnitCards units={company.units} days={data.period.days} headingLevel={4} />
+              <UnitCards units={company.units} days={data.period.days} headingLevel={4} exceptions={readsExceptions ? openExceptions : null} />
             </section>
           ))
         )}
