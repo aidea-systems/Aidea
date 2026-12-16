@@ -194,6 +194,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/till/shifts/:id`]: unit('till.operate'),
   [`POST ${U}/till/shifts/:id/close`]: unit('till.operate'),
   [`GET ${U}/till/trading-day`]: unit('figures.read'),
+  [`GET ${U}/till/sales`]: unit('figures.read'),
 
   // table-service.
   [`GET ${U}/table-service/areas`]: unit('tables.serve'),
