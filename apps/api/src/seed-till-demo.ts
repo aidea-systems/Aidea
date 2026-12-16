@@ -64,11 +64,11 @@ import {
 } from '@bi/till';
 
 /**
- * Development data for the till: two of the seeded venues made ready to
- * sell, so that a sale can be rung up against a local stack without
+ * Development data for the till: three of the seeded venues made ready
+ * to sell, so that a sale can be rung up against a local stack without
  * setting everything up by hand, and so that the owner has more than
- * one venue with figures to look at. They are a cafe in town and the bar
- * inside the hotel (`DEMO_VENUES`).
+ * one venue with figures to look at. They are a cafe in town, and the
+ * bar and the restaurant inside the hotel (`DEMO_VENUES`).
  *
  * What it makes, each only if it is not there yet (checked record by
  * record, by its natural key):
@@ -80,7 +80,7 @@ import {
  *   - each venue's till settings (the accounts for cash movements
  *     included) and its register;
  *   - each venue's dining areas and tables, all free;
- *   - for each, a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set. Both
+ *   - for each, a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set. All
  *     have that one PIN.
  *
  * And the hotel's reception (`RECEPTION`), made ready the same way,
@@ -233,6 +233,79 @@ export const DEMO_VENUES: readonly DemoVenue[] = [
       },
     ],
     waiter: { name: 'Ivan (demo)', oib: '22222222226' },
+  },
+  {
+    // The hotel's restaurant: Slavonian dishes, breakfast for the hotel, busiest at lunch and dinner.
+    name: 'Restoran Dunav',
+    priceList: [
+      {
+        group: 'Doručak',
+        articles: [{ name: 'Kajgana s pršutom', cents: 750n, taxClass: 'Hrana' }],
+      },
+      {
+        group: 'Predjela',
+        articles: [
+          { name: 'Riblja juha', cents: 650n, taxClass: 'Hrana' },
+          { name: 'Salata od hobotnice', cents: 1250n, taxClass: 'Hrana' },
+        ],
+      },
+      {
+        group: 'Glavna jela',
+        articles: [
+          { name: 'Fiš paprikaš', cents: 1600n, taxClass: 'Hrana' },
+          { name: 'Čobanac', cents: 1500n, taxClass: 'Hrana' },
+          { name: 'Šaran na rašljama', cents: 1800n, taxClass: 'Hrana' },
+          { name: 'Pohani odrezak', cents: 1300n, taxClass: 'Hrana' },
+        ],
+      },
+      {
+        group: 'Deserti',
+        articles: [
+          { name: 'Palačinke', cents: 550n, taxClass: 'Hrana' },
+          { name: 'Orahnjača', cents: 450n, taxClass: 'Hrana' },
+        ],
+      },
+      {
+        group: 'Pića',
+        articles: [
+          { name: 'Graševina 0,2', cents: 600n, taxClass: 'Piće' },
+          { name: 'Točeno pivo 0,5', cents: 400n, taxClass: 'Piće' },
+          { name: 'Mineralna voda 0,25', cents: 300n, taxClass: 'Piće' },
+          { name: 'Espresso', cents: 200n, taxClass: 'Piće' },
+        ],
+      },
+    ],
+    premises: {
+      code: 'POSL4',
+      name: 'Hotel Dunav, restoran',
+      address: { street: 'Šetalište 4', postalCode: '31000', city: 'Osijek', country: 'HR' },
+    },
+    cashRegister: { code: '1', name: 'Restoran' },
+    floor: [
+      {
+        area: 'Sala',
+        tables: [
+          { label: '1', seats: 2 },
+          { label: '2', seats: 2 },
+          { label: '3', seats: 4 },
+          { label: '4', seats: 4 },
+          { label: '5', seats: 4 },
+          { label: '6', seats: 4 },
+          { label: '7', seats: 6 },
+          { label: '8', seats: 8 },
+        ],
+      },
+      {
+        area: 'Terasa',
+        tables: [
+          { label: 'T1', seats: 4 },
+          { label: 'T2', seats: 4 },
+          { label: 'T3', seats: 4 },
+          { label: 'T4', seats: 4 },
+        ],
+      },
+    ],
+    waiter: { name: 'Luka (demo)', oib: '44444444446' },
   },
 ];
 

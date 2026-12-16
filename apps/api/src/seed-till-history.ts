@@ -28,10 +28,12 @@ import {
   staffSessionLookup,
   startStaffSession,
 } from '@bi/org';
+import { MAX_LIST_LIMIT as FLOOR_LIST_LIMIT, addToTab, listDiningTables } from '@bi/table-service';
 import {
   type TillDeps,
   cancelReceipt,
   closeTillShift,
+  createReceiptIssuing,
   createSimulatedFiscalization,
   describeTillRegisters,
   issueReceipt,
@@ -47,11 +49,13 @@ import {
  *
  * Every day before today gets one till shift, opened and closed by the
  * venue's demo waiter, and its sales, paid in cash or by card, now and
- * then one cancelled a few minutes later. The two venues trade
- * differently (`PROFILES`): the cafe in town is busy in the morning and
- * late afternoon; the hotel's bar has fewer guests who spend more, most
- * of them in the evening. Today is left alone, with no open
- * shift, so that the first sale of the day can be rung up by hand.
+ * then one cancelled a few minutes later. The venues trade differently
+ * (`PROFILES`): the cafe in town is busy in the morning and late
+ * afternoon; the hotel's bar has fewer guests who spend more, most of
+ * them in the evening; the hotel's restaurant serves breakfast and is
+ * busiest at lunch and dinner. Today is left alone, with no open shift,
+ * so that the first sale of the day can be rung up by hand; only the
+ * restaurant is left with three tables whose bills are open.
  *
  * Nothing is inserted directly. Each sale goes through the till's own
  * services with the clock set to its moment, so it has a real number,
@@ -85,6 +89,15 @@ type Profile = {
   ordersAt: (hour: number) => readonly string[];
   /** Makes this venue's pattern its own. */
   seed: number;
+  /**
+   * Tables left with a bill open, by table label and what is on it, so a
+   * floor has something on it. Opened once, by the run that makes the
+   * history, at the time of the run.
+   */
+  openTables?: ReadonlyArray<{
+    table: string;
+    order: ReadonlyArray<readonly [article: string, quantity: number]>;
+  }>;
 };
 
 const PROFILES: readonly Profile[] = [
@@ -156,6 +169,79 @@ const PROFILES: readonly Profile[] = [
               'Espresso',
             ],
     seed: 20261300,
+  },
+  {
+    venue: 'Restoran Dunav',
+    waiter: 'Luka (demo)',
+    salesPerDay: { weekday: 34, fridayOrSaturday: 58, sunday: 50 },
+    hourWeights: [
+      [7, 2],
+      [8, 3],
+      [9, 2],
+      [11, 2],
+      [12, 9],
+      [13, 10],
+      [14, 6],
+      [15, 2],
+      [17, 2],
+      [18, 6],
+      [19, 10],
+      [20, 9],
+      [21, 5],
+      [22, 2],
+    ],
+    // Breakfast for the hotel's guests, then lunch and dinner.
+    ordersAt: (hour) =>
+      hour < 11
+        ? ['Kajgana s pršutom', 'Kajgana s pršutom', 'Espresso', 'Espresso', 'Mineralna voda 0,25']
+        : hour < 17
+          ? [
+              'Riblja juha',
+              'Fiš paprikaš',
+              'Čobanac',
+              'Pohani odrezak',
+              'Pohani odrezak',
+              'Mineralna voda 0,25',
+              'Točeno pivo 0,5',
+              'Palačinke',
+            ]
+          : [
+              'Salata od hobotnice',
+              'Fiš paprikaš',
+              'Šaran na rašljama',
+              'Čobanac',
+              'Graševina 0,2',
+              'Graševina 0,2',
+              'Orahnjača',
+              'Palačinke',
+              'Točeno pivo 0,5',
+            ],
+    seed: 20261400,
+    openTables: [
+      {
+        table: '3',
+        order: [
+          ['Fiš paprikaš', 2],
+          ['Graševina 0,2', 2],
+        ],
+      },
+      {
+        table: '7',
+        order: [
+          ['Čobanac', 3],
+          ['Pohani odrezak', 2],
+          ['Točeno pivo 0,5', 4],
+          ['Mineralna voda 0,25', 1],
+        ],
+      },
+      {
+        table: 'T2',
+        order: [
+          ['Palačinke', 2],
+          ['Espresso', 2],
+        ],
+      },
+    ],
   },
 ];
 
@@ -438,4 +524,40 @@ async function seedVenueHistory(
   console.info(
     `Seed: made ${DAYS} days of trading for "${VENUE}": ${receiptCount} receipts, one closed shift a day. Today is left for you.`,
   );
+
+  if (profile.openTables === undefined || profile.openTables.length === 0) return;
+  // The bills are open now: a round put on each table at the time of the run.
+  moment = now;
+  const token = await logIn();
+  const floorDeps = {
+    clock,
+    businessUnits: businessUnitLookup,
+    staffSessions: staffSessionLookup,
+    articles: articleLookup,
+    receipts: createReceiptIssuing(deps),
+  };
+  const tablePage = await read((tx) =>
+    listDiningTables(tx, unitId, { includeInactive: false }, null, FLOOR_LIST_LIMIT),
+  );
+  for (const entry of profile.openTables) {
+    const table = tablePage.diningTables.find((t) => t.label === entry.table);
+    if (table === undefined) throw new Error(`Seed: table "${entry.table}" is missing.`);
+    must(
+      `a round at table ${entry.table}`,
+      await asSystem(() =>
+        addToTab(userDb, floorDeps, {
+          businessUnitId: unitId,
+          staffSessionToken: token,
+          diningTableId: table.id,
+          clientRequestId: randomUUID(),
+          lines: entry.order.map(([name, quantity]) => ({
+            articleId: pick([name], () => 0),
+            quantity,
+          })),
+        }),
+      ),
+    );
+  }
+  await asSystem(() => endStaffSession(userDb, { businessUnitId: unitId, token }));
+  console.info(`Seed: left ${profile.openTables.length} tables at "${VENUE}" with a bill open.`);
 }
