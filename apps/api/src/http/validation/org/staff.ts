@@ -296,3 +296,25 @@ export function parsePinBody(raw: unknown): Result<Pin, PinBodyError> {
   }
   return ok(pin.value);
 }
+
+// -----------------------------------------------------------------------------
+// GET /v1/business-units/:unitId/staff query
+// -----------------------------------------------------------------------------
+
+const venueStaffQuerySchema = z
+  .object({
+    includeInactive: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
+  })
+  .strict();
+
+/** The venue's staff: only whether to include people who are deactivated. */
+export function parseVenueStaffQuery(
+  raw: unknown,
+): Result<{ includeInactive: boolean }, { kind: 'InvalidQuery'; issues: z.ZodIssue[] }> {
+  const shape = venueStaffQuerySchema.safeParse(raw ?? {});
+  if (!shape.success) return err({ kind: 'InvalidQuery', issues: shape.error.issues });
+  return ok({ includeInactive: shape.data.includeInactive });
+}

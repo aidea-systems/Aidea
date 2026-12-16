@@ -224,6 +224,7 @@ describe('what each role may call at its venue', () => {
   ): Record<string, [method: 'GET' | 'POST' | 'PUT', url: string]> => ({
     'unit.open': ['GET', `/v1/business-units/${unitId}/modules`],
     'staff.names': ['GET', U(unitId, 'staff-names')],
+    'staff.read': ['GET', U(unitId, 'staff')],
     'staff.identify': ['GET', U(unitId, 'staff-sessions/current')],
     'figures.read': ['GET', U(unitId, 'till/trading-day')],
     'catalog.read': ['GET', U(unitId, 'catalog/articles')],

@@ -149,6 +149,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   // A venue's staff as a till or a desk needs them: names to choose from, and logging in
   // and out with a PIN.
   [`GET ${U}/staff-names`]: unit('staff.names'),
+  // The venue's staff for its Employees screen, without the OIB (ADR 0026, decision 6 as amended).
+  [`GET ${U}/staff`]: unit('staff.read'),
   [`GET ${U}/staff-sessions/current`]: unit('staff.identify'),
   [`POST ${U}/staff-sessions/end`]: unit('staff.identify'),
   [`POST ${U}/staff/:id/sessions`]: unit('staff.identify'),

@@ -1,8 +1,10 @@
 import { getCurrentTenantContext, isOk, match, parseStaffMemberId } from '@bi/core';
 import { type Database, withTenantTx } from '@bi/db';
 import {
+  MAX_LIST_LIMIT,
   type StaffAssignmentError,
   type StaffMember,
+  type StaffMemberCursor,
   type VerifyStaffPinError,
   createStaffMember,
   deactivateStaffMember,
@@ -32,6 +34,7 @@ import {
   parseStaffIdPathParam,
   parseUnitIdPathParam,
   parseUpdateStaffBody,
+  parseVenueStaffQuery,
   parseVerifyPinPathParams,
 } from '../../validation/org/staff.js';
 
@@ -265,6 +268,55 @@ export const staffRoutes: FastifyPluginAsync<StaffRoutesOptions> = async (app, o
       return reply.code(404).send({ error: 'business_unit_not_found' });
     }
     return reply.code(200).send({ items: names.map(({ id, name }) => ({ id, name })) });
+  });
+
+  // The venue's staff, for its Employees screen (ADR 0026, decision 6 as
+  // amended 2026-12-16): for the owner and the venue's managers
+  // (`staff.read`). No OIB, PIN or sign-in: whether an OIB is on record
+  // is all a manager learns of it. Every page at once: a venue has a
+  // handful of staff, and the screen sorts and searches them itself.
+  app.get('/v1/business-units/:unitId/staff', async (request, reply) => {
+    const path = parseUnitIdPathParam(request.params);
+    if (path.kind === 'invalid_path_param') {
+      return reply.code(400).send({ error: 'invalid_path_param' });
+    }
+    if (path.kind === 'invalid_business_unit_id') {
+      return reply.code(400).send({ error: 'invalid_business_unit_id', details: path.details });
+    }
+    const query = parseVenueStaffQuery(request.query);
+    if (!isOk(query)) {
+      return reply.code(400).send({ error: 'invalid_query', issues: query.error.issues });
+    }
+    const staff = await withTenantTx(opts.userDb, async (tx) => {
+      const unit = await findBusinessUnitById(tx, path.businessUnitId);
+      if (unit === null) return null;
+      const all: StaffMember[] = [];
+      let cursor: StaffMemberCursor | null = null;
+      do {
+        const page = await listStaffMembers(
+          tx,
+          { businessUnitId: unit.id, includeInactive: query.value.includeInactive },
+          cursor,
+          MAX_LIST_LIMIT,
+        );
+        all.push(...page.staffMembers);
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      return all;
+    });
+    if (staff === null) {
+      return reply.code(404).send({ error: 'business_unit_not_found' });
+    }
+    return reply.code(200).send({
+      staff: staff.map((member) => ({
+        id: member.id,
+        name: member.name,
+        hasOib: member.oib !== null,
+        businessUnitIds: member.businessUnitIds,
+        permissions: member.permissions,
+        isActive: member.isActive,
+      })),
+    });
   });
 
   // Log in as oneself, with no PIN (ADR 0026, decision 15): the

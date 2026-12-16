@@ -101,6 +101,11 @@ export const PERMISSIONS = {
     data: null,
     allows: 'See the venue in the organisation tree, and which of its modules are on.',
   },
+  'staff.read': {
+    data: 'hr',
+    allows:
+      'Read the venue’s staff: names, the venues they work at, their staff permissions, whether an OIB is on record. Not the OIB, not a PIN.',
+  },
   'staff.names': {
     data: 'operational',
     allows: 'List the names of the people who work at the venue.',
@@ -197,6 +202,7 @@ type RoleDefinition = RoleDefinitionOf<Permission>;
 const RUNS_A_VENUE: readonly Permission[] = [
   'unit.open',
   'staff.self',
+  'staff.read',
   'staff.names',
   'staff.identify',
   'figures.read',

@@ -570,6 +570,64 @@ describe('POST /v1/staff/:id/pin', () => {
   });
 });
 
+describe('a venue’s staff, for its Employees screen', () => {
+  const venueStaff = (unitId: string, query = '', token = tokenA) =>
+    call('GET', token, `/v1/business-units/${unitId}/staff${query}`);
+
+  it('lists who works at the venue, without the OIB, and the deactivated only when asked', async () => {
+    const ana = await created(
+      tokenA,
+      '/v1/staff',
+      staffBody({ oib: OIB_PERSON, permissions: ['cancel-receipts'] }),
+    );
+    const bruno = await created(
+      tokenA,
+      '/v1/staff',
+      staffBody({ name: 'Bruno', businessUnitIds: [cafe, restaurant] }),
+    );
+    await created(tokenA, '/v1/staff', staffBody({ name: 'Cvita', businessUnitIds: [restaurant] }));
+    const dora = await created(tokenA, '/v1/staff', staffBody({ name: 'Dora' }));
+    await call('POST', tokenA, `/v1/staff/${String(dora.id)}/deactivate`, {});
+
+    const listed = await venueStaff(cafe);
+    expect(listed.status).toBe(200);
+    expect(listed.body.staff).toEqual([
+      {
+        id: ana.id,
+        name: 'Ana',
+        hasOib: true,
+        businessUnitIds: [cafe],
+        permissions: ['cancel-receipts'],
+        isActive: true,
+      },
+      {
+        id: bruno.id,
+        name: 'Bruno',
+        hasOib: false,
+        businessUnitIds: expect.arrayContaining([cafe, restaurant]),
+        permissions: [],
+        isActive: true,
+      },
+    ]);
+    // The OIB itself is never in it.
+    expect(listed.text).not.toContain(OIB_PERSON);
+
+    const all = await venueStaff(cafe, '?includeInactive=true');
+    expect((all.body.staff as Json[]).map((m) => [m.name, m.isActive])).toEqual([
+      ['Ana', true],
+      ['Bruno', true],
+      ['Dora', false],
+    ]);
+  });
+
+  it('refuses a malformed request, and does not know another tenant’s venue', async () => {
+    expect((await venueStaff(cafe, '?includeInactive=maybe')).body.error).toBe('invalid_query');
+    expect((await venueStaff(cafe, '?limit=5')).body.error).toBe('invalid_query');
+    const theirs = await venueStaff(cafe, '', tokenB);
+    expect(theirs.status === 404 || theirs.status === 403).toBe(true);
+  });
+});
+
 describe('/v1/staff: tenant isolation', () => {
   it('shows another tenant nobody and lets it change nobody', async () => {
     const ana = await created(tokenA, '/v1/staff', staffBody());
