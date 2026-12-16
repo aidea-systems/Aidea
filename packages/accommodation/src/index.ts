@@ -351,3 +351,12 @@ export {
 } from './services/read-accommodation-findings.js';
 export { type NightFigures, nightFigures } from './domain/night-figures.js';
 export { type HotelToday, readHotelToday } from './services/read-hotel-today.js';
+export {
+  type HotelRevenue,
+  type NightTotals,
+  REVENUE_PERIODS,
+  type RevenuePeriod,
+  type RevenueStay,
+  buildHotelRevenue,
+} from './domain/hotel-revenue.js';
+export { type HotelRevenueReport, readHotelRevenue } from './services/read-hotel-revenue.js';

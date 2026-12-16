@@ -579,6 +579,33 @@ export async function listStaysTouching(
 }
 
 /**
+ * Every reservation of a business unit, in any status, whose stay
+ * touches the nights from `from` to `to` (arrival by `to`, departure
+ * after `from`), and every one still in the house. For the revenue
+ * figures, which count stays, the books and what was lost.
+ */
+export async function listReservationsForRevenue(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  from: Date,
+  to: Date,
+): Promise<Reservation[]> {
+  const rows = await tx
+    .select()
+    .from(roomReservations)
+    .where(
+      and(
+        eq(roomReservations.businessUnitId, businessUnitId),
+        or(
+          and(lte(roomReservations.arrival, to), gt(roomReservations.departure, from)),
+          eq(roomReservations.status, 'in-house'),
+        ),
+      ),
+    );
+  return rows.map(rowToReservation);
+}
+
+/**
  * The moments of every check-in and check-out of a business unit at or
  * after `since`. The caller counts those that fall on the venue's day:
  * which moment belongs to which calendar date is the time zone's
