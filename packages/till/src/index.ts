@@ -133,6 +133,15 @@ export type {
   TradingHour,
 } from './domain/trading-day.js';
 export { readTradingDay } from './services/read-trading-day.js';
+export type {
+  SalesOfDay,
+  SalesOfHour,
+  SalesOverTime,
+} from './domain/sales-over-time.js';
+export {
+  SALES_OVER_TIME_MAX_DAYS,
+  readSalesOverTime,
+} from './services/read-sales-over-time.js';
 export {
   CASH_DIFFERENCE_DAYS,
   type FindingRegister,
