@@ -58,11 +58,12 @@ describe('the owner in an app where little is connected', () => {
     expect(access.home()).toBe('/group')
   })
 
-  it('finds Today, Menu and Employees, and nothing else, at a cafe and at an outlet that is one', () => {
+  it('finds Today, Menu, Employees and Analytics, and nothing else, at a cafe and at an outlet that is one', () => {
     for (const id of ['lobby', 'cafe']) {
       expect(access.unitLanding(id)).toBe(`/unit/${id}`)
-      expect(access.navigation(id).flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Menu', 'Employees'])
+      expect(access.navigation(id).flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Menu', 'Employees', 'Analytics'])
       expect(access.canOpenUnitPath(id, '')).toBe(true)
+      expect(access.canOpenUnitPath(id, 'analytics')).toBe(true)
       expect(access.canOpenUnitPath(id, 'menu')).toBe(true)
       expect(access.canOpenUnitPath(id, 'team')).toBe(true)
       // Team is here for Employees; its Schedule has not moved.
@@ -114,7 +115,8 @@ describe('the owner in an app where little is connected', () => {
   })
 
   it('has no Today at a cafe whose till is switched off', () => {
-    const tillOff = createAccess(OWNER, org, PACKS, { cafe: ['home'] })
+    // Analytics reads the till's receipts too, so it goes with Today.
+    const tillOff = createAccess(OWNER, org, PACKS, { cafe: ['home', 'analytics'] })
     expect(tillOff.canOpenUnitPath('cafe', '')).toBe(false)
     // The price list is the catalog's, so Menu is still there, and is where the venue opens.
     expect(tillOff.navigation('cafe').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Menu', 'Employees'])
@@ -154,7 +156,7 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     const withoutOutlets = holding({ roleId: 'general-manager', at: 'hotel' })
 
     expect(labels(manager, 'hotel')).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees', 'Revenue'])
-    expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu', 'Employees'])
+    expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu', 'Employees', 'Analytics'])
     expect(manager.canOpenUnit('cafe')).toBe(false)
     expect(withoutOutlets.canOpenUnit('lobby')).toBe(false)
     // The hotel's Today is where whoever runs it starts.
@@ -162,13 +164,13 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     expect(opensNothingAbove(manager)).toBe(true)
   })
 
-  it('gives finance at a company the Portfolio and a hotel\'s Revenue, and no other screen of a venue', () => {
+  it('gives finance at a company the Portfolio, a hotel\'s Revenue and a venue\'s Analytics, and no other screen of a venue', () => {
     const finance = holding({ roleId: 'finance', at: 'company' })
 
     expect(finance.canOpenGroup('portfolio')).toBe(true)
     expect(finance.home()).toBe('/group')
     expect(labels(finance, 'hotel')).toEqual(['Revenue'])
-    expect(labels(finance, 'cafe')).toEqual([])
+    expect(labels(finance, 'cafe')).toEqual(['Analytics'])
     expect(finance.canOpenAdmin('organization')).toBe(false)
   })
 
@@ -203,7 +205,11 @@ describe('module states on Administration > Modules', () => {
     // Team follows the organization's staff, which has no switch.
     expect(moduleState({ cafe: ['team'] }, 'cafe', 'team', 'cafe')).toBe('enabled')
 
-    for (const module of modules.filter((entry) => entry !== 'menu' && entry !== 'team')) {
+    // Analytics follows the till.
+    expect(moduleState(NOTHING_OFF, 'cafe', 'analytics', 'cafe')).toBe('enabled')
+    expect(moduleState({ cafe: ['analytics'] }, 'cafe', 'analytics', 'cafe')).toBe('available')
+
+    for (const module of modules.filter((entry) => entry !== 'menu' && entry !== 'team' && entry !== 'analytics')) {
       expect(moduleState(NOTHING_OFF, 'cafe', module, 'cafe')).toBe('planned')
     }
   })

@@ -24,6 +24,10 @@ const SERVER_MODULE: Readonly<Record<string, string>> = {
 const SERVER_MODULE_OF: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   // A hotel's front desk, its reservations, its rooms and their cleaning are one capability on the server.
   hotel: { 'front-desk': 'accommodation', reservations: 'accommodation', rooms: 'accommodation', housekeeping: 'accommodation', revenue: 'accommodation' },
+  // Analytics reads the till's receipts. A hotel's Analytics is of room nights and has not moved.
+  cafe: { analytics: 'till' },
+  restaurant: { analytics: 'till' },
+  nightclub: { analytics: 'till' },
 }
 
 /**

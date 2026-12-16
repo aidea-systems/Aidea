@@ -205,6 +205,18 @@ export interface ArticleSalesResponse {
   articles: { articleId: string; currency: string; quantity: number; sales: number }[]
 }
 
+/** GET /v1/business-units/:id/till/sales?from=&to=. Amounts are whole minor units, without tax; a cancellation is negative where it was made. */
+export interface SalesResponse {
+  from: string
+  to: string
+  /** The hour the venue's business day starts at. */
+  dayStartHour: number
+  /** One per business date and currency with receipts. */
+  days: { businessDate: string; currency: string; sales: number; transactions: number; items: number }[]
+  /** One per business date, currency and local clock hour with receipts. */
+  hours: { businessDate: string; hour: number; currency: string; sales: number; transactions: number; items: number }[]
+}
+
 /** GET /v1/overview?from=&to=&granularity=. Only what the group layer reads. Amounts are whole minor units, without tax. */
 export interface OverviewResponse {
   businessUnits: {

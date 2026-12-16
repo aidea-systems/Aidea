@@ -1,5 +1,5 @@
 import { ApiError, apiGet } from '../api/http'
-import type { ArticleGroupsResponse, ArticleSalesResponse, ArticlesResponse, TradingDayResponse } from '../api/types'
+import type { ArticleGroupsResponse, ArticleSalesResponse, ArticlesResponse, SalesResponse, TradingDayResponse } from '../api/types'
 
 /**
  * Sales of a business unit, read from the till of this system.
@@ -135,6 +135,8 @@ export interface ProductView {
   revenue: number
   /** Sold in the period before. */
   previousQty: number
+  /** What that brought in, without tax. */
+  previousRevenue: number
 }
 
 export interface ProductListView {
@@ -188,6 +190,7 @@ export function productsOf(
         qty: now?.quantity ?? 0,
         revenue: display(now?.sales ?? 0),
         previousQty: soldOf(previous, article)?.quantity ?? 0,
+        previousRevenue: display(soldOf(previous, article)?.sales ?? 0),
       }
     })
     .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'hr'))
@@ -239,4 +242,264 @@ export async function listProducts(unitId: string, days: number): Promise<Produc
     import: trading ? { source: TILL_SOURCE, updatedAt: asOf, failed: false, mapped: 1 } : undefined,
     calculatedAt: asOf,
   }
+}
+
+/* ---------- Sales over a period, for Analytics ---------- */
+
+/**
+ * A period's figures. The original also counts covers and the estimated cost
+ * of what was sold, and holds targets; nothing records them here, so they are
+ * 0, and the screen shows no measure built on them and no target.
+ */
+export interface SalesFiguresView {
+  revenue: number
+  transactions: number
+  items: number
+  /** Always 0: no cover is recorded. */
+  covers: number
+  /** Always 0: no cost is recorded. */
+  cost: number
+  /** Always 0: no target is held. */
+  target: number
+}
+
+export interface SalesDayView {
+  date: Date
+  revenue: number
+  transactions: number
+  /** The same day of the week one period earlier. */
+  previousRevenue: number
+  /** Always 0: no target is held. */
+  target: number
+}
+
+export interface SalesOverviewView {
+  /** Both ends included. */
+  period: { days: number; from: Date; to: Date; previousFrom: Date; previousTo: Date }
+  current: SalesFiguresView
+  previous: SalesFiguresView
+  days: SalesDayView[]
+  /** Always 0: no cost is recorded. */
+  costedShare: number
+  import?: SalesImportView
+  calculatedAt: Date
+}
+
+/** What sales can be broken down by. Only 'category' and 'service-period' have figures here. */
+export type SalesBreakdownBy =
+  | { kind: 'category' }
+  | { kind: 'service-period'; periods: { id: string; label: string; fromHour: number; toHour: number }[] }
+  | { kind: 'event' }
+  | { kind: 'room-type' }
+
+export interface SalesBreakdownRowView {
+  id: string
+  label: string
+  revenue: number
+  qty: number
+  /** Share of the period's sales, 0 to 1. */
+  share: number
+  previousRevenue: number
+}
+
+export interface SalesHeatmapView {
+  /** Clock hours with any sales, in the order of the business day. */
+  hours: number[]
+  /** Monday first. Average sales of that weekday in each hour. */
+  weekdays: { label: string; values: number[] }[]
+  peak: { weekday: string; hour: number; revenue: number } | null
+  /** How many weeks the averages rest on. */
+  weeks: number
+}
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+const HEATMAP_WEEKS = 4
+const cents = (amount: number): number => Math.round(amount * 100) / 100
+
+/**
+ * The currency a venue's figures are shown in: the first by code among its
+ * receipts, as on Today. Amounts of two currencies are never added up.
+ */
+function currencyOf(answer: SalesResponse): string | undefined {
+  return [...new Set([...answer.days, ...answer.hours].map((entry) => entry.currency))].sort()[0]
+}
+
+/** Each date of a range, YYYY-MM-DD, both ends included. */
+function datesOf(range: { from: string; to: string }): string[] {
+  const dates: string[] = []
+  for (let day = utcDay(range.from); day <= utcDay(range.to); day += DAY_MS) dates.push(isoDay(day))
+  return dates
+}
+
+const inRange = (date: string, range: { from: string; to: string }) => date >= range.from && date <= range.to
+
+/**
+ * The last `days` completed business days against the same number before,
+ * from one answer that covers both. null when neither period has a receipt.
+ */
+export function salesOverviewOf(answer: SalesResponse, businessDate: string, days: number, asOf: Date): SalesOverviewView | null {
+  const currency = currencyOf(answer)
+  if (currency === undefined) return null
+  const periods = cataloguePeriods(businessDate, days)
+  const own = answer.days.filter((entry) => entry.currency === currency)
+  const byDate = new Map(own.map((entry) => [entry.businessDate, entry]))
+  const totalOf = (range: { from: string; to: string }): SalesFiguresView => {
+    const inside = own.filter((entry) => inRange(entry.businessDate, range))
+    const sum = (pick: (entry: SalesResponse['days'][number]) => number) => inside.reduce((total, entry) => total + pick(entry), 0)
+    return { revenue: display(sum((entry) => entry.sales)), transactions: sum((entry) => entry.transactions), items: sum((entry) => entry.items), covers: 0, cost: 0, target: 0 }
+  }
+  return {
+    period: {
+      days,
+      from: calendarDay(periods.current.from),
+      to: calendarDay(periods.current.to),
+      previousFrom: calendarDay(periods.previous.from),
+      previousTo: calendarDay(periods.previous.to),
+    },
+    current: totalOf(periods.current),
+    previous: totalOf(periods.previous),
+    days: datesOf(periods.current).map((date) => {
+      const entry = byDate.get(date)
+      return {
+        date: calendarDay(date),
+        revenue: display(entry?.sales ?? 0),
+        transactions: entry?.transactions ?? 0,
+        previousRevenue: display(byDate.get(isoDay(utcDay(date) - days * DAY_MS))?.sales ?? 0),
+        target: 0,
+      }
+    }),
+    costedShare: 0,
+    import: { source: TILL_SOURCE, updatedAt: asOf, failed: false, mapped: 1 },
+    calculatedAt: asOf,
+  }
+}
+
+/** Shares of the rows' own total, largest first or in the given order. */
+function withShares(rows: SalesBreakdownRowView[]): SalesBreakdownRowView[] {
+  const total = rows.reduce((sum, row) => sum + row.revenue, 0)
+  return rows.map((row) => ({ ...row, share: total > 0 ? row.revenue / total : 0, revenue: cents(row.revenue), previousRevenue: cents(row.previousRevenue) }))
+}
+
+/**
+ * Sales by article group: what the articles of each group sold, without tax.
+ * Each article's tax is taken out once, so the groups can differ from the
+ * Sales card by a cent or two. Empty when nothing was sold in either period.
+ */
+export function categoryBreakdownOf(products: ProductView[]): SalesBreakdownRowView[] {
+  const rows = new Map<string, SalesBreakdownRowView>()
+  for (const product of products) {
+    const row = rows.get(product.category) ?? { id: product.category, label: product.category, revenue: 0, qty: 0, share: 0, previousRevenue: 0 }
+    row.revenue += product.revenue
+    row.qty += product.qty
+    row.previousRevenue += product.previousRevenue
+    rows.set(product.category, row)
+  }
+  const list = [...rows.values()]
+  if (list.every((row) => row.revenue === 0 && row.previousRevenue === 0)) return []
+  return withShares(list).sort((a, b) => b.revenue - a.revenue)
+}
+
+/**
+ * Sales by part of the day: the hours from `fromHour` up to `toHour` of each
+ * business day, clock hours in the venue's time zone. An hour in no part is in
+ * no row. A part with no sales in either period is not listed.
+ */
+export function servicePeriodBreakdownOf(
+  answer: SalesResponse,
+  businessDate: string,
+  days: number,
+  parts: { id: string; label: string; fromHour: number; toHour: number }[],
+): SalesBreakdownRowView[] {
+  const currency = currencyOf(answer)
+  if (currency === undefined) return []
+  const periods = cataloguePeriods(businessDate, days)
+  const hours = answer.hours.filter((entry) => entry.currency === currency)
+  const rows = parts.map((part) => {
+    const within = (entry: SalesResponse['hours'][number]) => {
+      for (let hour = part.fromHour; hour < part.toHour; hour++) if (hour % 24 === entry.hour) return true
+      return false
+    }
+    const current = hours.filter((entry) => within(entry) && inRange(entry.businessDate, periods.current))
+    const previous = hours.filter((entry) => within(entry) && inRange(entry.businessDate, periods.previous))
+    return {
+      id: part.id,
+      label: part.label,
+      revenue: display(current.reduce((sum, entry) => sum + entry.sales, 0)),
+      qty: current.reduce((sum, entry) => sum + entry.items, 0),
+      share: 0,
+      previousRevenue: display(previous.reduce((sum, entry) => sum + entry.sales, 0)),
+    }
+  })
+  return withShares(rows).filter((row) => row.revenue !== 0 || row.previousRevenue !== 0)
+}
+
+/** Average sales by weekday and hour over the answer's dates, which are `weeks` whole weeks. */
+export function salesHeatmapOf(answer: SalesResponse, weeks: number): SalesHeatmapView {
+  const currency = currencyOf(answer)
+  const totals = WEEKDAYS.map(() => new Array<number>(24).fill(0))
+  for (const entry of answer.hours) {
+    if (entry.currency !== currency) continue
+    const weekday = (new Date(utcDay(entry.businessDate)).getUTCDay() + 6) % 7
+    const row = totals[weekday]
+    if (row) row[entry.hour] = (row[entry.hour] ?? 0) + entry.sales
+  }
+  // Clock hours in the order of the business day: a night venue starts in the evening.
+  const order = Array.from({ length: 24 }, (_, index) => (answer.dayStartHour + index) % 24)
+  const hours = order.filter((hour) => totals.some((row) => (row[hour] ?? 0) > 0))
+  const weekdays = WEEKDAYS.map((label, weekday) => ({ label, values: hours.map((hour) => cents(display(totals[weekday]?.[hour] ?? 0) / weeks)) }))
+  const cells = weekdays.flatMap((row) => row.values.map((revenue, index) => ({ weekday: row.label, hour: hours[index] ?? 0, revenue })))
+  const peak = cells.length > 0 ? cells.reduce((best, cell) => (cell.revenue > best.revenue ? cell : best)) : null
+  return { hours, weekdays, peak, weeks }
+}
+
+/** The business day trading now and the moment of the answer; null when the till is switched off. */
+async function tillDayOf(unit: string): Promise<{ businessDate: string; asOf: Date } | null> {
+  try {
+    const trading = await apiGet<TradingDayResponse>(`${unit}/till/trading-day`)
+    return { businessDate: trading.businessDate, asOf: new Date(trading.asOf) }
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'module_not_enabled') return null
+    throw error
+  }
+}
+
+const unitPath = (unitId: string) => `/v1/business-units/${encodeURIComponent(unitId)}`
+const salesBetween = (unit: string, range: { from: string; to: string }) => apiGet<SalesResponse>(`${unit}/till/sales?from=${range.from}&to=${range.to}`)
+
+/**
+ * Sales of the last `days` completed business days against the same number
+ * before. null for a unit whose till is switched off, or that has sold nothing
+ * in either period.
+ */
+export async function getSalesOverview(unitId: string, days: number): Promise<SalesOverviewView | null> {
+  const unit = unitPath(unitId)
+  const day = await tillDayOf(unit)
+  if (day === null) return null
+  const periods = cataloguePeriods(day.businessDate, days)
+  const answer = await salesBetween(unit, { from: periods.previous.from, to: periods.current.to })
+  return salesOverviewOf(answer, day.businessDate, days, day.asOf)
+}
+
+/** Sales of the period by article group or by part of the day. Other breakdowns have no figures here and are empty. */
+export async function getSalesBreakdown(unitId: string, days: number, by: SalesBreakdownBy): Promise<SalesBreakdownRowView[]> {
+  if (by.kind === 'category') {
+    const products = await listProducts(unitId, days)
+    return products.import ? categoryBreakdownOf(products.products) : []
+  }
+  if (by.kind !== 'service-period') return []
+  const unit = unitPath(unitId)
+  const day = await tillDayOf(unit)
+  if (day === null) return []
+  const periods = cataloguePeriods(day.businessDate, days)
+  const answer = await salesBetween(unit, { from: periods.previous.from, to: periods.current.to })
+  return servicePeriodBreakdownOf(answer, day.businessDate, days, by.periods)
+}
+
+/** Average sales by weekday and hour over the last four completed weeks. null for a unit whose till is switched off. */
+export async function getSalesHeatmap(unitId: string): Promise<SalesHeatmapView | null> {
+  const unit = unitPath(unitId)
+  const day = await tillDayOf(unit)
+  if (day === null) return null
+  const range = cataloguePeriods(day.businessDate, HEATMAP_WEEKS * 7).current
+  return salesHeatmapOf(await salesBetween(unit, range), HEATMAP_WEEKS)
 }

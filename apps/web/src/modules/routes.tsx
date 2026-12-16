@@ -2,6 +2,7 @@ import type { RouteObject } from 'react-router'
 
 import type { ModuleConfig } from '@/core/packs'
 
+import { Analytics } from './analytics/Analytics'
 import { Employees } from './team/Employees'
 
 /**
@@ -12,9 +13,11 @@ import { Employees } from './team/Employees'
  *
  * A module is added here when the backend for it exists, in the change that
  * also lists it in core/connected. Team has Employees and not yet Schedule.
+ * Analytics is mounted for every pack; core/connected says where it is here.
  */
 export function moduleRoutes(config: ModuleConfig): RouteObject[] {
   const routes: RouteObject[] = []
+  if (config.analytics) routes.push({ path: 'analytics', element: <Analytics config={config.analytics} /> })
   if (config.team) routes.push({ path: 'team', element: <Employees /> })
   return routes
 }

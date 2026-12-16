@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, StayGuestResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
+import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, SalesResponse, StayGuestResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelRevenueViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
-import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
+import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
 import { personaOf, userAccountViewOf, usersViewOf } from './users'
 
@@ -374,11 +374,11 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    // A hotel's Today is its accommodation's.
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
+    // A hotel's Today is its accommodation's. A cafe's Analytics goes with its till.
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['analytics', 'home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
   })
 
-  it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant', () => {
+  it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant, whose Analytics follows its till', () => {
     const of = (on: string[]): ModuleStatesResponse => ({
       modules: ['catalog', 'accommodation'].map((key) => ({ key, alwaysOn: false, enabled: on.includes(key), dependsOn: [] })),
     })
@@ -392,7 +392,7 @@ describe('a home screen that needs a backend module', () => {
         ['restaurant', 'restaurant'],
       ]),
     )
-    expect(disabled).toEqual({ hotel: ['menu'], restaurant: [] })
+    expect(disabled).toEqual({ hotel: ['menu'], restaurant: ['analytics'] })
   })
 })
 
@@ -486,10 +486,10 @@ describe('the catalogue with its sales', () => {
     )
 
     expect(products).toEqual([
-      { id: 'beer', name: 'Točeno pivo 0,5', category: 'Pivo', price: 3.8, qty: 310, revenue: 920, previousQty: 0 },
-      { id: 'espresso', name: 'Espresso', category: 'Kava', price: 1.8, qty: 120, revenue: 169.2, previousQty: 90 },
+      { id: 'beer', name: 'Točeno pivo 0,5', category: 'Pivo', price: 3.8, qty: 310, revenue: 920, previousQty: 0, previousRevenue: 0 },
+      { id: 'espresso', name: 'Espresso', category: 'Kava', price: 1.8, qty: 120, revenue: 169.2, previousQty: 90, previousRevenue: 126.9 },
       // Never sold, and its group is not in the list: still on the price list.
-      { id: 'tea', name: 'Čaj', category: '', price: 2, qty: 0, revenue: 0, previousQty: 0 },
+      { id: 'tea', name: 'Čaj', category: '', price: 2, qty: 0, revenue: 0, previousQty: 0, previousRevenue: 0 },
     ])
   })
 
@@ -958,5 +958,88 @@ describe('the hotel\'s revenue, as Revenue reads it', () => {
       ['Flexible', 0, 1, 150, ''],
       ['Non-refundable', -10, 0, null, 'Breakfast'],
     ])
+  })
+})
+
+describe('sales over a period, as Analytics reads them', () => {
+  const hour = (businessDate: string, at: number, sales: number, transactions: number, items: number) => ({ businessDate, hour: at, currency: 'EUR', sales, transactions, items })
+  // Wednesday 16 December is trading: the last 7 completed days are 9 to 15 December, the 7 before 2 to 8.
+  const ANSWER: SalesResponse = {
+    from: '2026-12-02',
+    to: '2026-12-15',
+    dayStartHour: 6,
+    days: [
+      { businessDate: '2026-12-08', currency: 'EUR', sales: 8000, transactions: 30, items: 45 },
+      { businessDate: '2026-12-09', currency: 'EUR', sales: 5000, transactions: 20, items: 30 },
+      // A second currency is never added to the first.
+      { businessDate: '2026-12-12', currency: 'USD', sales: 999, transactions: 1, items: 1 },
+      { businessDate: '2026-12-15', currency: 'EUR', sales: 10000, transactions: 40, items: 60 },
+    ],
+    hours: [
+      hour('2026-12-08', 10, 8000, 30, 45),
+      // Two at night belongs to no part of a cafe's day.
+      hour('2026-12-09', 2, 5000, 20, 30),
+      hour('2026-12-15', 9, 4000, 15, 20),
+      hour('2026-12-15', 20, 6000, 25, 40),
+    ],
+  }
+  const AS_OF = new Date('2026-12-16T10:00:00.000Z')
+
+  it('adds the period up against the one before, and gives every day of it with the same weekday a period earlier', () => {
+    const view = salesOverviewOf(ANSWER, '2026-12-16', 7, AS_OF)
+    expect(view?.period).toEqual({ days: 7, from: new Date(2026, 11, 9), to: new Date(2026, 11, 15), previousFrom: new Date(2026, 11, 2), previousTo: new Date(2026, 11, 8) })
+    expect(view?.current).toEqual({ revenue: 150, transactions: 60, items: 90, covers: 0, cost: 0, target: 0 })
+    expect(view?.previous).toEqual({ revenue: 80, transactions: 30, items: 45, covers: 0, cost: 0, target: 0 })
+    expect(view?.days).toHaveLength(7)
+    expect(view?.days[0]).toEqual({ date: new Date(2026, 11, 9), revenue: 50, transactions: 20, previousRevenue: 0, target: 0 })
+    expect(view?.days[6]).toEqual({ date: new Date(2026, 11, 15), revenue: 100, transactions: 40, previousRevenue: 80, target: 0 })
+    expect(view?.import?.source).toBe('AIDEA Till')
+  })
+
+  it('is nothing for a venue that sold nothing in either period', () => {
+    expect(salesOverviewOf({ ...ANSWER, days: [], hours: [] }, '2026-12-16', 7, AS_OF)).toBeNull()
+  })
+
+  it('breaks the period down by part of the day, leaving out hours in no part and parts with no sales', () => {
+    const parts = [
+      { id: 'morning', label: 'Morning', fromHour: 6, toHour: 11 },
+      { id: 'midday', label: 'Midday', fromHour: 11, toHour: 15 },
+      { id: 'evening', label: 'Evening', fromHour: 19, toHour: 24 },
+    ]
+    expect(servicePeriodBreakdownOf(ANSWER, '2026-12-16', 7, parts)).toEqual([
+      { id: 'morning', label: 'Morning', revenue: 40, qty: 20, share: 0.4, previousRevenue: 80 },
+      { id: 'evening', label: 'Evening', revenue: 60, qty: 40, share: 0.6, previousRevenue: 0 },
+    ])
+  })
+
+  it('breaks the period down by article group, largest first', () => {
+    const product = (category: string, revenue: number, qty: number, previousRevenue: number) => ({ id: `${category}-${revenue}`, name: category, category, price: 1, qty, revenue, previousQty: 0, previousRevenue })
+    const rows = categoryBreakdownOf([product('Kava', 169.2, 120, 126.9), product('Pivo', 920, 310, 0), product('Kava', 10, 5, 0)])
+    expect(rows.map((row) => [row.label, row.revenue, row.qty, row.previousRevenue])).toEqual([
+      ['Pivo', 920, 310, 0],
+      ['Kava', 179.2, 125, 126.9],
+    ])
+    expect(rows[0]?.share).toBeCloseTo(920 / 1099.2)
+    // Nothing sold in either period: an empty breakdown, not rows of zeros.
+    expect(categoryBreakdownOf([product('Kava', 0, 0, 0)])).toEqual([])
+  })
+
+  it('averages sales by weekday and hour, the hours in the order of the business day', () => {
+    const view = salesHeatmapOf(
+      {
+        from: '2026-11-18',
+        to: '2026-12-15',
+        dayStartHour: 6,
+        days: [],
+        hours: [hour('2026-12-07', 9, 1000, 4, 4), hour('2026-12-14', 9, 2000, 8, 8), hour('2026-12-12', 23, 9000, 30, 30), hour('2026-12-13', 1, 400, 2, 2)],
+      },
+      4,
+    )
+    expect(view.hours).toEqual([9, 23, 1])
+    expect(view.weekdays[0]).toEqual({ label: 'Monday', values: [7.5, 0, 0] })
+    expect(view.weekdays[5]).toEqual({ label: 'Saturday', values: [0, 22.5, 0] })
+    expect(view.weekdays[6]).toEqual({ label: 'Sunday', values: [0, 0, 1] })
+    expect(view.peak).toEqual({ weekday: 'Saturday', hour: 23, revenue: 22.5 })
+    expect(view.weeks).toBe(4)
   })
 })
