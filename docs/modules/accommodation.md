@@ -141,6 +141,16 @@ A guest's name is not on the board.
 - **Not taken off**: nights a room was out of order, because only a room's present state is recorded (backlog), and the nights before a room was created, because a hotel's rooms are set up once, when it starts to use the system.
 - Each venue's dates are its own: today and the night of a check-out are read in its time zone.
 
+## The hotel's day
+
+**Purpose.** What the hotel's Today screen shows (`readHotelToday`): tonight and last night in figures, the day at the front desk, the rooms and the cleaning. Stores nothing; worked out each time it is read, in the venue's own dates.
+
+- **Tonight** is what is on the books: the rooms of guests in the house who stay tonight (departure after today) and of the arrivals still expected (`booked` or `confirmed`, arrival today or earlier, a night still left). A no-show or a walk-in changes it. **Available tonight** are the active rooms not out of order now.
+- **Last night** counts the stays that were charged for yesterday's night (`nightsCharged`), out of the active rooms (when a room was out of order is not recorded).
+- **Room revenue** of a night is the reservations' fixed prices for it added up, **without VAT**: the total is split once with the room's tax class from the bill settings (`splitTaxInclusive`), as a bill splits its lines. Without bill settings, or with prices in more than one currency, there is no room revenue (`null`); the counts stand. The screen divides it by rooms sold (ADR) and by rooms available (RevPAR).
+- **Arrivals**: checked in today, and still expected today or earlier. **Departures**: checked out today, and in the house with the departure today or earlier. **In house**: the adults and children of the stays in the house, and their rooms.
+- **Rooms by status**: every active room by the status it shows (`roomStatusOf`). **Housekeeping**: today's cleaning list by task status (still to do, in progress, finished today, inspected today) and how many still to clean have a guest due in today.
+
 ## Findings
 
 `readAccommodationFindings(tx, deps, businessUnitId)` gives what of a hotel needs attention, for the group's exceptions (docs/architecture.md, "Exceptions"). Stores nothing; no guest's name is in it.

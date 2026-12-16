@@ -167,3 +167,13 @@ Checklists and Room standards; what a clean used, and Linen; lost and found; mai
 
 Finishing and inspecting change whether a guest can go into a room, so they take the venue's booking lock, like every other change of a room's state, and then the task's row. Assigning and starting take the task's row only.
 
+
+## The hotel's day in figures (2026-12-16)
+
+The hotel's Today screen shows occupancy, ADR and RevPAR for tonight against last night, as the frontend's does. Decided with the user:
+
+- **Tonight is what is on the books** (the frontend's definition): guests in the house who stay tonight, and arrivals still expected. A no-show or a walk-in changes it.
+- **ADR and RevPAR are without VAT**, like all revenue in the system: a night's prices are added up and split once with the room's tax class. A hotel without bill settings has the counts and no revenue figures.
+- **They are shown to whoever reads figures** (`figures.read`: the owner, the managers, finance); the reception keeps the Front desk as its first screen.
+
+The rules are in `docs/modules/accommodation.md`, "The hotel's day".
