@@ -77,8 +77,8 @@ describe('the owner in an app where little is connected', () => {
     expect(catalogOff.canOpenUnitPath('cafe', '')).toBe(true)
   })
 
-  it('finds Today, Front desk, Reservations, Rooms and Housekeeping at a hotel, which opens on its Today', () => {
-    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
+  it('finds Today, Front desk, Reservations, Rooms, Housekeeping and Revenue at a hotel, which opens on its Today', () => {
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees', 'Revenue'])
     expect(access.unitLanding('hotel')).toBe('/unit/hotel')
     expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
@@ -95,7 +95,7 @@ describe('the owner in an app where little is connected', () => {
 
   it('keeps only Employees at a hotel whose accommodation is switched off, and opens it there', () => {
     // As the server's answer says it: Today needs accommodation too (data/repositories/entitlements).
-    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping', 'home'] })
+    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
     // Staff belong to the organization, which is always on.
     expect(off.unitLanding('hotel')).toBe('/unit/hotel/team')
     expect(off.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Employees'])
@@ -153,7 +153,7 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     const manager = holding({ roleId: 'general-manager', at: 'hotel', withOutlets: true })
     const withoutOutlets = holding({ roleId: 'general-manager', at: 'hotel' })
 
-    expect(labels(manager, 'hotel')).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
+    expect(labels(manager, 'hotel')).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees', 'Revenue'])
     expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu', 'Employees'])
     expect(manager.canOpenUnit('cafe')).toBe(false)
     expect(withoutOutlets.canOpenUnit('lobby')).toBe(false)
@@ -162,12 +162,13 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     expect(opensNothingAbove(manager)).toBe(true)
   })
 
-  it('gives finance at a company the Portfolio and no screen of a venue', () => {
+  it('gives finance at a company the Portfolio and a hotel\'s Revenue, and no other screen of a venue', () => {
     const finance = holding({ roleId: 'finance', at: 'company' })
 
     expect(finance.canOpenGroup('portfolio')).toBe(true)
     expect(finance.home()).toBe('/group')
-    expect(labels(finance, 'hotel')).toEqual([])
+    expect(labels(finance, 'hotel')).toEqual(['Revenue'])
+    expect(labels(finance, 'cafe')).toEqual([])
     expect(finance.canOpenAdmin('organization')).toBe(false)
   })
 

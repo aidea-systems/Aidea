@@ -571,3 +571,17 @@ export interface HotelTodayResponse {
   roomsByStatus: { status: RoomBoardEntryResponse['status']; count: number }[]
   housekeeping: { pending: number; inProgress: number; done: number; inspected: number; total: number; priority: number }
 }
+
+type RevenueMoney = { amount: number; currency: string } | null
+type RevenueTotalsResponse = { roomsSold: number; available: number; roomRevenue: RevenueMoney }
+
+/** GET .../accommodation/revenue: the hotel's revenue for its Revenue screen. Money is without VAT, in minor units, or null. */
+export interface HotelRevenueResponse {
+  period: { from: string; to: string; previousFrom: string; previousTo: string }
+  current: RevenueTotalsResponse
+  previous: RevenueTotalsResponse
+  nights: (RevenueTotalsResponse & { date: string })[]
+  pace: { weekStart: string; onBooks: number; capacity: number; pickup: number; roomRevenue: RevenueMoney }[]
+  channels: { channel: string; due: number; lost: number; stays: number; roomNights: number; roomRevenue: RevenueMoney }[]
+  ratePlans: { id: string; name: string; includes: string | null; adjustmentBp: number; isActive: boolean; roomNights: number; roomRevenue: RevenueMoney }[]
+}

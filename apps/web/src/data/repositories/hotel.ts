@@ -7,6 +7,7 @@ import type {
   FrontDeskResponse,
   GuestBillResponse,
   HousekeepingBoardResponse,
+  HotelRevenueResponse,
   HotelTodayResponse,
   HousekeepingTaskResponse,
   MyHousekeepingResponse,
@@ -1227,3 +1228,76 @@ export function hotelTodayViewOf(answer: HotelTodayResponse, calculatedAt: Date)
 /** The hotel's day: tonight and last night, the desk, the rooms and the cleaning. For whoever reads figures. */
 export const getHotelToday = async (unitId: string): Promise<HotelTodayView> =>
   hotelTodayViewOf(await apiGet<HotelTodayResponse>(`${accommodation(unitId)}/today`), new Date())
+
+/* ---------- The hotel's revenue, for its Revenue screen (apps/api, readHotelRevenue) ---------- */
+
+/** Room nights and room revenue of some nights. Revenue is without VAT, in whole currency units, or null when it cannot be said. */
+export interface RevenueTotalsView {
+  roomsSold: number
+  available: number
+  roomRevenue: number | null
+  occupancy: number | null
+  adr: number | null
+  revpar: number | null
+}
+
+export interface HotelRevenueView {
+  /** Both ends included. Completed nights only. */
+  period: { days: number; from: Date; to: Date; previousFrom: Date; previousTo: Date }
+  days: (RevenueTotalsView & { date: Date })[]
+  current: RevenueTotalsView
+  previous: RevenueTotalsView
+  /** The week that holds today and the seven after: what is on the books, and what was booked in the last seven days. */
+  pace: { weekStart: Date; capacity: number; onBooks: number; occupancy: number | null; pickup: number; revenue: number | null }[]
+  /** Reservations due to arrive in the period, by booking channel, most revenue first. */
+  channels: { channel: string; reservations: number; roomNights: number; revenue: number | null; adr: number | null; share: number | null; lost: number | null }[]
+  ratePlans: { id: string; name: string; includes: string; adjustPct: number; roomNights: number; adr: number | null; share: number | null }[]
+  calculatedAt: Date
+}
+
+const unitsOf = (value: { amount: number } | null): number | null => (value === null ? null : value.amount / 100)
+const ratioOf = (part: number | null, whole: number): number | null => (part === null || whole <= 0 ? null : part / whole)
+
+function revenueTotalsOf(totals: HotelRevenueResponse['current']): RevenueTotalsView {
+  // No stay is no revenue; revenue unknown is only where something was sold.
+  const revenue = totals.roomRevenue === null && totals.roomsSold === 0 ? 0 : unitsOf(totals.roomRevenue)
+  return {
+    roomsSold: totals.roomsSold,
+    available: totals.available,
+    roomRevenue: revenue,
+    occupancy: ratioOf(totals.roomsSold, totals.available),
+    adr: ratioOf(revenue, totals.roomsSold),
+    revpar: ratioOf(revenue, totals.available),
+  }
+}
+
+/** From the API's answer to the view: whole units, and the ratios worked out here for display. Exported for its test. */
+export function hotelRevenueViewOf(answer: HotelRevenueResponse, days: number, calculatedAt: Date): HotelRevenueView {
+  const channelRevenue = answer.channels.reduce((sum, row) => sum + (unitsOf(row.roomRevenue) ?? 0), 0)
+  const planNights = answer.ratePlans.reduce((sum, plan) => sum + plan.roomNights, 0)
+  return {
+    period: { days, from: fromWire(answer.period.from), to: fromWire(answer.period.to), previousFrom: fromWire(answer.period.previousFrom), previousTo: fromWire(answer.period.previousTo) },
+    days: answer.nights.map((night) => ({ date: fromWire(night.date), ...revenueTotalsOf(night) })),
+    current: revenueTotalsOf(answer.current),
+    previous: revenueTotalsOf(answer.previous),
+    pace: answer.pace.map((week) => ({ weekStart: fromWire(week.weekStart), capacity: week.capacity, onBooks: week.onBooks, occupancy: ratioOf(week.onBooks, week.capacity), pickup: week.pickup, revenue: unitsOf(week.roomRevenue) })),
+    channels: answer.channels.map((row) => {
+      const revenue = unitsOf(row.roomRevenue)
+      return { channel: row.channel, reservations: row.stays, roomNights: row.roomNights, revenue, adr: ratioOf(revenue, row.roomNights), share: ratioOf(revenue, channelRevenue), lost: ratioOf(row.lost, row.due) }
+    }),
+    ratePlans: answer.ratePlans.map((plan) => ({
+      id: plan.id,
+      name: plan.name,
+      includes: plan.includes ?? '',
+      adjustPct: plan.adjustmentBp / 100,
+      roomNights: plan.roomNights,
+      adr: ratioOf(unitsOf(plan.roomRevenue), plan.roomNights),
+      share: ratioOf(plan.roomNights, planNights),
+    })),
+    calculatedAt,
+  }
+}
+
+/** The hotel's revenue over the last `days` completed nights (7, 28 or 90), the period before, and the weeks ahead. */
+export const getHotelRevenue = async (unitId: string, days: number): Promise<HotelRevenueView> =>
+  hotelRevenueViewOf(await apiGet<HotelRevenueResponse>(`${accommodation(unitId)}/revenue?nights=${days}`), days, new Date())

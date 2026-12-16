@@ -6,7 +6,7 @@ import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelRevenueViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
@@ -375,7 +375,7 @@ describe('a home screen that needs a backend module', () => {
       ]),
     )
     // A hotel's Today is its accommodation's.
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'home'] })
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
   })
 
   it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant', () => {
@@ -920,5 +920,43 @@ describe('the hotel\'s day, as Today reads it', () => {
     const view = hotelTodayViewOf({ ...answer, tonight: { roomsSold: 0, available: 24, roomRevenue: { amount: 0, currency: 'EUR' } } }, new Date())
     expect(view.tonight).toMatchObject({ occupancy: 0, adr: null, revpar: 0 })
     expect(view.lastNight).toMatchObject({ occupancy: 0, roomRevenue: null, adr: null, revpar: null })
+  })
+})
+
+describe('the hotel\'s revenue, as Revenue reads it', () => {
+  const eur = (amount: number) => ({ amount, currency: 'EUR' })
+  const answer = {
+    period: { from: '2026-11-18', to: '2026-12-15', previousFrom: '2026-10-21', previousTo: '2026-11-17' },
+    current: { roomsSold: 300, available: 672, roomRevenue: eur(4_500_000) },
+    previous: { roomsSold: 0, available: 672, roomRevenue: null },
+    nights: [{ date: '2026-12-15', roomsSold: 0, available: 24, roomRevenue: null }],
+    pace: [{ weekStart: '2026-12-14', onBooks: 84, capacity: 168, pickup: 12, roomRevenue: eur(1_260_000) }],
+    channels: [
+      { channel: 'Direct website', due: 10, lost: 2, stays: 8, roomNights: 20, roomRevenue: eur(300_000) },
+      { channel: 'Online travel agency', due: 4, lost: 0, stays: 4, roomNights: 10, roomRevenue: eur(100_000) },
+    ],
+    ratePlans: [
+      { id: 'p1', name: 'Flexible', includes: null, adjustmentBp: 0, isActive: true, roomNights: 30, roomRevenue: eur(450_000) },
+      { id: 'p2', name: 'Non-refundable', includes: 'Breakfast', adjustmentBp: -1000, isActive: true, roomNights: 0, roomRevenue: null },
+    ],
+  }
+  const view = hotelRevenueViewOf(answer, 28, new Date())
+
+  it('works occupancy, ADR and RevPAR of the period out of the server\'s totals, in whole euros', () => {
+    expect(view.current).toEqual({ roomsSold: 300, available: 672, roomRevenue: 45000, occupancy: 300 / 672, adr: 150, revpar: 45000 / 672 })
+    // Nothing sold before is no revenue, not an unknown one.
+    expect(view.previous).toMatchObject({ occupancy: 0, roomRevenue: 0, adr: null, revpar: 0 })
+    expect(view.pace[0]).toMatchObject({ occupancy: 0.5, pickup: 12, revenue: 12600 })
+  })
+
+  it('gives each channel its share of revenue and of what was lost, and each plan its share of nights', () => {
+    expect(view.channels.map((row) => [row.channel, row.share, row.lost, row.adr])).toEqual([
+      ['Direct website', 0.75, 0.2, 150],
+      ['Online travel agency', 0.25, 0, 100],
+    ])
+    expect(view.ratePlans.map((plan) => [plan.name, plan.adjustPct, plan.share, plan.adr, plan.includes])).toEqual([
+      ['Flexible', 0, 1, 150, ''],
+      ['Non-refundable', -10, 0, null, 'Breakfast'],
+    ])
   })
 })
