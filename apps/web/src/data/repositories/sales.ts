@@ -503,3 +503,38 @@ export async function getSalesHeatmap(unitId: string): Promise<SalesHeatmapView 
   const range = cataloguePeriods(day.businessDate, HEATMAP_WEEKS * 7).current
   return salesHeatmapOf(await salesBetween(unit, range), HEATMAP_WEEKS)
 }
+
+/* ---------- The service periods of a trading day ---------- */
+
+export interface ServicePeriodSalesView {
+  id: string
+  name: string
+  /** Clock hours, `toHour` not included. */
+  fromHour: number
+  toHour: number
+  state: 'upcoming' | 'running' | 'finished'
+  /** Sales of the period's hours today so far, without tax. */
+  revenue: number
+  /** The same hours on the same weekday a week earlier, the whole period. */
+  comparable: number
+}
+
+/**
+ * The trading day by service period: what each period has sold so far and
+ * what the same hours sold a week earlier, and whether it has started.
+ * `nowHour` is the venue's clock hour now.
+ */
+export function servicePeriodsOfDay(view: TradingDayView, periods: { id: string; label: string; fromHour: number; toHour: number }[], nowHour: number): ServicePeriodSalesView[] {
+  return periods.map((period) => {
+    const within = view.hours.filter((hour) => hour.hour >= period.fromHour && hour.hour < period.toHour)
+    return {
+      id: period.id,
+      name: period.label,
+      fromHour: period.fromHour,
+      toHour: period.toHour,
+      state: nowHour < period.fromHour ? 'upcoming' : nowHour >= period.toHour ? 'finished' : 'running',
+      revenue: cents(within.reduce((sum, hour) => sum + hour.revenue, 0)),
+      comparable: cents(within.reduce((sum, hour) => sum + hour.comparable, 0)),
+    }
+  })
+}

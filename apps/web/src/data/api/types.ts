@@ -217,6 +217,20 @@ export interface SalesResponse {
   hours: { businessDate: string; hour: number; currency: string; sales: number; transactions: number; items: number }[]
 }
 
+/** GET /v1/business-units/:id/table-service/floor. Only what the screens read. Totals are whole minor units at today's prices, tax included. */
+export interface FloorResponse {
+  areas: {
+    id: string
+    name: string
+    tables: {
+      id: string
+      label: string
+      seats: number
+      openTab: { id: string; openedAt: string; pieces: number; totals: { currency: string; amount: number }[] } | null
+    }[]
+  }[]
+}
+
 /** GET /v1/overview?from=&to=&granularity=. Only what the group layer reads. Amounts are whole minor units, without tax. */
 export interface OverviewResponse {
   businessUnits: {

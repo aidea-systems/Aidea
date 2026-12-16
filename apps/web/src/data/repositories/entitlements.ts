@@ -61,6 +61,7 @@ const switchable = (industry: string | undefined): [string, string][] =>
 const HOME_MODULE = 'home'
 const HOME_NEEDS: Readonly<Record<string, string>> = {
   cafe: 'till',
+  restaurant: 'till',
   hotel: 'accommodation',
 }
 

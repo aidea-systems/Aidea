@@ -8,7 +8,8 @@ import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelRevenueViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
-import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, tradingDayViewOf } from './sales'
+import { openTablesViewOf } from './restaurant'
+import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, servicePeriodsOfDay, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
 import { personaOf, userAccountViewOf, usersViewOf } from './users'
 
@@ -378,7 +379,7 @@ describe('a home screen that needs a backend module', () => {
     expect(disabled).toEqual({ selling: [], 'closed-till': ['analytics', 'home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
   })
 
-  it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant, whose Analytics follows its till', () => {
+  it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant, whose Today and Analytics follow its till', () => {
     const of = (on: string[]): ModuleStatesResponse => ({
       modules: ['catalog', 'accommodation'].map((key) => ({ key, alwaysOn: false, enabled: on.includes(key), dependsOn: [] })),
     })
@@ -392,7 +393,7 @@ describe('a home screen that needs a backend module', () => {
         ['restaurant', 'restaurant'],
       ]),
     )
-    expect(disabled).toEqual({ hotel: ['menu'], restaurant: ['analytics'] })
+    expect(disabled).toEqual({ hotel: ['menu'], restaurant: ['analytics', 'home'] })
   })
 })
 
@@ -1041,5 +1042,51 @@ describe('sales over a period, as Analytics reads them', () => {
     expect(view.weekdays[6]).toEqual({ label: 'Sunday', values: [0, 0, 1] })
     expect(view.peak).toEqual({ weekday: 'Saturday', hour: 23, revenue: 22.5 })
     expect(view.weeks).toBe(4)
+  })
+})
+
+describe("a restaurant's day, as Today's service reads it", () => {
+  it('lists the tables with a bill open, the longest open first, and counts the free ones', () => {
+    const tab = (openedAt: string, pieces: number, amount: number) => ({ id: `tab-${openedAt}`, openedAt, pieces, totals: [{ currency: 'EUR', amount }] })
+    const view = openTablesViewOf({
+      areas: [
+        {
+          id: 'sala',
+          name: 'Sala',
+          tables: [
+            { id: 't1', label: '1', seats: 2, openTab: null },
+            { id: 't3', label: '3', seats: 4, openTab: tab('2026-12-16T12:40:00.000Z', 4, 4400) },
+          ],
+        },
+        { id: 'terasa', name: 'Terasa', tables: [{ id: 'tt2', label: 'T2', seats: 4, openTab: tab('2026-12-16T11:55:00.000Z', 4, 1500) }] },
+      ],
+    })
+    expect(view.tables).toBe(3)
+    expect(view.free).toBe(1)
+    expect(view.open).toEqual([
+      { id: 'tt2', label: 'T2', area: 'Terasa', seats: 4, openedAt: new Date('2026-12-16T11:55:00.000Z'), pieces: 4, total: 15 },
+      { id: 't3', label: '3', area: 'Sala', seats: 4, openedAt: new Date('2026-12-16T12:40:00.000Z'), pieces: 4, total: 44 },
+    ])
+  })
+
+  it('adds the hours of each service period up, and says which has started', () => {
+    const hour = (at: number, revenue: number, comparable: number) => ({ hour: at, revenue, transactions: 1, comparable, imported: true })
+    const view = tradingDayViewOf({
+      businessDate: '2026-12-16',
+      comparableDate: '2026-12-09',
+      asOf: '2026-12-16T12:30:00.000Z',
+      currencies: [],
+    })
+    const day = { ...view, hours: [hour(8, 20, 15), hour(12, 120.5, 100), hour(13, 80, 140), hour(19, 0, 300)] }
+    const periods = [
+      { id: 'breakfast', label: 'Breakfast', fromHour: 6, toHour: 11 },
+      { id: 'lunch', label: 'Lunch', fromHour: 11, toHour: 17 },
+      { id: 'dinner', label: 'Dinner', fromHour: 17, toHour: 24 },
+    ]
+    expect(servicePeriodsOfDay(day, periods, 13)).toEqual([
+      { id: 'breakfast', name: 'Breakfast', fromHour: 6, toHour: 11, state: 'finished', revenue: 20, comparable: 15 },
+      { id: 'lunch', name: 'Lunch', fromHour: 11, toHour: 17, state: 'running', revenue: 200.5, comparable: 240 },
+      { id: 'dinner', name: 'Dinner', fromHour: 17, toHour: 24, state: 'upcoming', revenue: 0, comparable: 300 },
+    ])
   })
 })

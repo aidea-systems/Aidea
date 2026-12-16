@@ -22,6 +22,7 @@ const ORGANIZATION: OrganizationView = {
     { id: 'company', kind: 'company', name: 'Hoteli d.o.o.', parentId: 'group' },
     { id: 'hotel', kind: 'unit', name: 'Hotel Dunav', parentId: 'company', industry: 'hotel' },
     { id: 'lobby', kind: 'outlet', name: 'Lobby bar', parentId: 'hotel', industry: 'cafe' },
+    { id: 'restoran', kind: 'outlet', name: 'Restoran Dunav', parentId: 'hotel', industry: 'restaurant' },
     { id: 'cafe', kind: 'unit', name: 'Caffe bar Centar', parentId: 'company', industry: 'cafe' },
   ],
 }
@@ -72,6 +73,18 @@ describe('the owner in an app where little is connected', () => {
     }
   })
 
+  it('finds Today\'s service, Menu, Employees and Analytics at a restaurant, and none of its other screens', () => {
+    expect(access.unitLanding('restoran')).toBe('/unit/restoran')
+    expect(access.navigation('restoran').flatMap((group) => group.items.map((item) => item.label))).toEqual(["Today's service", 'Menu', 'Employees', 'Analytics'])
+    for (const path of ['', 'menu', 'analytics', 'team']) expect(access.canOpenUnitPath('restoran', path)).toBe(true)
+    // Reservations, Floor and tables, Kitchen and Food safety have no backend yet.
+    for (const path of ['reservations', 'floor', 'kitchen', 'food-safety']) expect(access.canOpenUnitPath('restoran', path)).toBe(false)
+    // Its Today is the till's, so without the till it opens on Menu.
+    const tillOff = createAccess(OWNER, org, PACKS, { restoran: ['home', 'analytics'] })
+    expect(tillOff.canOpenUnitPath('restoran', '')).toBe(false)
+    expect(tillOff.unitLanding('restoran')).toBe('/unit/restoran/menu')
+  })
+
   it('has no Menu at a cafe whose catalog is switched off', () => {
     const catalogOff = createAccess(OWNER, org, PACKS, { cafe: ['menu'] })
     expect(catalogOff.canOpenUnitPath('cafe', 'menu')).toBe(false)
@@ -90,7 +103,7 @@ describe('the owner in an app where little is connected', () => {
     // Its Today is its home; the screens housekeeping's leftovers belong to have not moved.
     expect(access.canOpenUnitPath('hotel', '')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'room-standards')).toBe(false)
-    expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
+    expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby', 'restoran'])
     expect(access.unitLanding('nowhere')).toBeNull()
   })
 
@@ -217,8 +230,8 @@ describe('module states on Administration > Modules', () => {
   it('keeps a screen out of the navigation until it is here for that application, even when its switch is on', () => {
     expect(moduleState(NOTHING_OFF, 'unit', 'menu', 'cafe')).toBe('enabled')
     expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'cafe')).toBe(true)
-    // A restaurant's Menu and a night club's Bar menu are other screens, and they have not moved.
-    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'restaurant')).toBe(false)
+    // A restaurant's Menu is a screen of its own, and is here; a night club's Bar menu has not moved.
+    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'restaurant')).toBe(true)
     expect(isModuleEnabled(NOTHING_OFF, 'unit', 'menu', 'nightclub')).toBe(false)
   })
 
@@ -227,8 +240,9 @@ describe('module states on Administration > Modules', () => {
     expect(isModuleEnabled({ cafe: ['home'] }, 'cafe', 'home', 'cafe')).toBe(false)
     expect(isModuleEnabled(NOTHING_OFF, 'hotel', 'home', 'hotel')).toBe(true)
     expect(isModuleEnabled({ hotel: ['home'] }, 'hotel', 'home', 'hotel')).toBe(false)
-    for (const industry of ['restaurant', 'nightclub'] as const) {
-      expect(isModuleEnabled(NOTHING_OFF, 'unit', 'home', industry)).toBe(false)
-    }
+    // A restaurant's Today is its till's sales, like a cafe's.
+    expect(isModuleEnabled(NOTHING_OFF, 'restaurant', 'home', 'restaurant')).toBe(true)
+    expect(isModuleEnabled({ restaurant: ['home'] }, 'restaurant', 'home', 'restaurant')).toBe(false)
+    expect(isModuleEnabled(NOTHING_OFF, 'unit', 'home', 'nightclub')).toBe(false)
   })
 })
