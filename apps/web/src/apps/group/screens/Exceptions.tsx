@@ -7,7 +7,7 @@ import { ExceptionList, PageHeader, StatusChip, type ExceptionItem, type Excepti
 import { Button } from '@/design/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design/ui/select'
 
-import { useOpenExceptions } from '../lib/queries'
+import { useOpenExceptions } from '@/modules/shared'
 
 const ALL = '__all'
 const SEVERITIES: { value: ExceptionSeverity; label: string; many: string; tone: 'bad' | 'warn' | 'neutral' }[] = [

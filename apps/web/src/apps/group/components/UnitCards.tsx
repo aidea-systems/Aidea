@@ -1,6 +1,6 @@
 import type { UnitPerformanceView } from '@/data/repositories'
 
-import type { OpenExceptions } from '../lib/queries'
+import type { OpenExceptions } from '@/modules/shared'
 import { UnitCard, UnitCardSkeleton } from './UnitCard'
 
 const GRID = 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3'

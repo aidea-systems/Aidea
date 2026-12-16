@@ -10,7 +10,7 @@ import { getGroupPerformance } from '@/data/repositories'
 import { HeadlineKpis } from '../components/HeadlineKpis'
 import { MeasureLegend } from '../components/MeasureLegend'
 import { UnitCards, UnitCardsSkeleton } from '../components/UnitCards'
-import { useOpenExceptions } from '../lib/queries'
+import { useOpenExceptions } from '@/modules/shared'
 import { cardMeasures, measureDefinitions, money, periodLabel } from '../lib/measures'
 
 /**

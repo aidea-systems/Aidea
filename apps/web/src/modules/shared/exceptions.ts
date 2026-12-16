@@ -3,7 +3,8 @@ import { formatDate, formatMoney } from '@/core/format'
 import type { ExceptionView } from '@/data/repositories'
 
 /**
- * How the group layer words an exception and where it leads. The server
+ * How an exception is worded and where it leads, for the group layer and a
+ * venue's Today. The server
  * gives each finding a kind and its facts (apps/api, GET /v1/exceptions);
  * the sentence and the link are made here. No guest's name is in any of it.
  *

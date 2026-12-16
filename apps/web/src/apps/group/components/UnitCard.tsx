@@ -9,7 +9,7 @@ import { term } from '@/core/terminology'
 import { LoadingRegion, Skeleton, StatusChip, type AsyncStatus } from '@/design/patterns'
 import type { UnitPerformanceView } from '@/data/repositories'
 
-import { worstSeverity, type OpenException } from '../lib/exceptions'
+import { worstSeverity, type OpenException } from '@/modules/shared'
 import { money, percent, revenueChange } from '../lib/measures'
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

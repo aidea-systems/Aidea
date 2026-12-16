@@ -3,7 +3,7 @@ import { KpiCard, StatusChip, type AsyncStatus, type KpiDefinition } from '@/des
 import type { ConsolidatedView, GroupPerformanceView, UnitPerformanceView } from '@/data/repositories'
 
 import { amountChange, comparisonLabel, measureDefinitions, money, NO_VALUE } from '../lib/measures'
-import type { OpenExceptions } from '../lib/queries'
+import type { OpenExceptions } from '@/modules/shared'
 
 export interface HeadlineKpisProps {
   /** What the figures cover: "the group", "Mlin Coffee d.o.o.". */

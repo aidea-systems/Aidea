@@ -5,7 +5,7 @@ import type { ExceptionResponse, ExceptionsResponse } from '../api/types'
  * The group's exceptions (apps/api, GET /v1/exceptions): what in the records
  * of each venue needs attention now, found when it is read. The server gives
  * a kind and its facts; the words and the link are the screen's
- * (apps/group/lib/exceptions). No guest's name is in any of it.
+ * (modules/shared/exceptions). No guest's name is in any of it.
  */
 
 /** One finding, with dates as dates and an amount in whole currency units. */

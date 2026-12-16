@@ -11,7 +11,7 @@ import { HeadlineKpis } from '../components/HeadlineKpis'
 import { MeasureLegend } from '../components/MeasureLegend'
 import { PeopleWithAccess } from '../components/PeopleWithAccess'
 import { UnitCards, UnitCardsSkeleton } from '../components/UnitCards'
-import { useOpenExceptions } from '../lib/queries'
+import { useOpenExceptions } from '@/modules/shared'
 import { cardMeasures, measureDefinitions, periodLabel } from '../lib/measures'
 
 /**
