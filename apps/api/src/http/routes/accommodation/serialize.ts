@@ -2,9 +2,11 @@ import {
   type BillSettings,
   type GuestBillOfStay,
   type GuestsOfStay,
+  type HotelToday,
   type HousekeepingBoard,
   type HousekeepingBoardTask,
   type MyHousekeepingTasks,
+  type NightFigures,
   type RatePlan,
   type Reservation,
   type ReservationDetails,
@@ -481,5 +483,24 @@ export function serializeStayToRegister(stay: StayToRegister): Record<string, un
     entered: stay.entered,
     missing: stay.missing,
     pendingReports: stay.pendingReports,
+  };
+}
+
+/** The hotel's day for its Today screen. Room revenue is without VAT, in minor units, or `null`. */
+export function serializeHotelToday(day: HotelToday): Record<string, unknown> {
+  const night = (figures: NightFigures) => ({
+    roomsSold: figures.roomsSold,
+    available: figures.available,
+    roomRevenue: figures.roomRevenue === null ? null : price(figures.roomRevenue, 'roomRevenue'),
+  });
+  return {
+    today: calendar(day.today),
+    tonight: night(day.tonight),
+    lastNight: night(day.lastNight),
+    arrivals: day.arrivals,
+    departures: day.departures,
+    inHouse: day.inHouse,
+    roomsByStatus: day.roomsByStatus,
+    housekeeping: day.housekeeping,
   };
 }

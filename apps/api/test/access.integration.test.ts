@@ -524,6 +524,11 @@ describe('GET /v1/overview', () => {
   it('refuses a role that reads no figures', async () => {
     expect(refusedFor(await send(RECEPTION, 'GET', OVERVIEW))).toBe('figures.read');
     expect(refusedFor(await send(HOUSEKEEPER, 'GET', OVERVIEW))).toBe('figures.read');
+    // The hotel's Today has room revenue in it: the reception keeps its front desk.
+    expect(refusedFor(await send(RECEPTION, 'GET', U(hotel, 'accommodation/today')))).toBe(
+      'figures.read',
+    );
+    expect((await send(MANAGER, 'GET', U(hotel, 'accommodation/today'))).status).toBe(200);
   });
 });
 

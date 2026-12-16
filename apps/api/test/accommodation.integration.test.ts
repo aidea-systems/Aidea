@@ -557,6 +557,29 @@ describe('reservations', () => {
   });
 });
 
+describe('the hotel’s day', () => {
+  it('counts tonight from the books, with no room revenue for a hotel without bill settings', async () => {
+    await created(
+      rooms(hotel, 'reservations'),
+      stay({ arrival: '2026-12-10', departure: '2026-12-12' }),
+    );
+    const day = await get('today');
+    expect(day.status).toBe(200);
+    expect(day.body).toMatchObject({
+      today: '2026-12-10',
+      tonight: { roomsSold: 1, available: 2, roomRevenue: null },
+      lastNight: { roomsSold: 0, available: 2, roomRevenue: null },
+      arrivals: { arrived: 0, expected: 1 },
+      departures: { departed: 0, due: 0 },
+      inHouse: { guests: 0, rooms: 0 },
+      housekeeping: { total: 0 },
+    });
+    expect(day.body.roomsByStatus).toContainEqual({ status: 'clean', count: 2 });
+    // No guest's name is in it.
+    expect(JSON.stringify(day.body)).not.toContain('Ana Anić');
+  });
+});
+
 describe('arrivals and departures', () => {
   const today = (overrides: Json = {}) =>
     stay({ arrival: '2026-12-10', departure: '2026-12-12', ...overrides });

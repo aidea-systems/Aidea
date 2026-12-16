@@ -235,6 +235,8 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   // it carries guests' names.
   [`GET ${U}/accommodation/booking-options`]: unit('reception.read'),
   [`GET ${U}/accommodation/front-desk`]: unit('reception.read'),
+  // The hotel's Today: room revenue is in it, so it is asked as the figures are.
+  [`GET ${U}/accommodation/today`]: unit('figures.read'),
   [`GET ${U}/accommodation/reservations`]: unit('reception.read'),
   [`POST ${U}/accommodation/reservations`]: unit('reception.write'),
   [`GET ${U}/accommodation/reservations/:id`]: unit('reception.read'),

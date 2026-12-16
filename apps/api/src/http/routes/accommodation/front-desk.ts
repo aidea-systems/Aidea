@@ -1,6 +1,7 @@
 import {
   formatReservationCode,
   readFrontDesk,
+  readHotelToday,
   readRoom,
   readRoomBoard,
   returnRoomToService,
@@ -22,7 +23,7 @@ import {
   replyWithAccommodationError,
   replyWithBadId,
 } from './context.js';
-import { serializeBoardEntry, serializeReservation } from './serialize.js';
+import { serializeBoardEntry, serializeHotelToday, serializeReservation } from './serialize.js';
 
 /**
  * The reception's day, and the state of the rooms (docs/modules/
@@ -82,6 +83,18 @@ export function registerFrontDeskRoutes(
       checkedOutToday: desk.checkedOutToday,
       rooms: desk.rooms,
     });
+  });
+
+  // The hotel's day for its Today screen (docs/modules/accommodation.md,
+  // "The hotel's day"): figures with room revenue in them, so asked as
+  // `figures.read`, not as the reception's read.
+  app.get(`${ACCOMMODATION_BASE_PATH}/today`, { preHandler }, async (request, reply) => {
+    const unit = guardedBusinessUnit(request);
+    const day = await withTenantTx(db, (tx) => readHotelToday(tx, deps, unit.id));
+    if (day === null) {
+      return reply.code(404).send({ error: 'business_unit_not_found' });
+    }
+    return reply.code(200).send(serializeHotelToday(day));
   });
 
   app.get(`${ACCOMMODATION_BASE_PATH}/room-board`, { preHandler }, async (request, reply) => {
