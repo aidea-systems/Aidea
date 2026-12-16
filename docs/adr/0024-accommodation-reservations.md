@@ -177,3 +177,7 @@ The hotel's Today screen shows occupancy, ADR and RevPAR for tonight against las
 - **They are shown to whoever reads figures** (`figures.read`: the owner, the managers, finance); the reception keeps the Front desk as its first screen.
 
 The rules are in `docs/modules/accommodation.md`, "The hotel's day".
+
+## The hotel's revenue over time (2026-12-16)
+
+The hotel's Revenue screen shows occupancy, ADR and RevPAR for the last 7, 28 or 90 nights against as many before, booking pace for eight weeks, channels and rate plans, as the frontend's does. Decided with the user: **GOPPAR is left out** until costs are recorded; **revenue is without VAT**, as on Today; **pickup counts reservations made in the last seven days**, cancellations not taken off (the frontend's rule). A reservation is "made" when the first entry of its status history says, which in use is when it was created. Rules in `docs/modules/accommodation.md`, "The hotel's revenue".

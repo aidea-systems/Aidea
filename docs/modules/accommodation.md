@@ -151,6 +151,17 @@ A guest's name is not on the board.
 - **Arrivals**: checked in today, and still expected today or earlier. **Departures**: checked out today, and in the house with the departure today or earlier. **In house**: the adults and children of the stays in the house, and their rooms.
 - **Rooms by status**: every active room by the status it shows (`roomStatusOf`). **Housekeeping**: today's cleaning list by task status (still to do, in progress, finished today, inspected today) and how many still to clean have a guest due in today.
 
+## The hotel's revenue
+
+**Purpose.** What the hotel's Revenue screen shows (`readHotelRevenue`) for the last 7, 28 or 90 completed nights, against as many before, and for the eight weeks ahead. Stores nothing; worked out each time it is read, in the venue's own dates.
+
+- **A night's figures are as on Today** ("The hotel's day"): the stays charged for that night at their reservations' fixed prices, out of the rooms not deactivated by then, revenue without VAT (each night's prices added up and split once with the room's tax class). **A period's figures are the sums of its nights.** The last night of a period is yesterday's.
+- **Booking pace**: the week that holds today and the seven after, Monday to Sunday. A night before today counts as stayed; a night from today on counts every reservation that holds a room for it (`booked`, `confirmed`, `in-house`). Per week: room nights on the books out of every active room for seven nights, room revenue on the books, and **pickup**, the room nights of the week whose reservation was made in the last seven days (the first entry of its status history: when it was taken). A cancellation is not taken off pickup.
+- **Channels**: the reservations due to arrive in the period, by the channel each records. Stays are those checked in; their room nights and revenue are every night charged to them. Lost is the share cancelled or marked a no-show.
+- **Rate plans**: the room nights of the period by the plan each stay was booked on, with their revenue; inactive plans with nights are listed too.
+- **Revenue is `null`** without bill settings or with prices in more than one currency; the counts stand. A channel's or a plan's revenue is its prices added up and split once.
+- No GOPPAR: it needs the hotel's costs, which nothing records.
+
 ## Findings
 
 `readAccommodationFindings(tx, deps, businessUnitId)` gives what of a hotel needs attention, for the group's exceptions (docs/architecture.md, "Exceptions"). Stores nothing; no guest's name is in it.
