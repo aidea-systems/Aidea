@@ -6,7 +6,7 @@ import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
-import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
+import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { cataloguePeriods, productsOf, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
@@ -374,7 +374,8 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping'] })
+    // A hotel's Today is its accommodation's.
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'home'] })
   })
 
   it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant', () => {
@@ -894,5 +895,30 @@ describe('a write the server refused', () => {
     await expect(withSentences(refuse('toString', {}), sentences)).rejects.toBeInstanceOf(ApiError)
     await expect(withSentences(() => Promise.reject(new TypeError('Failed to fetch')), sentences)).rejects.toBeInstanceOf(TypeError)
     await expect(withSentences(() => Promise.resolve(7), sentences)).resolves.toBe(7)
+  })
+})
+
+describe('the hotel\'s day, as Today reads it', () => {
+  const answer = {
+    today: '2026-12-16',
+    tonight: { roomsSold: 12, available: 24, roomRevenue: { amount: 120000, currency: 'EUR' } },
+    lastNight: { roomsSold: 0, available: 24, roomRevenue: null },
+    arrivals: { arrived: 2, expected: 3 },
+    departures: { departed: 1, due: 4 },
+    inHouse: { guests: 20, rooms: 11 },
+    roomsByStatus: [{ status: 'occupied' as const, count: 11 }],
+    housekeeping: { pending: 1, inProgress: 0, done: 2, inspected: 1, total: 4, priority: 1 },
+  }
+
+  it('works occupancy, ADR and RevPAR out of the server\'s totals, in whole euros', () => {
+    const view = hotelTodayViewOf(answer, new Date())
+    expect(view.tonight).toEqual({ roomsSold: 12, available: 24, occupancy: 0.5, roomRevenue: 1200, adr: 100, revpar: 50 })
+    expect([view.date.getFullYear(), view.date.getMonth(), view.date.getDate()]).toEqual([2026, 11, 16])
+  })
+
+  it('has no ADR without a room sold, and no revenue figures without revenue', () => {
+    const view = hotelTodayViewOf({ ...answer, tonight: { roomsSold: 0, available: 24, roomRevenue: { amount: 0, currency: 'EUR' } } }, new Date())
+    expect(view.tonight).toMatchObject({ occupancy: 0, adr: null, revpar: 0 })
+    expect(view.lastNight).toMatchObject({ occupancy: 0, roomRevenue: null, adr: null, revpar: null })
   })
 })

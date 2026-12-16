@@ -559,3 +559,15 @@ export type ExceptionResponse = {
 export interface ExceptionsResponse {
   exceptions: ExceptionResponse[]
 }
+
+/** GET .../accommodation/today: the hotel's day for its Today screen. Room revenue is without VAT, in minor units, or null. */
+export interface HotelTodayResponse {
+  today: string
+  tonight: { roomsSold: number; available: number; roomRevenue: { amount: number; currency: string } | null }
+  lastNight: { roomsSold: number; available: number; roomRevenue: { amount: number; currency: string } | null }
+  arrivals: { arrived: number; expected: number }
+  departures: { departed: number; due: number }
+  inHouse: { guests: number; rooms: number }
+  roomsByStatus: { status: RoomBoardEntryResponse['status']; count: number }[]
+  housekeeping: { pending: number; inProgress: number; done: number; inspected: number; total: number; priority: number }
+}

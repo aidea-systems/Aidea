@@ -77,24 +77,25 @@ describe('the owner in an app where little is connected', () => {
     expect(catalogOff.canOpenUnitPath('cafe', '')).toBe(true)
   })
 
-  it('finds Front desk, Reservations and Rooms at a hotel, which opens on its front desk and has no home screen yet', () => {
-    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
-    expect(access.unitLanding('hotel')).toBe('/unit/hotel/front-desk')
+  it('finds Today, Front desk, Reservations, Rooms and Housekeeping at a hotel, which opens on its Today', () => {
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
+    expect(access.unitLanding('hotel')).toBe('/unit/hotel')
     expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'rooms')).toBe(true)
     // The guest's bill is a page under Reservations and goes where it goes.
     expect(access.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(true)
-    // Its home screen has not moved, and neither have the screens housekeeping's leftovers belong to.
-    expect(access.canOpenUnitPath('hotel', '')).toBe(false)
+    // Its Today is its home; the screens housekeeping's leftovers belong to have not moved.
+    expect(access.canOpenUnitPath('hotel', '')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'room-standards')).toBe(false)
     expect(access.outletsOf('hotel').map((node) => node.id)).toEqual(['lobby'])
     expect(access.unitLanding('nowhere')).toBeNull()
   })
 
   it('keeps only Employees at a hotel whose accommodation is switched off, and opens it there', () => {
-    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping'] })
+    // As the server's answer says it: Today needs accommodation too (data/repositories/entitlements).
+    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping', 'home'] })
     // Staff belong to the organization, which is always on.
     expect(off.unitLanding('hotel')).toBe('/unit/hotel/team')
     expect(off.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Employees'])
@@ -152,11 +153,12 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     const manager = holding({ roleId: 'general-manager', at: 'hotel', withOutlets: true })
     const withoutOutlets = holding({ roleId: 'general-manager', at: 'hotel' })
 
-    expect(labels(manager, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
+    expect(labels(manager, 'hotel')).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
     expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu', 'Employees'])
     expect(manager.canOpenUnit('cafe')).toBe(false)
     expect(withoutOutlets.canOpenUnit('lobby')).toBe(false)
-    expect(manager.home()).toBe('/unit/hotel/front-desk')
+    // The hotel's Today is where whoever runs it starts.
+    expect(manager.home()).toBe('/unit/hotel')
     expect(opensNothingAbove(manager)).toBe(true)
   })
 
@@ -216,7 +218,9 @@ describe('module states on Administration > Modules', () => {
   it('has a home screen for the applications whose home is here, while the module behind it is on', () => {
     expect(isModuleEnabled(NOTHING_OFF, 'cafe', 'home', 'cafe')).toBe(true)
     expect(isModuleEnabled({ cafe: ['home'] }, 'cafe', 'home', 'cafe')).toBe(false)
-    for (const industry of ['hotel', 'restaurant', 'nightclub'] as const) {
+    expect(isModuleEnabled(NOTHING_OFF, 'hotel', 'home', 'hotel')).toBe(true)
+    expect(isModuleEnabled({ hotel: ['home'] }, 'hotel', 'home', 'hotel')).toBe(false)
+    for (const industry of ['restaurant', 'nightclub'] as const) {
       expect(isModuleEnabled(NOTHING_OFF, 'unit', 'home', industry)).toBe(false)
     }
   })

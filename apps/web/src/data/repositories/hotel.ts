@@ -7,6 +7,7 @@ import type {
   FrontDeskResponse,
   GuestBillResponse,
   HousekeepingBoardResponse,
+  HotelTodayResponse,
   HousekeepingTaskResponse,
   MyHousekeepingResponse,
   PriceResponse,
@@ -1166,3 +1167,63 @@ export const listStaysToRegister = async (unitId: string): Promise<StayToRegiste
     missing: stay.missing,
     pendingReports: stay.pendingReports,
   }))
+
+/* ---------- The hotel's day, for its Today screen (apps/api, readHotelToday) ---------- */
+
+/** One night in figures. Room revenue is without VAT, in whole currency units, or null when it cannot be said. */
+export interface NightView {
+  roomsSold: number
+  available: number
+  /** Rooms sold out of rooms available, 0 to 1; null when there were none to sell. */
+  occupancy: number | null
+  roomRevenue: number | null
+  /** Room revenue per room sold; null without revenue or without a room sold. */
+  adr: number | null
+  /** Room revenue per room available. */
+  revpar: number | null
+}
+
+export interface HotelTodayView {
+  /** The property's own date. */
+  date: Date
+  tonight: NightView
+  lastNight: NightView
+  arrivals: { arrived: number; expected: number }
+  departures: { departed: number; due: number }
+  inHouse: { guests: number; rooms: number }
+  roomsByStatus: { status: RoomStatus; count: number }[]
+  housekeeping: { pending: number; inProgress: number; done: number; inspected: number; total: number; priority: number }
+  calculatedAt: Date
+}
+
+/** From the API's night to the view: the ratios are worked out here, for display, from the server's totals. */
+function nightViewOf(night: HotelTodayResponse['tonight']): NightView {
+  const revenue = night.roomRevenue === null ? null : night.roomRevenue.amount / 100
+  return {
+    roomsSold: night.roomsSold,
+    available: night.available,
+    occupancy: night.available > 0 ? night.roomsSold / night.available : null,
+    roomRevenue: revenue,
+    adr: revenue !== null && night.roomsSold > 0 ? revenue / night.roomsSold : null,
+    revpar: revenue !== null && night.available > 0 ? revenue / night.available : null,
+  }
+}
+
+/** From the API's answer to the view. Exported for its test. */
+export function hotelTodayViewOf(answer: HotelTodayResponse, calculatedAt: Date): HotelTodayView {
+  return {
+    date: fromWire(answer.today),
+    tonight: nightViewOf(answer.tonight),
+    lastNight: nightViewOf(answer.lastNight),
+    arrivals: answer.arrivals,
+    departures: answer.departures,
+    inHouse: answer.inHouse,
+    roomsByStatus: answer.roomsByStatus,
+    housekeeping: answer.housekeeping,
+    calculatedAt,
+  }
+}
+
+/** The hotel's day: tonight and last night, the desk, the rooms and the cleaning. For whoever reads figures. */
+export const getHotelToday = async (unitId: string): Promise<HotelTodayView> =>
+  hotelTodayViewOf(await apiGet<HotelTodayResponse>(`${accommodation(unitId)}/today`), new Date())
