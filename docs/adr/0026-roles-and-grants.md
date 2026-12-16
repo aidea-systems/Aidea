@@ -72,6 +72,8 @@ The ledger's routes (`/v1/accounts`, `/v1/transactions` and the rest of the fina
 
 Staff management is asked at the group for a different reason: one person works at several venues with one PIN, so a manager who could set a PIN at their venue would set it for the others too. A venue's manager can list the names of the people at the venue and nothing more. The rule for managers comes with the third stage.
 
+*Amended 2026-12-16 (with the Employees screen, decided with the user):* a venue's manager also **reads** the venue's staff: `GET /v1/business-units/:unitId/staff`, asked as `staff.read` at the venue, which the owner and the manager roles hold. It answers each person's name, the venues they work at, their staff permissions, whether they are active and whether an OIB is on record, and never the OIB itself, a PIN or anything about a sign-in. Changing staff, their PINs and their permissions stays the owner's, asked at the group, for the reason above.
+
 ### 7. The last owner cannot be removed
 
 `org` refuses to take back a grant when it is the last one at the group whose role may manage access. Without it an organisation could lock itself out with nobody able to hand out a role. Handing out and taking back take one lock per tenant, so two changes cannot both be "not the last".

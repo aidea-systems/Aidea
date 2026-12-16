@@ -172,7 +172,7 @@ The prose model for the `org` module. Code implements this document; when they d
 
 **What a successful check means, and what it does not.** It tells the caller that this PIN belongs to this person at this venue, now. By itself it creates nothing. Logging in at a till is `startStaffSession`, which is this check followed by a session (see StaffSession below).
 
-**Who may manage staff and PINs.** Anyone signed in to the tenant, like every other write in the system today. Roles are not enforced yet (see `docs/backlog.md`, role-based authorization); when they are, creating staff and setting PINs are among the first things to restrict.
+**Who may manage staff and PINs.** The owner, asked at the group (`staff.manage`; ADR 0026, decision 6): one person works at several venues with one PIN. A venue's manager reads the venue's staff (`staff.read`, decision 6 as amended 2026-12-16) without the OIB, and changes nothing. Whoever stands at a till or a desk reads names only (`staff.names`).
 
 **Operations.**
 
@@ -343,6 +343,7 @@ Staff:
 
 - `GET /v1/staff` - cursor-paginated by name; filters `businessUnitId`, `includeInactive`.
 - `GET /v1/staff/:id`
+- `GET /v1/business-units/:unitId/staff` - the venue's staff for its Employees screen: name, the venues they work at, permissions, active, and `hasOib` instead of the OIB; `includeInactive`. For the owner and the venue's managers.
 - `POST /v1/staff`
 - `PATCH /v1/staff/:id`
 - `POST /v1/staff/:id/pin` - set a new PIN.
