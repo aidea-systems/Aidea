@@ -1,3 +1,4 @@
+import { isNavItemHere } from '@/core/connected'
 import type { IndustryPack, NavGroup, NavItem } from '@/core/packs'
 
 import { can, rolesAt } from './can'
@@ -17,7 +18,7 @@ export interface NavigationInput {
  * happened: the item comes from the unit's pack. An item that fails is absent.
  */
 export function canOpenNavItem({ persona, scope, isEnabled }: NavigationInput, item: NavItem): boolean {
-  if (!isEnabled(item.module)) return false
+  if (!isNavItemHere(item.id) || !isEnabled(item.module)) return false
   return can(persona, 'view', { type: 'module', module: item.module, category: item.category }, scope)
 }
 

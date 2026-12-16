@@ -26,6 +26,16 @@ const SERVER_MODULE_OF: Readonly<Record<string, Readonly<Record<string, string>>
   hotel: { 'front-desk': 'accommodation', reservations: 'accommodation', rooms: 'accommodation', housekeeping: 'accommodation' },
 }
 
+/**
+ * Screen modules that follow a backend module which is always on and has no
+ * switch: Team is the staff records of `org`. They are enabled for every
+ * unit, and Administration shows them as on without a switch.
+ */
+const ALWAYS_ON: ReadonlySet<string> = new Set(['team'])
+
+/** Does this screen module follow a backend module that is always on? */
+export const isAlwaysOn = (module: string): boolean => ALWAYS_ON.has(module)
+
 /** The backend module a screen module follows in an application, if it has one. */
 function serverModuleOf(module: string, industry: string | undefined): string | undefined {
   const own = industry === undefined ? undefined : SERVER_MODULE_OF[industry]

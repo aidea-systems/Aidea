@@ -6,7 +6,7 @@ import { ADMIN_SCREEN_LABELS, useAccess } from '@/core/access'
 import { isUnitNode, unitDisplayName, useOrg } from '@/core/context'
 import { modulesOfPack, moduleState, PLANNED_MODULES, useEntitlementsQuery, useSetModuleEnabled, type ModuleState } from '@/core/entitlements'
 import { INDUSTRY_IDS, industryName, NAV_GROUPS, usePacks, type IndustryId } from '@/core/packs'
-import { describeFailure } from '@/data/repositories'
+import { describeFailure, isAlwaysOn } from '@/data/repositories'
 import { EmptyState, ErrorState, LoadingRegion, PageHeader, SkeletonRows, StatusChip, type Tone } from '@/design/patterns'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design/ui/select'
 import { Switch } from '@/design/ui/switch'
@@ -133,7 +133,7 @@ export function Modules() {
                               <StatusChip label={STATE[state].label} tone={STATE[state].tone} />
                               <Switch
                                 checked={state === 'enabled'}
-                                disabled={busy || state === 'planned'}
+                                disabled={busy || state === 'planned' || isAlwaysOn(entry.module)}
                                 aria-label={`${entry.label} for ${unit?.name ?? 'this unit'}`}
                                 onCheckedChange={(checked) => toggle(entry.module, entry.label, checked)}
                               />

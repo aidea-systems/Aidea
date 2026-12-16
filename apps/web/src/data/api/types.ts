@@ -98,6 +98,21 @@ export interface StaffPageResponse {
   nextCursor: string | null
 }
 
+/** GET /v1/business-units/:unitId/staff: a venue's staff for its Employees screen. Never the OIB, only whether one is on record. */
+export interface VenueStaffResponse {
+  staff: { id: string; name: string; hasOib: boolean; businessUnitIds: string[]; permissions: string[]; isActive: boolean }[]
+}
+
+/** GET /v1/staff/:id and the answer to every change of a staff member. Only what this app reads. For the owner. */
+export interface StaffMemberResponse {
+  id: string
+  name: string
+  oib: string | null
+  businessUnitIds: string[]
+  permissions: string[]
+  isActive: boolean
+}
+
 /** POST /v1/business-units/:unitId/staff/:id/sessions: a person logged in with their PIN. The token is sent this once. */
 export interface StartedStaffSessionResponse {
   token: string

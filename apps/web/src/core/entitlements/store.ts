@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { isUnitScreenHere } from '@/core/connected'
 import type { IndustryId } from '@/core/packs'
-import { getDisabledModules, hasServerSwitch, setModuleEnabled } from '@/data/repositories'
+import { getDisabledModules, hasServerSwitch, isAlwaysOn, setModuleEnabled } from '@/data/repositories'
 
 /**
  * Enabled: switched on for the unit. Available: can be switched on. Planned:
@@ -43,6 +43,7 @@ export function useSetModuleEnabled() {
 /** What Administration > Modules says about a module of a unit's application. */
 export function moduleState(disabled: Record<string, string[]>, unitId: string, module: string, industry: IndustryId): ModuleState {
   // A name can be a different module in another application: a hotel's reservations are not a restaurant's.
+  if (isAlwaysOn(module)) return 'enabled'
   if (!hasServerSwitch(module, industry)) return 'planned'
   return (disabled[unitId] ?? []).includes(module) ? 'available' : 'enabled'
 }

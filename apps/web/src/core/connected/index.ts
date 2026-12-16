@@ -29,12 +29,21 @@ const ADMIN_SCREENS: readonly AdminScreen[] = ['organization', 'users', 'modules
  * with that application's configuration.
  */
 const UNIT_SCREENS: Readonly<Record<IndustryId, readonly string[]>> = {
-  cafe: ['home', 'menu'],
-  hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping'],
-  restaurant: [],
-  nightclub: [],
+  cafe: ['home', 'menu', 'team'],
+  hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping', 'team'],
+  restaurant: ['team'],
+  nightclub: ['team'],
 }
 
+/**
+ * Navigation items of a module that is here for another of its screens, but
+ * which have not moved themselves: Team is here for Employees, and its
+ * Schedule has no backend yet.
+ */
+const ITEMS_NOT_HERE: readonly string[] = ['schedule']
+
 export const isUnitScreenHere = (industry: IndustryId, module: string): boolean => UNIT_SCREENS[industry].includes(module)
+/** Is this navigation item here? False only for an item of a connected module whose own screen has not moved. */
+export const isNavItemHere = (itemId: string): boolean => !ITEMS_NOT_HERE.includes(itemId)
 export const isGroupScreenHere = (screen: GroupScreen): boolean => GROUP_SCREENS.includes(screen)
 export const isAdminScreenHere = (screen: AdminScreen): boolean => ADMIN_SCREENS.includes(screen)

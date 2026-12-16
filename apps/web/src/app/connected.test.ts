@@ -58,12 +58,15 @@ describe('the owner in an app where little is connected', () => {
     expect(access.home()).toBe('/group')
   })
 
-  it('finds Today and Menu, and nothing else, at a cafe and at an outlet that is one', () => {
+  it('finds Today, Menu and Employees, and nothing else, at a cafe and at an outlet that is one', () => {
     for (const id of ['lobby', 'cafe']) {
       expect(access.unitLanding(id)).toBe(`/unit/${id}`)
-      expect(access.navigation(id).flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Menu'])
+      expect(access.navigation(id).flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Menu', 'Employees'])
       expect(access.canOpenUnitPath(id, '')).toBe(true)
       expect(access.canOpenUnitPath(id, 'menu')).toBe(true)
+      expect(access.canOpenUnitPath(id, 'team')).toBe(true)
+      // Team is here for Employees; its Schedule has not moved.
+      expect(access.canOpenUnitPath(id, 'team/schedule')).toBe(false)
       expect(access.canOpenUnitPath(id, 'inventory')).toBe(false)
     }
   })
@@ -75,7 +78,7 @@ describe('the owner in an app where little is connected', () => {
   })
 
   it('finds Front desk, Reservations and Rooms at a hotel, which opens on its front desk and has no home screen yet', () => {
-    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping'])
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
     expect(access.unitLanding('hotel')).toBe('/unit/hotel/front-desk')
     expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
@@ -90,10 +93,11 @@ describe('the owner in an app where little is connected', () => {
     expect(access.unitLanding('nowhere')).toBeNull()
   })
 
-  it('can open a hotel whose accommodation is switched off at its own address, with nothing in its navigation', () => {
+  it('keeps only Employees at a hotel whose accommodation is switched off, and opens it there', () => {
     const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping'] })
-    expect(off.unitLanding('hotel')).toBe('/unit/hotel')
-    expect(off.navigation('hotel')).toEqual([])
+    // Staff belong to the organization, which is always on.
+    expect(off.unitLanding('hotel')).toBe('/unit/hotel/team')
+    expect(off.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Employees'])
     expect(off.canOpenUnitPath('hotel', 'reservations')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(false)
@@ -112,7 +116,7 @@ describe('the owner in an app where little is connected', () => {
     const tillOff = createAccess(OWNER, org, PACKS, { cafe: ['home'] })
     expect(tillOff.canOpenUnitPath('cafe', '')).toBe(false)
     // The price list is the catalog's, so Menu is still there, and is where the venue opens.
-    expect(tillOff.navigation('cafe').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Menu'])
+    expect(tillOff.navigation('cafe').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Menu', 'Employees'])
     expect(tillOff.unitLanding('cafe')).toBe('/unit/cafe/menu')
     // Another cafe is not affected.
     expect(tillOff.canOpenUnitPath('lobby', '')).toBe(true)
@@ -148,8 +152,8 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     const manager = holding({ roleId: 'general-manager', at: 'hotel', withOutlets: true })
     const withoutOutlets = holding({ roleId: 'general-manager', at: 'hotel' })
 
-    expect(labels(manager, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping'])
-    expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu'])
+    expect(labels(manager, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees'])
+    expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu', 'Employees'])
     expect(manager.canOpenUnit('cafe')).toBe(false)
     expect(withoutOutlets.canOpenUnit('lobby')).toBe(false)
     expect(manager.home()).toBe('/unit/hotel/front-desk')
@@ -184,7 +188,7 @@ describe('someone who holds no role', () => {
 })
 
 describe('module states on Administration > Modules', () => {
-  it('shows a module with a server switch as enabled or available, and every other as planned', () => {
+  it('shows a module with a server switch as enabled or available, Team as always on, and every other as planned', () => {
     const modules = modulesOfPack(PACKS.cafe).map((entry) => entry.module)
     expect(modules).toContain('menu')
 
@@ -193,7 +197,10 @@ describe('module states on Administration > Modules', () => {
     // Switched off for one unit says nothing about another.
     expect(moduleState({ cafe: ['menu'] }, 'lobby', 'menu', 'cafe')).toBe('enabled')
 
-    for (const module of modules.filter((entry) => entry !== 'menu')) {
+    // Team follows the organization's staff, which has no switch.
+    expect(moduleState({ cafe: ['team'] }, 'cafe', 'team', 'cafe')).toBe('enabled')
+
+    for (const module of modules.filter((entry) => entry !== 'menu' && entry !== 'team')) {
       expect(moduleState(NOTHING_OFF, 'cafe', module, 'cafe')).toBe('planned')
     }
   })
