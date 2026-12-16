@@ -1,10 +1,11 @@
-import type {
-  BusinessUnitId,
-  Money,
-  RatePlanId,
-  RoomId,
-  RoomReservationId,
-  RoomTypeId,
+import {
+  type BusinessUnitId,
+  type Money,
+  type RatePlanId,
+  type RoomId,
+  type RoomReservationId,
+  type RoomTypeId,
+  money,
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import {
@@ -23,6 +24,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { parseCurrencyFromDb } from '../../domain/currency.js';
 import {
   EXPECTED_STATUSES,
   HOLDING_STATUSES,
@@ -542,6 +544,8 @@ export async function listStaysTouching(
     arrival: Date;
     departure: Date;
     checkedOutAt: Date | null;
+    /** The fixed price per night, VAT included. */
+    rate: Money;
   }[]
 > {
   const rows = await tx
@@ -550,6 +554,8 @@ export async function listStaysTouching(
       arrival: roomReservations.arrival,
       departure: roomReservations.departure,
       checkedOutAt: roomReservations.checkedOutAt,
+      rateAmount: roomReservations.rateAmount,
+      rateCurrency: roomReservations.rateCurrency,
     })
     .from(roomReservations)
     .where(
@@ -565,7 +571,11 @@ export async function listStaysTouching(
         ),
       ),
     );
-  return rows.map((row) => ({ ...row, status: parseReservationStatus(row.status) }));
+  return rows.map(({ rateAmount, rateCurrency, ...row }) => ({
+    ...row,
+    status: parseReservationStatus(row.status),
+    rate: money(rateAmount, parseCurrencyFromDb(rateCurrency, 'room_reservations.rate_currency')),
+  }));
 }
 
 /**

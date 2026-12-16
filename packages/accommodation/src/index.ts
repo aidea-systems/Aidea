@@ -349,3 +349,5 @@ export {
   REGISTER_WITHIN_MS,
   readAccommodationFindings,
 } from './services/read-accommodation-findings.js';
+export { type NightFigures, nightFigures } from './domain/night-figures.js';
+export { type HotelToday, readHotelToday } from './services/read-hotel-today.js';
