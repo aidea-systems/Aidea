@@ -2,11 +2,13 @@ import {
   type BillSettings,
   type GuestBillOfStay,
   type GuestsOfStay,
+  type HotelRevenueReport,
   type HotelToday,
   type HousekeepingBoard,
   type HousekeepingBoardTask,
   type MyHousekeepingTasks,
   type NightFigures,
+  type NightTotals,
   type RatePlan,
   type Reservation,
   type ReservationDetails,
@@ -502,5 +504,56 @@ export function serializeHotelToday(day: HotelToday): Record<string, unknown> {
     inHouse: day.inHouse,
     roomsByStatus: day.roomsByStatus,
     housekeeping: day.housekeeping,
+  };
+}
+
+/**
+ * The hotel's revenue for its Revenue screen. Money is without VAT, in
+ * minor units, or `null`. Every rate plan that is active or had nights
+ * in the period is listed, with its figures.
+ */
+export function serializeHotelRevenue(report: HotelRevenueReport): Record<string, unknown> {
+  const money = (m: Money | null, field: string) => (m === null ? null : price(m, field));
+  const totals = (t: NightTotals) => ({
+    roomsSold: t.roomsSold,
+    available: t.available,
+    roomRevenue: money(t.roomRevenue, 'roomRevenue'),
+  });
+  const figuresOf = new Map(report.ratePlans.map((plan) => [plan.ratePlanId, plan]));
+  return {
+    period: {
+      from: calendar(report.period.from),
+      to: calendar(report.period.to),
+      previousFrom: calendar(report.period.previousFrom),
+      previousTo: calendar(report.period.previousTo),
+    },
+    current: totals(report.current),
+    previous: totals(report.previous),
+    nights: report.nights.map((night) => ({ date: calendar(night.date), ...totals(night) })),
+    pace: report.pace.map((week) => ({
+      weekStart: calendar(week.weekStart),
+      onBooks: week.onBooks,
+      capacity: week.capacity,
+      pickup: week.pickup,
+      roomRevenue: money(week.roomRevenue, 'roomRevenue'),
+    })),
+    channels: report.channels.map((channel) => ({
+      ...channel,
+      roomRevenue: money(channel.roomRevenue, 'roomRevenue'),
+    })),
+    ratePlans: report.plans
+      .filter((plan) => plan.isActive || figuresOf.has(plan.id))
+      .map((plan) => {
+        const figures = figuresOf.get(plan.id);
+        return {
+          id: plan.id,
+          name: plan.name,
+          includes: plan.includes,
+          adjustmentBp: plan.adjustmentBp,
+          isActive: plan.isActive,
+          roomNights: figures?.roomNights ?? 0,
+          roomRevenue: money(figures?.roomRevenue ?? null, 'roomRevenue'),
+        };
+      }),
   };
 }

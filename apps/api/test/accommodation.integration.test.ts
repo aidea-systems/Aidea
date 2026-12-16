@@ -580,6 +580,34 @@ describe('the hotel’s day', () => {
   });
 });
 
+describe('the hotel’s revenue', () => {
+  it('answers the last 28 nights by default, with the books ahead and the plans, and refuses another period', async () => {
+    await created(
+      rooms(hotel, 'reservations'),
+      stay({ arrival: '2026-12-10', departure: '2026-12-12' }),
+    );
+    const report = await get('revenue');
+    expect(report.status).toBe(200);
+    expect(report.body.period).toEqual({
+      from: '2026-11-12',
+      to: '2026-12-09',
+      previousFrom: '2026-10-15',
+      previousTo: '2026-11-11',
+    });
+    expect((report.body.nights as Json[]).length).toBe(28);
+    expect(report.body.current).toEqual({ roomsSold: 0, available: 56, roomRevenue: null });
+    // This week holds the booking: two nights on the books, made today.
+    expect((report.body.pace as Json[])[0]).toMatchObject({
+      onBooks: 2,
+      pickup: 2,
+      roomRevenue: null,
+    });
+    expect((report.body.ratePlans as Json[]).map((plan) => plan.name)).toContain('Flexible rate');
+    expect((await get('revenue?nights=7')).body.nights).toHaveLength(7);
+    expect((await get('revenue?nights=30')).body.error).toBe('invalid_query');
+  });
+});
+
 describe('arrivals and departures', () => {
   const today = (overrides: Json = {}) =>
     stay({ arrival: '2026-12-10', departure: '2026-12-12', ...overrides });

@@ -529,6 +529,10 @@ describe('GET /v1/overview', () => {
       'figures.read',
     );
     expect((await send(MANAGER, 'GET', U(hotel, 'accommodation/today'))).status).toBe(200);
+    expect(refusedFor(await send(RECEPTION, 'GET', U(hotel, 'accommodation/revenue')))).toBe(
+      'figures.read',
+    );
+    expect((await send(MANAGER, 'GET', U(hotel, 'accommodation/revenue'))).status).toBe(200);
   });
 });
 

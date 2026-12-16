@@ -1,6 +1,7 @@
 import {
   formatReservationCode,
   readFrontDesk,
+  readHotelRevenue,
   readHotelToday,
   readRoom,
   readRoomBoard,
@@ -11,6 +12,7 @@ import {
 import { isOk, parseRoomId } from '@bi/core';
 import { withTenantTx } from '@bi/db';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import { parseIdParam } from '../../validation/accommodation/lists.js';
 import {
@@ -23,7 +25,12 @@ import {
   replyWithAccommodationError,
   replyWithBadId,
 } from './context.js';
-import { serializeBoardEntry, serializeHotelToday, serializeReservation } from './serialize.js';
+import {
+  serializeBoardEntry,
+  serializeHotelRevenue,
+  serializeHotelToday,
+  serializeReservation,
+} from './serialize.js';
 
 /**
  * The reception's day, and the state of the rooms (docs/modules/
@@ -59,6 +66,8 @@ import { serializeBoardEntry, serializeHotelToday, serializeReservation } from '
  */
 const ROOMS = `${ACCOMMODATION_BASE_PATH}/rooms`;
 const calendar = (date: Date): string => date.toISOString().slice(0, 10);
+/** The periods the Revenue screen offers. */
+const revenueQuerySchema = z.object({ nights: z.enum(['7', '28', '90']).optional() }).strict();
 
 export function registerFrontDeskRoutes(
   app: FastifyInstance,
@@ -95,6 +104,23 @@ export function registerFrontDeskRoutes(
       return reply.code(404).send({ error: 'business_unit_not_found' });
     }
     return reply.code(200).send(serializeHotelToday(day));
+  });
+
+  // The hotel's revenue for its Revenue screen (docs/modules/accommodation.md,
+  // "The hotel's revenue"): the last 7, 28 or 90 nights (28 when not said),
+  // asked as `figures.read` like Today.
+  app.get(`${ACCOMMODATION_BASE_PATH}/revenue`, { preHandler }, async (request, reply) => {
+    const query = revenueQuerySchema.safeParse(request.query ?? {});
+    if (!query.success) {
+      return reply.code(400).send({ error: 'invalid_query', issues: query.error.issues });
+    }
+    const unit = guardedBusinessUnit(request);
+    const nights = Number(query.data.nights ?? '28') as 7 | 28 | 90;
+    const report = await withTenantTx(db, (tx) => readHotelRevenue(tx, deps, unit.id, nights));
+    if (report === null) {
+      return reply.code(404).send({ error: 'business_unit_not_found' });
+    }
+    return reply.code(200).send(serializeHotelRevenue(report));
   });
 
   app.get(`${ACCOMMODATION_BASE_PATH}/room-board`, { preHandler }, async (request, reply) => {
