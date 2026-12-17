@@ -2,7 +2,7 @@
 
 For whoever presents. About thirty-five minutes; the group and the sale alone take twelve, and the steps marked optional can be dropped. The demo is the three kinds of venue the first version is for: a hotel, a restaurant and a cafe or bar.
 
-How it was checked: the sale (steps 5 to 12) is the run of 2026-12-09, and the group, the hotel's day and the roles (steps 1 to 4, 17 to 23, 25, 27, 28) were rehearsed end to end by a headless browser on 2026-12-15, every role in a browser of its own. The screens added since then (steps 13 to 16, 24, 26) were each checked in a browser on 2026-12-16, and the restaurant's floor (step 14) on 2026-12-17. On 2026-12-17 this version's seed was run from zero and every step that only reads (1 to 5, 13 to 17, 22, 24 to 27) was gone through again in a headless browser, as the owner, the receptionist and the housekeeper; all passed. The steps that change something (6 to 12, 18 to 21, 23) were not run again that day: go through them once yourself before the meeting.
+How it was checked: on 2026-12-17 all 28 steps were rehearsed end to end by a headless browser on a database seeded from zero: the owner, the till's tablet, the receptionist and the housekeeper, each in a browser of their own, in the order written here. Every step passed. The script that does it is in the repository, so it can be run again before the meeting; see "Rehearsing it" at the end.
 
 The story: an owner with several venues sees them side by side, with what needs attention; a waiter in the cafe rings up a sale on the tablet and the owner sees it seconds later, and can look back over the weeks; the restaurant shows its services and its open tables; at the hotel the reception checks guests in and out and takes payments, housekeeping cleans the rooms they leave, and the owner reads occupancy and room revenue. Everything shown is real: receipts with numbers, tax and ledger entries, invoices, stays and rooms. Nothing runs on sample data. The figures are eight weeks of history the seed made through the same services a real day uses.
 
@@ -36,7 +36,7 @@ Everything runs on your machine. Four windows: the owner, the reception, a phone
    | Housekeeping, http://localhost:5173 in another private window, narrowed to a phone | `+housekeeping` | housekeeping at Hotel Dunav, linked to "Jasna (demo)" | My rooms |
    | Till, http://localhost:5174 | `+till` | the tablet's account at Caffe bar Centar | the list of names |
 
-   The till is in Croatian, the web app in English; the till's buttons below are named as they stand on screen. On the till choose the register "Šank" if it asks, and leave it at the list of names ("Tko je na blagajni?").
+   The till is in Croatian, the web app in English; the till's buttons below are named as they stand on screen. The till asks where the tablet stands: choose "Caffe bar Centar", then the register "Šank", and leave it at the list of names ("Tko je na blagajni?").
 
 Do not ring anything up or check anyone in yet. The cafe's Today should read €0 beside last week's figures when you get to it.
 
@@ -94,11 +94,11 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 **18. Check-in.** On "Arrivals", "Check in" on a guest due today, then "Check in" in the dialog. The room was assigned when the reservation was made and must be ready; another ready room of the same type can be chosen instead. On the owner's Today the arrival moves from expected to arrived.
 
-**19. The guests.** Open the reservation just checked in and its Guests section: the particulars from an identity document go here, and are reported to eVisitor at once. Every earlier stay of the seed has its guests entered and reported (invented people); this one is on the "To register" tab until you enter them. Say it before they ask: **the eVisitor connection is simulated**, as fiscalization is; the section says so. Each guest's tourist tax follows from their age and any exemption.
+**19. The guests.** The stay just checked in is now on the "To register" tab; "Enter guests" opens its reservation at the Guests section: the particulars from an identity document go here, and are reported to eVisitor at once. Every earlier stay of the seed has its guests entered and reported (invented people); this one is on the "To register" tab until you enter them. Say it before they ask: **the eVisitor connection is simulated**, as fiscalization is; the section says so. Each guest's tourist tax follows from their age and any exemption.
 
 **20. Check-out and payment.** On "Departures", "Check out" on a guest due out today. The dialog shows what the stay comes to and takes the payment: "Taken by Marta (demo) (you)", no PIN. "The receptionist's sign-in is linked to a staff record, so the invoice carries that person's name and OIB. A colleague without a sign-in uses 'Someone else' with name and PIN, as at a till." "Take … and check out": the invoice is a receipt of the reception's register, and the stay is closed. The room goes to housekeeping.
 
-**21. The guest bill** (optional). From a guest in the house, "Bill": room nights, tourist tax, extras by department. A charge can be added or taken off with a reason; a paid invoice can be cancelled, which issues the receipt that takes it back.
+**21. The guest bill** (optional). On "In house", "Guest bill" beside a guest: room nights, tourist tax, extras by department. A charge can be added or taken off with a reason; a paid invoice can be cancelled, which issues the receipt that takes it back.
 
 **22. Housekeeping, the supervisor's board** (owner's window). "Housekeeping" in the hotel's sidebar: rooms by cleaning status. The room just left is "To clean", not assigned. Click it and assign it to "Jasna (demo)".
 
@@ -114,7 +114,7 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 **27. The organisation.** Administration > Organization: the group, its company, its venues. Administration > Modules: what is switched on for which venue. "A hotel, a restaurant, a cafe: the same owner, the same screen. Adding a venue is switching modules on for it."
 
-**28. Back to Portfolio.** The cafe's figures include the sale; the hotel's include the check-out you just took.
+**28. Back to Portfolio.** The cards read as they did at the start: Portfolio counts completed days, so what was sold and paid today joins it tomorrow. Today's figures are on each venue's own Today, which is where steps 9 and 18 showed them move.
 
 ## If they ask
 
@@ -143,3 +143,25 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 - **The restaurant has no open tables.** They were paid, or the seed ran without the staff PIN. Serve a table at the cafe instead (step 11a).
 - **Today already shows sales, or the hotel's numbers differ.** Someone used the system before the demo. It still works; the numbers in this script will differ.
 - **The other waiters**: "Ivan (demo)" at the Lobby bar and "Luka (demo)" at Restoran Dunav, with the same PIN.
+
+## Rehearsing it
+
+`scripts/rehearse-walkthrough.mjs` goes through every numbered step above in a headless browser, as four people at once, and says for each step whether it passed. It takes about three minutes.
+
+**It does what the demo does**: it rings up sales, checks a guest in and another out, and takes a payment. So run it on the freshly seeded database, and **seed again before the meeting** (step 2 of "An hour before"), or the cafe's Today will not start at €0 and the numbers in this script will not match.
+
+Playwright is not a dependency of the repository. Install it once, anywhere outside the repository, with its browser (about 130 MB):
+
+```bash
+npm install --prefix ~/.aidea-rehearsal playwright
+~/.aidea-rehearsal/node_modules/.bin/playwright install chromium
+```
+
+Then, with `pnpm dev` running on the seeded database:
+
+```bash
+set -a; source .env; set +a
+PLAYWRIGHT_MODULES=$HOME/.aidea-rehearsal/node_modules node scripts/rehearse-walkthrough.mjs
+```
+
+It reads the accounts and the staff PIN from the environment and prints none of them, nor a guest's name. `REHEARSAL_PARTS=group,cafe,restaurant,hotel,roles` runs some parts only; `REHEARSAL_SHOTS=<folder>` keeps a screenshot of every step; `REHEARSAL_WEB_URL` and `REHEARSAL_TILL_URL` point it at other addresses than `localhost:5173` and `localhost:5174`. A part stops at its first failed step, because its later steps build on it. The script ends with "Every step passed." or the number that failed.
