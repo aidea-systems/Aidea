@@ -13,11 +13,12 @@ import {
   updateDiningArea,
   updateDiningTable,
 } from '@bi/table-service';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { encodeCursor } from '../../cursors.js';
 import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import { parseLifecycleBody } from '../../validation/lifecycle.js';
 import {
+  type TableBodyError,
   parseCreateDiningAreaBody,
   parseCreateDiningTableBody,
   parseDiningAreaIdPathParam,
@@ -44,7 +45,7 @@ import { serializeDiningArea, serializeDiningTable, serializeTabSummary } from '
  *   POST  .../table-service/areas/:id/deactivate | reactivate
  *
  *   GET   .../table-service/tables                   ?diningAreaId, includeInactive, ...
- *   POST  .../table-service/tables                   diningAreaId, label, seats, ...
+ *   POST  .../table-service/tables                   diningAreaId, label, seats, shape, position, ...
  *   PATCH .../table-service/tables/:id
  *   POST  .../table-service/tables/:id/deactivate | reactivate
  *
@@ -67,6 +68,20 @@ const AREAS = `${TABLE_SERVICE_BASE_PATH}/areas`;
 const TABLES = `${TABLE_SERVICE_BASE_PATH}/tables`;
 const FLOOR = `${TABLE_SERVICE_BASE_PATH}/floor`;
 
+/** Why a table's body was refused, each cause with a 400 of its own. */
+function replyWithTableBodyError(reply: FastifyReply, e: TableBodyError): FastifyReply {
+  switch (e.kind) {
+    case 'InvalidBody':
+      return reply.code(400).send({ error: 'invalid_body', issues: e.issues });
+    case 'InvalidDiningAreaId':
+      return reply.code(400).send({ error: 'invalid_dining_area_id', details: e.details });
+    case 'InvalidDiningTableShape':
+      return reply.code(400).send({ error: 'invalid_table_shape', input: e.input });
+    case 'InvalidTablePosition':
+      return reply.code(400).send({ error: 'invalid_table_position', field: e.field });
+  }
+}
+
 export function registerFloorRoutes(app: FastifyInstance, ctx: TableServiceRouteContext): void {
   const preHandler = ctx.guard;
 
@@ -87,6 +102,8 @@ export function registerFloorRoutes(app: FastifyInstance, ctx: TableServiceRoute
           label: table.label,
           seats: table.seats,
           sortOrder: table.sortOrder,
+          shape: table.shape,
+          position: table.position === null ? null : { x: table.position.x, y: table.position.y },
           openTab: openTab === null ? null : serializeTabSummary(openTab),
         })),
       })),
@@ -232,10 +249,7 @@ export function registerFloorRoutes(app: FastifyInstance, ctx: TableServiceRoute
   app.post(TABLES, { preHandler }, async (request, reply) => {
     const body = parseCreateDiningTableBody(request.body);
     if (!isOk(body)) {
-      const e = body.error;
-      return e.kind === 'InvalidBody'
-        ? reply.code(400).send({ error: 'invalid_body', issues: e.issues })
-        : reply.code(400).send({ error: 'invalid_dining_area_id', details: e.details });
+      return replyWithTableBodyError(reply, body.error);
     }
     const unit = guardedBusinessUnit(request);
     const result = await createDiningTable(ctx.userDb, ctx.deps, {
@@ -264,10 +278,7 @@ export function registerFloorRoutes(app: FastifyInstance, ctx: TableServiceRoute
     if (path.kind !== 'ok') return replyWithBadId(reply, 'dining_table', path);
     const body = parseUpdateDiningTableBody(request.body);
     if (!isOk(body)) {
-      const e = body.error;
-      return e.kind === 'InvalidBody'
-        ? reply.code(400).send({ error: 'invalid_body', issues: e.issues })
-        : reply.code(400).send({ error: 'invalid_dining_area_id', details: e.details });
+      return replyWithTableBodyError(reply, body.error);
     }
     const unit = guardedBusinessUnit(request);
     const result = await updateDiningTable(ctx.userDb, ctx.deps, unit.id, path.id, body.value);

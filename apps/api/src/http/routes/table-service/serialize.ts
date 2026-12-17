@@ -34,6 +34,9 @@ export function serializeDiningTable(table: DiningTable): Record<string, unknown
     label: table.label,
     seats: table.seats,
     sortOrder: table.sortOrder,
+    shape: table.shape,
+    // `null` for a table nobody has placed on a plan.
+    position: table.position === null ? null : { x: table.position.x, y: table.position.y },
     metadata: table.metadata,
     isActive: table.isActive,
     deactivatedAt: iso(table.deactivatedAt),

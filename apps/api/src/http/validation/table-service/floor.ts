@@ -18,9 +18,15 @@ import {
   type DiningAreaListFilters,
   type DiningTableCursor,
   type DiningTableListFilters,
+  type DiningTableShape,
+  type InvalidDiningTableShapeError,
+  type InvalidTablePositionError,
   MAX_LIST_LIMIT,
+  type TablePosition,
   type UpdatableDiningAreaFields,
   type UpdatableDiningTableFields,
+  parseDiningTableShape,
+  parseTablePosition,
 } from '@bi/table-service';
 import { z } from 'zod';
 import { type InvalidCursorError, decodeCursor } from '../../cursors.js';
@@ -211,7 +217,39 @@ export function parseListDiningTablesQuery(
 
 export type TableBodyError =
   | FloorBodyError
-  | { kind: 'InvalidDiningAreaId'; details: InvalidIdError };
+  | { kind: 'InvalidDiningAreaId'; details: InvalidIdError }
+  | InvalidDiningTableShapeError
+  | InvalidTablePositionError;
+
+// A table's outline and place on a floor plan. Zod checks that they are
+// a string and a pair of numbers; which shapes exist and where a plan
+// ends are the domain's to say (`parseDiningTableShape`,
+// `parseTablePosition`), so each has a 400 of its own.
+const shapeSchema = z.string();
+const positionSchema = z.object({ x: z.number(), y: z.number() }).strict().nullable();
+
+/** The two plan fields of a body, lifted. `undefined` for a field the body did not give. */
+function parsePlanFields(data: {
+  shape?: string | undefined;
+  position?: { x: number; y: number } | null | undefined;
+}): Result<
+  { shape?: DiningTableShape; position?: TablePosition | null },
+  InvalidDiningTableShapeError | InvalidTablePositionError
+> {
+  const plan: { shape?: DiningTableShape; position?: TablePosition | null } = {};
+  if (data.shape !== undefined) {
+    const shape = parseDiningTableShape(data.shape);
+    if (!isOk(shape)) return err(shape.error);
+    plan.shape = shape.value;
+  }
+  if (data.position === null) plan.position = null;
+  else if (data.position !== undefined) {
+    const position = parseTablePosition(data.position);
+    if (!isOk(position)) return err(position.error);
+    plan.position = position.value;
+  }
+  return ok(plan);
+}
 
 const createTableBodySchema = z
   .object({
@@ -219,6 +257,8 @@ const createTableBodySchema = z
     label: labelSchema,
     seats: seatsSchema,
     sortOrder: sortOrderSchema.optional(),
+    shape: shapeSchema.optional(),
+    position: positionSchema.optional(),
     metadata: metadataSchema.optional(),
   })
   .strict();
@@ -228,6 +268,8 @@ export type ParsedCreateDiningTableBody = {
   label: string;
   seats: number;
   sortOrder?: number;
+  shape?: DiningTableShape;
+  position?: TablePosition | null;
   metadata?: Record<string, unknown>;
 };
 
@@ -238,10 +280,13 @@ export function parseCreateDiningTableBody(
   if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
   const areaId = parseDiningAreaId(shape.data.diningAreaId);
   if (!isOk(areaId)) return err({ kind: 'InvalidDiningAreaId', details: areaId.error });
+  const plan = parsePlanFields(shape.data);
+  if (!isOk(plan)) return err(plan.error);
   const body: ParsedCreateDiningTableBody = {
     diningAreaId: areaId.value,
     label: shape.data.label,
     seats: shape.data.seats,
+    ...plan.value,
   };
   if (shape.data.sortOrder !== undefined) body.sortOrder = shape.data.sortOrder;
   if (shape.data.metadata !== undefined) body.metadata = shape.data.metadata;
@@ -254,6 +299,8 @@ const updateTableBodySchema = z
     label: labelSchema.optional(),
     seats: seatsSchema.optional(),
     sortOrder: sortOrderSchema.optional(),
+    shape: shapeSchema.optional(),
+    position: positionSchema.optional(),
     metadata: metadataSchema.optional(),
   })
   .strict();
@@ -263,7 +310,9 @@ export function parseUpdateDiningTableBody(
 ): Result<Partial<UpdatableDiningTableFields>, TableBodyError> {
   const shape = updateTableBodySchema.safeParse(raw);
   if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
-  const fields: Partial<UpdatableDiningTableFields> = {};
+  const plan = parsePlanFields(shape.data);
+  if (!isOk(plan)) return err(plan.error);
+  const fields: Partial<UpdatableDiningTableFields> = { ...plan.value };
   if (shape.data.diningAreaId !== undefined) {
     const areaId = parseDiningAreaId(shape.data.diningAreaId);
     if (!isOk(areaId)) return err({ kind: 'InvalidDiningAreaId', details: areaId.error });

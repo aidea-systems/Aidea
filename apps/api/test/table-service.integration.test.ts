@@ -365,7 +365,16 @@ describe('laying out the floor', () => {
         name: 'Unutra',
         sortOrder: 1,
         tables: [
-          { id: one.id, label: '1', seats: 4, sortOrder: 0, openTab: null },
+          {
+            id: one.id,
+            label: '1',
+            seats: 4,
+            sortOrder: 0,
+            // Square and not on a plan until someone places it.
+            shape: 'square',
+            position: null,
+            openTab: null,
+          },
           expect.objectContaining({ label: '2', seats: 2, openTab: null }),
         ],
       },
@@ -390,6 +399,55 @@ describe('laying out the floor', () => {
       reason: 'Slomljen',
     });
     expect([closed.status, closed.body.isActive]).toEqual([200, false]);
+  });
+
+  it('gives a table an outline and a place on the plan, and takes it off again', async () => {
+    const area = await created(tables(cafe, 'areas'), { name: 'Sala' });
+    const round = await created(tables(cafe, 'tables'), {
+      diningAreaId: area.id,
+      label: '7',
+      seats: 6,
+      shape: 'round',
+      position: { x: 25, y: 80 },
+    });
+    expect([round.shape, round.position]).toEqual(['round', { x: 25, y: 80 }]);
+
+    const floor = await call('GET', tokenA, tables(cafe, 'floor'));
+    expect((floor.body.areas as Json[])[0]?.tables).toEqual([
+      expect.objectContaining({ label: '7', shape: 'round', position: { x: 25, y: 80 } }),
+    ]);
+
+    const patch = (body: Json) => call('PATCH', tokenA, tables(cafe, `tables/${round.id}`), body);
+    const moved = await patch({ position: { x: 100, y: 0 }, shape: 'rect' });
+    expect([moved.status, moved.body.shape, moved.body.position]).toEqual([
+      200,
+      'rect',
+      { x: 100, y: 0 },
+    ]);
+    // Another change leaves the place alone; `null` takes the table off the plan.
+    expect((await patch({ seats: 8 })).body.position).toEqual({ x: 100, y: 0 });
+    expect((await patch({ position: null })).body.position).toBeNull();
+
+    // Each cause of a refusal has its own answer.
+    expect((await patch({ shape: 'oval' })).body).toEqual({
+      error: 'invalid_table_shape',
+      input: 'oval',
+    });
+    expect((await patch({ position: { x: 50, y: 101 } })).body).toEqual({
+      error: 'invalid_table_position',
+      field: 'y',
+    });
+    expect((await patch({ position: { x: 12.5, y: 50 } })).body).toEqual({
+      error: 'invalid_table_position',
+      field: 'x',
+    });
+    for (const position of [{ x: 50 }, { x: '50', y: 50 }, { x: 50, y: 50, z: 1 }]) {
+      const res = await patch({ position });
+      expect([res.status, res.body.error]).toEqual([400, 'invalid_body']);
+    }
+    // Nothing a refusal named was written.
+    const after = await call('GET', tokenA, tables(cafe, `tables?diningAreaId=${area.id}`));
+    expect((after.body.diningTables as Json[])[0]).toMatchObject({ shape: 'rect', position: null });
   });
 
   it('refuses what is malformed, missing or taken', async () => {
