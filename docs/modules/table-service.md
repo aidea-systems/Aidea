@@ -65,16 +65,19 @@ The names follow the frontend, which calls them `DiningArea` and `DiningTable`.
 - `label` - what the staff call it: "5", "T2". Stored trimmed, 1 to 20 characters.
 - `seats` - how many people it seats, 1 to 99.
 - `sort_order` - a whole number from 0; lower comes first within its area.
+- `shape` - the table's outline on a floor plan: `round`, `square` or `rect`. `square` unless said otherwise.
+- `position` - where the table's centre stands on its area's plan: `x` and `y`, each a whole number from 0 to 100, a percentage of the plan's width and height. That is the frontend's unit, so a plan looks the same on every screen size. Empty for a table nobody has placed.
 - `is_active`, `deactivated_at`, `metadata`, `created_at`, `updated_at`.
 
 **Invariants.**
 
+- A position has both `x` and `y` or neither. The database enforces it, and the range.
 - A table's area is an area of the same business unit. The database enforces it with a composite foreign key.
 - A label is used once in a business unit, ignoring letter case and counting deactivated tables.
 - A table is created in, and moved to, an active area only.
 - A table with an open tab cannot be deactivated.
 
-**Not stored yet.** The table's outline and its place on a floor plan. The frontend has both; they arrive with its Floor screen.
+**The floor plan (2026-12-17).** An area's plan is its tables with their outlines and positions; the area itself has no drawing, no walls and no size. A position says nothing to the rules above: two tables may stand on one spot, and a table moved to another area keeps its position until someone changes it. A table without a position is still a table: it is served like any other, and a screen that draws a plan lays out, in rows, every area that has an unplaced table. Shape and position are set when a table is created or changed, by whoever may change the venue's tables; there is no screen for arranging a plan yet, so the seed and the API are how a plan is made.
 
 ## Tab
 
@@ -202,8 +205,8 @@ Every table-service route for that business unit answers `403 module_not_enabled
 Under `/v1/business-units/:unitId/table-service/`, behind the module guard.
 
 - `GET`/`POST areas`, `PATCH areas/:id`, `POST areas/:id/{deactivate,reactivate}`.
-- `GET`/`POST tables`, `PATCH tables/:id`, `POST tables/:id/{deactivate,reactivate}`.
-- `GET floor` - areas, their tables and each table's open tab.
+- `GET`/`POST tables`, `PATCH tables/:id`, `POST tables/:id/{deactivate,reactivate}`. A table's `shape` and `position` (`{ x, y }`, or `null` to take it off the plan) are set on `POST` and `PATCH`; a shape that does not exist is `400 invalid_table_shape`, a position off the plan `400 invalid_table_position` with the coordinate's name.
+- `GET floor` - areas, their tables with shape and position, and each table's open tab.
 - `GET tables/:id/tab` - the table's open tab with what is on it, or `"tab": null`.
 - `POST tables/:id/tab/lines` - put something on: `{ clientRequestId, lines: [{ articleId, quantity }] }`.
 - `POST tables/:id/tab/removals` - take something off: `{ clientRequestId, articleId, quantity, reason }`.
@@ -217,7 +220,7 @@ The three writes read the staff session from `x-staff-session` and answer `403 s
 - A pre-bill handed to the guest. It needs printing, and what the Fiscalization Act asks of a document given before the receipt has not been checked.
 - A tab without a table (a name at the bar).
 - The number of guests at a table, and with it spend per guest.
-- The floor plan: a table's outline and position; seatings, reservations and the waiting list of the frontend's Floor screen.
+- A screen for arranging the floor plan (dragging tables into place); seatings, reservations and the waiting list of the frontend's Floor screen.
 - Any view of removals for the owner. They are recorded; nothing shows them yet.
 - Courses, and sending an order to the kitchen or the bar.
 - A discount on a tab, and a table on the house.

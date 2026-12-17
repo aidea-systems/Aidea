@@ -79,6 +79,15 @@ A table pays everything on its tab at once, in cash or by card (ADR 0022, decisi
 
 *Amended 2026-12-09.* This first read "guests paying separately is the next slice". It is not: decided with the user the same day, a table gets one receipt, as Croatian venues do it, and the guests settle among themselves. Part of a tab cannot be paid, and that is a decision, not something left undone.
 
+### 11. A table's outline and place on a plan (2026-12-17)
+
+The frontend's Floor screen draws each table by a shape and a position. Both are now fields of a table (`shape`; `plan_x` and `plan_y`, whole percentages of the plan, nullable together), in table service's migration `0001_dining_table_floor_plan`.
+
+- **Percentages, because the frontend's plan is drawn in them.** A plan has no size of its own; storing pixels or metres would need one.
+- **A position is optional and means nothing to the rules of tables and tabs.** Tables existed before plans, and a venue without a Floor screen never needs one. A screen lays an area with an unplaced table out in rows.
+- **The plan is the tables', not the area's.** No drawing, walls or dimensions are stored for an area. Nothing shows them.
+- **Seatings are not part of it.** The frontend's Floor seats parties, holds tables for reservations and marks them to be reset. None of that is recorded; what a table has is a tab. The Floor shows which tables have one, read-only: rounds and payment stay on the till's tablet (ADR 0021, decision 6: the frontend's own rules keep order entry out of it).
+
 ## Alternatives considered
 
 - **Tables and tabs inside the `till` module.** Rejected. It saves a package and the public interface, and it makes every venue with a till carry tables. ADR 0018 exists so that a capability can be off.
