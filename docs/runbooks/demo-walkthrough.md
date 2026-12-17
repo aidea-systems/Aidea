@@ -1,8 +1,10 @@
-# Demo walkthrough: the owner's group, a sale, and a day at the hotel
+# Demo walkthrough: the owner's group, a cafe, a restaurant and a hotel
 
-For whoever presents. About twenty-five minutes; the group and the sale alone take twelve. It was rehearsed end to end by a headless browser on 2026-12-15 on a database built from zero: every role in a browser of its own, twenty-four steps, all passed. The sale (steps 5 to 12) is the run of 2026-12-09, unchanged.
+For whoever presents. About thirty-five minutes; the group and the sale alone take twelve, and the steps marked optional can be dropped. The demo is the three kinds of venue the first version is for: a hotel, a restaurant and a cafe or bar.
 
-The story: an owner with several venues sees them side by side, with what needs attention; a waiter in the cafe rings up a sale on the tablet and the owner sees it seconds later; at the hotel the reception checks guests in and out and takes payments, and housekeeping cleans the rooms they leave. Everything shown is real: receipts with numbers, tax and ledger entries, invoices, stays and rooms. Nothing runs on sample data. The figures are eight weeks of history the seed made through the same services a real day uses.
+How it was checked: the sale (steps 5 to 12) is the run of 2026-12-09, and the group, the hotel's day and the roles (steps 1 to 4, 17 to 23, 25, 27, 28) were rehearsed end to end by a headless browser on 2026-12-15, every role in a browser of its own. The screens added since then (steps 13 to 16, 24, 26) were each checked in a browser on 2026-12-16. On 2026-12-17 this version's seed was run from zero and every step that only reads (1 to 5, 13 to 17, 22, 24 to 27) was gone through again in a headless browser, as the owner, the receptionist and the housekeeper; all passed. The steps that change something (6 to 12, 18 to 21, 23) were not run again that day: go through them once yourself before the meeting.
+
+The story: an owner with several venues sees them side by side, with what needs attention; a waiter in the cafe rings up a sale on the tablet and the owner sees it seconds later, and can look back over the weeks; the restaurant shows its services and its open tables; at the hotel the reception checks guests in and out and takes payments, housekeeping cleans the rooms they leave, and the owner reads occupancy and room revenue. Everything shown is real: receipts with numbers, tax and ledger entries, invoices, stays and rooms. Nothing runs on sample data. The figures are eight weeks of history the seed made through the same services a real day uses.
 
 ## An hour before
 
@@ -20,10 +22,10 @@ Everything runs on your machine. Four windows: the owner, the reception, a phone
    pnpm build
    pnpm db:migrate
    pnpm db:seed
-   pnpm db:seed:organization     # about twenty minutes: 56 days at two bars, 60 days at the hotel
+   pnpm db:seed:organization     # about twenty-five minutes: 56 days at the cafe, the bar and the restaurant, 60 days at the hotel
    ```
 
-   Read the last lines. They should say "made 56 days of trading" for "Caffe bar Centar" and for "Lobby bar", "made 330 reservations of the last 60 days" for "Hotel Dunav", that it "entered" about 500 guests, and that the hotel checked out about 300 stays, nearly all "paid at the reception". If it says a register "has receipts already", the database was not clean.
+   Read the last lines. They should say "made 56 days of trading" for "Caffe bar Centar", "Lobby bar" and "Restoran Dunav", that it "left 3 tables" at the restaurant with a bill open, "made" about 330 "reservations of the last 60 days" at "Hotel Dunav", that it "entered" about 500 guests, and that the hotel checked out about 300 stays, nearly all "paid at the reception". If it says a register "has receipts already", the database was not clean.
 
 3. `pnpm dev`, then sign in. Every account has the password from `.env`; the addresses are the one in `.env` with a tag after a plus sign (`name+reception@…` for `name@…`):
 
@@ -42,15 +44,15 @@ Do not ring anything up or check anyone in yet. The cafe's Today should read €
 
 ### The group (owner's window)
 
-**1. Portfolio.** "This is what the owner sees on signing in: every venue, side by side." The group's revenue of the last four weeks against the four before, then a card per venue. Three sell through our system: the cafe in town, the bar in the hotel, and the hotel itself, whose guests' invoices are receipts of the same till. The restaurant and the night club say "No sales recorded" rather than showing invented figures. The hotel's card also shows **occupancy**, about half its room nights in the last four weeks. Each card counts its open exceptions. "Every number here comes from receipts and stays."
+**1. Portfolio.** "This is what the owner sees on signing in: every venue, side by side." The group's revenue of the last four weeks against the four before, then a card per venue. Four sell through our system: the cafe in town, the bar and the restaurant inside the hotel, and the hotel itself, whose guests' invoices are receipts of the same till. The hotel's card also shows **occupancy**, about half its room nights in the last four weeks. Each card counts its open exceptions. "Every number here comes from receipts and stays." The night club is not part of this demo; its card says "No sales recorded" rather than showing invented figures.
 
 **2. The company.** Click the company's name above the cards: the same figures for the company alone, its venues, and who has access to it, by role and place.
 
-**3. Compare.** In the sidebar. One row per venue: revenue and its change; the "Operations" tab has utilization. Only the hotel has one: a cafe's would need guests and time at a table, which nothing records, so it shows "—" rather than an estimate. Click the hotel's row: the drawer has this period beside the one before.
+**3. Compare.** In the sidebar. One row per venue: revenue and its change; the "Operations" tab has utilization. Only the hotel has one: a cafe's or a restaurant's would need guests and time at a table, which nothing records, so it shows "—" rather than an estimate. Click the hotel's row: the drawer has this period beside the one before.
 
 **4. Exceptions.** In the sidebar. "What needs someone's attention now, found in the records: nobody types these in." On the seeded data: stays of the last two weeks that ended with the bill still open, as a company's stay does until it is invoiced. Click it: it opens the Front desk on its "Unpaid" tab. Leave a stay you check in today without its guests until tomorrow, and it is a critical finding here.
 
-### A sale (till and owner)
+### The cafe: a sale (till and owner)
 
 **5. The cafe's day.** Back on Portfolio, click the card of Caffe bar Centar. "This is the cafe this morning." Today shows nothing sold yet, and beside it what the same weekday last week had made by this time of day; the chart shows last week's hours in grey. Point at "AIDEA Till · just now": the figures come from our own till, not from an import.
 
@@ -58,7 +60,7 @@ Do not ring anything up or check anyone in yet. The cafe's Today should read €
 
 **7. Count the drawer in ("Otvaranje smjene").** Type 5, 0, 00 for 50,00 and tap "Otvori smjenu". "No sale without an open shift. The drawer is counted in and counted out."
 
-**8. A sale.** Espresso twice, Sendvič once: 8,10 €. Pay "Gotovina". The receipt appears with its number, 3578/POSL1/1. "Number 3578: the register has eight weeks behind it. The tax is split by rate, on the receipt, as the law wants."
+**8. A sale.** Espresso twice, Sendvič once: 8,10 €. Pay "Gotovina". The receipt appears with its number, something like 3582/POSL1/1. "A number in the thousands: the register has eight weeks behind it. The tax is split by rate, on the receipt, as the law wants."
 
 Say it before they ask: the orange line »OVO NIJE FISKALIZIRANI RAČUN« is there because fiscalization is simulated. The law requires that sentence on anything that is not a fiscalized receipt; the connection to the tax authority is the part still to be built.
 
@@ -76,29 +78,43 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 **12. Close the shift.** "Zatvori smjenu". The figures show two receipts ("Računi") and one cancellation ("Storna"), three receipts if you served the table, and the 20,00 that went to the safe. Count 30,00 (50 in, the cash sale was cancelled, 20 to the safe) and tap "Zatvori smjenu": "Izbrojeno odgovara očekivanom." If you want to show the control, count 28,00 first: the till says what the drawer should hold and will not close without a note. "Prebroji ponovno" goes back to an empty count; type 30,00.
 
-### A day at the hotel (reception, housekeeping, owner)
+**13. The weeks behind today** (owner's window, at the cafe). "Analytics" in the sidebar: sales, transactions, the average transaction and items sold for the last four weeks against the four before, and sales day by day with the earlier period in grey. The breakdown beside the chart is by article group; switch "By category" to "By time of day". Below, "When sales happen": the average of every weekday and hour over four weeks, with the busiest hour named. "This is the owner's question: what sells, and when." The period at the top right goes to 7 or 90 days. Today's sale is not in it: the day that is still trading is left out until it is over. "Menu" in the sidebar is the price list with what each product sold; the "Products" tab here says the same with each product's share.
 
-**13. The Front desk** (reception's window). "The receptionist signs in and lands here: arrivals, guests in the house, departures, and what is still to register or to invoice." The receptionist sees no takings and no other venue.
+### The restaurant (owner's window)
 
-**14. Check-in.** On "Arrivals", "Check in" on a guest due today, then "Check in" in the dialog. The room was assigned when the reservation was made and must be ready; another ready room of the same type can be chosen instead.
+**14. Today's service.** In the venue switcher at the top left choose Restoran Dunav, the restaurant inside the hotel. The same four figures as the cafe, then the day by service: breakfast, lunch and dinner, the one running now marked "In service", and what each has sold so far beside the same service a week earlier. Under it, "Tables now": three tables with a bill open, of 44, 90 and 15 euros, and nine free. "The waiter's tablet puts rounds on a table; the owner sees the open bills as they stand. It becomes a receipt when the table pays." The bills on screen were opened when the demo data was made. Nothing here counts guests or reservations yet: the restaurant's screens for those are still to come.
 
-**15. The guests.** Open the reservation just checked in and its Guests section: the particulars from an identity document go here, and are reported to eVisitor at once. Every earlier stay of the seed has its guests entered and reported (invented people); this one is on the "To register" tab until you enter them. Say it before they ask: **the eVisitor connection is simulated**, as fiscalization is; the section says so. Each guest's tourist tax follows from their age and any exemption.
+**15. Its menu and its weeks** (optional). "Menu": the dishes by section with what each sold in four weeks. "Analytics": the same screen as the cafe's, with the breakdown "By service period".
 
-**16. Check-out and payment.** On "Departures", "Check out" on a guest due out today. The dialog shows what the stay comes to and takes the payment: "Taken by Marta (demo) (you)", no PIN. "The receptionist's sign-in is linked to a staff record, so the invoice carries that person's name and OIB. A colleague without a sign-in uses 'Someone else' with name and PIN, as at a till." "Take … and check out": the invoice is a receipt of the reception's register, and the stay is closed. The room goes to housekeeping.
+### A day at the hotel (owner, reception, housekeeping)
 
-**17. The guest bill** (optional). From a guest in the house, "Bill": room nights, tourist tax, extras by department. A charge can be added or taken off with a reason; a paid invoice can be cancelled, which issues the receipt that takes it back.
+**16. The hotel today** (owner's window). Choose Hotel Dunav in the venue switcher. "Whoever runs the hotel starts here." Tonight's occupancy, ADR (the average room rate) and RevPAR (revenue per available room) against last night, without VAT; arrivals, departures and guests in the house; the rooms by status; how far housekeeping is; what needs attention; and the two outlets, the bar and the restaurant, with their sales of today. It reads again every ten seconds: leave it open while the reception works.
 
-**18. Housekeeping, the supervisor's board** (owner's window). Hotel Dunav, Housekeeping: rooms by cleaning status. The room just left is "To clean", not assigned. Click it and assign it to "Jasna (demo)".
+**17. The Front desk** (reception's window). "The receptionist signs in and lands here: arrivals, guests in the house, departures, and what is still to register or to invoice." The receptionist sees no takings and no other venue.
 
-**19. My rooms** (phone window). Reload: the room is on Jasna's list. Tap it, "Start cleaning", then "Complete room", with a note if the clean found something. "The attendant sees their own rooms and nothing else: no guest names, no board." On the owner's board the room moves to "To inspect"; at the Front desk it is ready.
+**18. Check-in.** On "Arrivals", "Check in" on a guest due today, then "Check in" in the dialog. The room was assigned when the reservation was made and must be ready; another ready room of the same type can be chosen instead. On the owner's Today the arrival moves from expected to arrived.
+
+**19. The guests.** Open the reservation just checked in and its Guests section: the particulars from an identity document go here, and are reported to eVisitor at once. Every earlier stay of the seed has its guests entered and reported (invented people); this one is on the "To register" tab until you enter them. Say it before they ask: **the eVisitor connection is simulated**, as fiscalization is; the section says so. Each guest's tourist tax follows from their age and any exemption.
+
+**20. Check-out and payment.** On "Departures", "Check out" on a guest due out today. The dialog shows what the stay comes to and takes the payment: "Taken by Marta (demo) (you)", no PIN. "The receptionist's sign-in is linked to a staff record, so the invoice carries that person's name and OIB. A colleague without a sign-in uses 'Someone else' with name and PIN, as at a till." "Take … and check out": the invoice is a receipt of the reception's register, and the stay is closed. The room goes to housekeeping.
+
+**21. The guest bill** (optional). From a guest in the house, "Bill": room nights, tourist tax, extras by department. A charge can be added or taken off with a reason; a paid invoice can be cancelled, which issues the receipt that takes it back.
+
+**22. Housekeeping, the supervisor's board** (owner's window). "Housekeeping" in the hotel's sidebar: rooms by cleaning status. The room just left is "To clean", not assigned. Click it and assign it to "Jasna (demo)".
+
+**23. My rooms** (phone window). Reload: the room is on Jasna's list. Tap it, "Start cleaning", then "Complete room", with a note if the clean found something. "The attendant sees their own rooms and nothing else: no guest names, no board." On the owner's board the room moves to "To inspect"; at the Front desk it is ready.
+
+**24. The hotel's figures** (owner's window). "Revenue" in the hotel's sidebar: occupancy, ADR and RevPAR for the last four weeks against the four before, night by night. The tabs: "Pickup and pace", how full the coming eight weeks are and what was booked in the last seven days; "Channels", where the reservations came from and how many were lost; "Rate plans", the nights stayed on each. "All of it from the reservations and the stays; room revenue is without VAT."
 
 ### Who may do what (owner's window)
 
-**20. Users and roles.** Administration > Users and roles: one person per role in the demo, each with a role at a place: the owner at the group, front office and housekeeping at the hotel, the till device at the cafe. "Every screen and every request asks the role. The receptionist cannot see takings; housekeeping cannot see a guest; the tablet can only sell." A role can be handed out or taken back here, and works from the next request.
+**25. Users and roles.** Administration > Users and roles: one person per role in the demo, each with a role at a place: the owner at the group, front office and housekeeping at the hotel, the till device at the cafe. "Every screen and every request asks the role. The receptionist cannot see takings; housekeeping cannot see a guest; the tablet can only sell." A role can be handed out or taken back here, and works from the next request.
 
-**21. The organisation.** Administration > Organization: the group, its company, its five venues. Administration > Modules: what is switched on for which venue. "A hotel, a restaurant, a night club: the same owner, the same screen. Adding a venue is switching modules on for it."
+**26. The staff** (optional). At any venue, "Employees" in the sidebar: the people who tap their name at that venue's till, where each works, and what each may do there. The two switches in a person's drawer, "May cancel receipts" and "May take back cash movements", decide who can do what step 10 did. The owner adds people, sets a PIN and switches these; a manager reads them.
 
-**22. Back to Portfolio.** The cafe's figures include the sale; the hotel's include the check-out you just took.
+**27. The organisation.** Administration > Organization: the group, its company, its venues. Administration > Modules: what is switched on for which venue. "A hotel, a restaurant, a cafe: the same owner, the same screen. Adding a venue is switching modules on for it."
+
+**28. Back to Portfolio.** The cafe's figures include the sale; the hotel's include the check-out you just took.
 
 ## If they ask
 
@@ -108,7 +124,10 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 - **Where do exceptions come from?** From the records, each time the list is read: receipts not delivered for fiscalization, guests not registered, a bill left open, a till shift left open from an earlier day, a drawer that did not count right, a guest who never arrived, a room out of order. Dealing with the record makes the exception go away.
 - **Is it fiscalized? Does it report to eVisitor?** Both are simulated. Receipts carry the sentence the law requires on anything that is not fiscalized. The real connections are still to be built.
 - **Are the tax rates and the tourist tax right?** They are placeholders. The real ones are for the accountant to confirm.
-- **Where are stock, staff rotas, the hotel's revenue screens?** Not connected yet.
+- **Where are the restaurant's reservations, its floor plan and the kitchen?** Not connected yet. The restaurant shows what its till and its tables record: sales, services and open bills.
+- **Is there margin, or cost per dish?** Not yet: that needs recipes and purchase prices, which nothing records. Sales are shown without tax; no margin is estimated.
+- **Where are stock, purchasing and staff rotas?** Not connected yet.
+- **What about the night club?** Its venue exists and can be switched on like the others; its screens are not part of this version.
 - **Can it print? Does it work offline? Is it hosted?** Not yet, to all three.
 
 ## If something goes wrong
@@ -119,6 +138,7 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 - **The owner's screen does not move.** It reads every ten seconds while its window is visible; bring the window to the front.
 - **The receptionist is asked for a name and PIN.** The sign-in is not linked to "Marta (demo)": link it in Users and roles ("Link to staff member"), or take the payment with name and PIN.
 - **The payment says the reception's drawer is not counted in.** The seed leaves a shift open at the reception; if someone closed it, open one on the till app at the hotel's register.
-- **My rooms is empty.** Nothing is assigned to Jasna yet: do step 18 first.
+- **My rooms is empty.** Nothing is assigned to Jasna yet: do step 22 first.
+- **The restaurant has no open tables.** They were paid, or the seed ran without the staff PIN. Serve a table at the cafe instead (step 11a).
 - **Today already shows sales, or the hotel's numbers differ.** Someone used the system before the demo. It still works; the numbers in this script will differ.
-- **The waiter at the Lobby bar** is "Ivan (demo)", with the same PIN.
+- **The other waiters**: "Ivan (demo)" at the Lobby bar and "Luka (demo)" at Restoran Dunav, with the same PIN.
