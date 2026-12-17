@@ -226,9 +226,23 @@ export interface FloorResponse {
       id: string
       label: string
       seats: number
+      shape: 'round' | 'square' | 'rect'
+      /** The table's centre on its area's plan, in whole percent. null for a table nobody has placed. */
+      position: { x: number; y: number } | null
       openTab: { id: string; openedAt: string; pieces: number; totals: { currency: string; amount: number }[] } | null
     }[]
   }[]
+}
+
+/** GET /v1/business-units/:id/table-service/tables/:tableId/tab. Only what the screens read; `tab` is null for a free table. */
+export interface TableTabResponse {
+  tab: {
+    id: string
+    openedAt: string
+    pieces: number
+    totals: { currency: string; amount: number }[]
+    items: { articleId: string; articleName: string; quantity: number; currency: string; unitPrice: number; lineTotal: number; onSale: boolean }[]
+  } | null
 }
 
 /** GET /v1/overview?from=&to=&granularity=. Only what the group layer reads. Amounts are whole minor units, without tax. */

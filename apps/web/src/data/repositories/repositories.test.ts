@@ -8,7 +8,7 @@ import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelRevenueViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
-import { openTablesViewOf } from './restaurant'
+import { floorPlanViewOf, rowsLayout, tableBillViewOf } from './restaurant'
 import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, servicePeriodsOfDay, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
 import { personaOf, userAccountViewOf, usersViewOf } from './users'
@@ -393,7 +393,8 @@ describe('a home screen that needs a backend module', () => {
         ['restaurant', 'restaurant'],
       ]),
     )
-    expect(disabled).toEqual({ hotel: ['menu'], restaurant: ['analytics', 'home'] })
+    // No table service among them either, so the restaurant's Floor is off too.
+    expect(disabled).toEqual({ hotel: ['menu'], restaurant: ['analytics', 'floor', 'home'] })
   })
 })
 
@@ -1046,27 +1047,79 @@ describe('sales over a period, as Analytics reads them', () => {
 })
 
 describe("a restaurant's day, as Today's service reads it", () => {
-  it('lists the tables with a bill open, the longest open first, and counts the free ones', () => {
-    const tab = (openedAt: string, pieces: number, amount: number) => ({ id: `tab-${openedAt}`, openedAt, pieces, totals: [{ currency: 'EUR', amount }] })
-    const view = openTablesViewOf({
+  const tab = (openedAt: string, pieces: number, amount: number) => ({ id: `tab-${openedAt}`, openedAt, pieces, totals: [{ currency: 'EUR', amount }] })
+
+  it('draws a placed area as placed, each table free or occupied with its bill', () => {
+    const view = floorPlanViewOf({
       areas: [
         {
           id: 'sala',
           name: 'Sala',
           tables: [
-            { id: 't1', label: '1', seats: 2, openTab: null },
-            { id: 't3', label: '3', seats: 4, openTab: tab('2026-12-16T12:40:00.000Z', 4, 4400) },
+            { id: 't1', label: '1', seats: 2, shape: 'round', position: { x: 14, y: 20 }, openTab: null },
+            { id: 't3', label: '3', seats: 4, shape: 'square', position: { x: 40, y: 20 }, openTab: tab('2026-12-16T12:40:00.000Z', 4, 4400) },
           ],
         },
-        { id: 'terasa', name: 'Terasa', tables: [{ id: 'tt2', label: 'T2', seats: 4, openTab: tab('2026-12-16T11:55:00.000Z', 4, 1500) }] },
+        { id: 'terasa', name: 'Terasa', tables: [{ id: 'tt2', label: 'T2', seats: 4, shape: 'round', position: { x: 72, y: 30 }, openTab: tab('2026-12-16T11:55:00.000Z', 4, 1510) }] },
       ],
     })
-    expect(view.tables).toBe(3)
-    expect(view.free).toBe(1)
-    expect(view.open).toEqual([
-      { id: 'tt2', label: 'T2', area: 'Terasa', seats: 4, openedAt: new Date('2026-12-16T11:55:00.000Z'), pieces: 4, total: 15 },
-      { id: 't3', label: '3', area: 'Sala', seats: 4, openedAt: new Date('2026-12-16T12:40:00.000Z'), pieces: 4, total: 44 },
+    expect(view.areas).toEqual([
+      { id: 'sala', name: 'Sala' },
+      { id: 'terasa', name: 'Terasa' },
     ])
+    expect(view.tables).toEqual([
+      { id: 't1', areaId: 'sala', label: '1', seats: 2, shape: 'round', x: 14, y: 20, status: 'free' },
+      { id: 't3', areaId: 'sala', label: '3', seats: 4, shape: 'square', x: 40, y: 20, status: 'occupied', bill: { openedAt: new Date('2026-12-16T12:40:00.000Z'), pieces: 4, total: 44 } },
+      { id: 'tt2', areaId: 'terasa', label: 'T2', seats: 4, shape: 'round', x: 72, y: 30, status: 'occupied', bill: { openedAt: new Date('2026-12-16T11:55:00.000Z'), pieces: 4, total: 15.1 } },
+    ])
+    expect([view.free, view.open, view.onBills]).toEqual([1, 2, 59.1])
+    expect(view.longestOpen).toEqual({ label: 'T2', openedAt: new Date('2026-12-16T11:55:00.000Z') })
+  })
+
+  it('lays an area with a table nobody placed out in rows, whole, and leaves a placed area alone', () => {
+    const free = (id: string, position: { x: number; y: number } | null) => ({ id, label: id, seats: 2, shape: 'square' as const, position, openTab: null })
+    const view = floorPlanViewOf({
+      areas: [
+        { id: 'mixed', name: 'Mixed', tables: [free('a', { x: 5, y: 5 }), free('b', null), free('c', { x: 5, y: 5 })] },
+        { id: 'placed', name: 'Placed', tables: [free('d', { x: 90, y: 90 })] },
+      ],
+    })
+    expect(view.tables.map((table) => [table.id, table.x, table.y])).toEqual([
+      ['a', 17, 50],
+      ['b', 50, 50],
+      ['c', 83, 50],
+      ['d', 90, 90],
+    ])
+    expect(view.longestOpen).toBeNull()
+
+    // Up to four in one row, then rows of five, then of six; nothing on top of anything.
+    expect(rowsLayout(1)).toEqual([{ x: 50, y: 50 }])
+    expect(rowsLayout(7).map((place) => place.y)).toEqual([25, 25, 25, 25, 25, 75, 75])
+    const twelve = rowsLayout(12)
+    expect(new Set(twelve.map((place) => `${place.x} ${place.y}`)).size).toBe(12)
+    expect(twelve[11]).toEqual({ x: 92, y: 75 })
+  })
+
+  it('lists what is on a table\'s bill, and nothing for a free table', () => {
+    expect(tableBillViewOf({ tab: null })).toBeNull()
+    const bill = tableBillViewOf({
+      tab: {
+        ...tab('2026-12-16T12:40:00.000Z', 4, 4400),
+        items: [
+          { articleId: 'fis', articleName: 'Fiš paprikaš', quantity: 2, currency: 'EUR', unitPrice: 1600, lineTotal: 3200, onSale: true },
+          { articleId: 'vino', articleName: 'Graševina 0,2', quantity: 2, currency: 'EUR', unitPrice: 600, lineTotal: 1200, onSale: false },
+        ],
+      },
+    })
+    expect(bill).toEqual({
+      openedAt: new Date('2026-12-16T12:40:00.000Z'),
+      pieces: 4,
+      total: 44,
+      items: [
+        { articleId: 'fis', name: 'Fiš paprikaš', quantity: 2, lineTotal: 32, onSale: true },
+        { articleId: 'vino', name: 'Graševina 0,2', quantity: 2, lineTotal: 12, onSale: false },
+      ],
+    })
   })
 
   it('adds the hours of each service period up, and says which has started', () => {

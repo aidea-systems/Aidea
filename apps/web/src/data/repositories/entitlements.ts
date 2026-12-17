@@ -26,7 +26,8 @@ const SERVER_MODULE_OF: Readonly<Record<string, Readonly<Record<string, string>>
   hotel: { 'front-desk': 'accommodation', reservations: 'accommodation', rooms: 'accommodation', housekeeping: 'accommodation', revenue: 'accommodation' },
   // Analytics reads the till's receipts. A hotel's Analytics is of room nights and has not moved.
   cafe: { analytics: 'till' },
-  restaurant: { analytics: 'till' },
+  // A restaurant's floor is its tables and their open bills.
+  restaurant: { analytics: 'till', floor: 'table-service' },
   nightclub: { analytics: 'till' },
 }
 

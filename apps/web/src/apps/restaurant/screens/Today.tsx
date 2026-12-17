@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
+import { Link } from 'react-router'
 
 import { amountChange, demoNow, formatAge, formatDate, formatDayMonth, formatMoney, formatNumber, formatTime, ratio } from '@/core/format'
-import { DataTable, ExceptionList, KpiCard, PageHeader, StatusChip, type DataTableColumn, type Tone } from '@/design/patterns'
-import { getOpenTables, getTradingDay, servicePeriodsOfDay, type OpenTableView, type ServicePeriodSalesView } from '@/data/repositories'
+import { DataTable, ExceptionList, FloorPlan, KpiCard, PageHeader, StatusChip, type DataTableColumn, type Tone } from '@/design/patterns'
+import { getFloorPlan, getTradingDay, servicePeriodsOfDay, type ServicePeriodSalesView } from '@/data/repositories'
 import { ImportFreshness, Panel, countOf, define, loadError, statusOf, useOpenExceptions, useUnit, wholeMoney } from '@/modules/shared'
 
 import { RESTAURANT_MODULES } from '../config'
+import { TABLE_STATUSES } from '../lib/tables'
 
 /** How often Today reads the sales and the tables again. */
 const REFRESH_MS = 10_000
@@ -25,21 +27,22 @@ const SERVICE_PERIODS = RESTAURANT_MODULES.analytics?.dimensions.flatMap((entry)
  * In the original it counts covers booked and seated by service period,
  * spend per cover and no-shows, shows the floor plan, how far the prep is,
  * food-safety checks and dishes whose food cost is rising. Nothing records
- * covers, reservations, the kitchen, food safety or costs here, and our
- * tables have no place on a plan. So the screen shows what the till and table
- * service know: the sales so far against the same weekday a week earlier,
- * the service periods with what each has sold, what needs attention at this
- * venue, and the tables with a bill open. Each original block returns, as
- * built, with the module behind it.
+ * covers, reservations, the kitchen, food safety or costs here. So the screen
+ * shows what the till and table service know: the sales so far against the
+ * same weekday a week earlier, the service periods with what each has sold,
+ * what needs attention at this venue, and the floor as it stands, each table
+ * free or with a bill open. Each original block returns, as built, with the
+ * module behind it.
  */
 export function Today() {
-  const { unitId, unitName, labelOf, sees, pack, access } = useUnit()
+  const { unitId, unitName, labelOf, linkTo, sees, pack, access } = useUnit()
   const now = demoNow()
   const showSales = sees('financial')
-  const showTables = sees('operational')
+  // The floor is shown to whoever may open the Floor screen, as in the original.
+  const floorHref = linkTo('floor')
 
   const day = useQuery({ queryKey: ['unit', unitId, 'trading-day'], queryFn: () => getTradingDay(unitId), enabled: showSales, refetchInterval: REFRESH_MS })
-  const tables = useQuery({ queryKey: ['unit', unitId, 'open-tables'], queryFn: () => getOpenTables(unitId), enabled: showTables, refetchInterval: REFRESH_MS })
+  const tables = useQuery({ queryKey: ['unit', unitId, 'floor'], queryFn: () => getFloorPlan(unitId), enabled: floorHref !== null, refetchInterval: REFRESH_MS })
   const exceptions = useOpenExceptions(access.canOpenGroup('exceptions'))
 
   const view = day.data ?? undefined
@@ -86,32 +89,6 @@ export function Today() {
       cell: (service) => wholeMoney(service.comparable),
       definition: define(`The same hours on ${comparableDay}, the whole service.`, source, view?.calculatedAt, 'A service still running is compared with the whole of the same service a week earlier.'),
     },
-  ]
-
-  const tableColumns: DataTableColumn<OpenTableView>[] = [
-    {
-      id: 'table',
-      header: 'Table',
-      cell: (table) => (
-        <span className="block min-w-0">
-          <span className="block font-medium text-foreground">{table.label}</span>
-          <span className="block text-sm text-muted-foreground">{`${table.area} · ${countOf(table.seats, 'seat')}`}</span>
-        </span>
-      ),
-    },
-    { id: 'open', header: 'Open since', cell: (table) => `${formatTime(table.openedAt)} · ${formatAge(table.openedAt, now)}` },
-    { id: 'pieces', header: 'Items', align: 'right', hideOnPhone: true, cell: (table) => formatNumber(table.pieces) },
-    ...(showSales
-      ? [
-          {
-            id: 'total',
-            header: 'On the bill',
-            align: 'right' as const,
-            cell: (table: OpenTableView) => formatMoney(table.total),
-            definition: define('What is on the table at today’s prices, tax included. It is a receipt only once the table pays.', 'AIDEA Till', tables.dataUpdatedAt ? new Date(tables.dataUpdatedAt) : undefined, 'Read again every ten seconds.'),
-          },
-        ]
-      : []),
   ]
 
   return (
@@ -194,21 +171,35 @@ export function Today() {
           />
         </Panel>
 
-        {showTables && tables.data !== null ? (
+        {floorHref && tables.data !== null ? (
           <Panel
-            title="Tables now"
-            description={floor ? `${countOf(floor.open.length, 'table')} with a bill open · ${formatNumber(floor.free)} free` : undefined}
+            title="Floor now"
+            description={floor ? `${countOf(floor.open, 'table')} with a bill open · ${countOf(floor.free, 'table')} free` : undefined}
             flush
             className="xl:col-span-3"
+            aside={
+              <Link to={floorHref} className="text-sm font-medium text-primary hover:underline">
+                Open the floor plan
+              </Link>
+            }
           >
-            <DataTable
-              label="Tables with a bill open"
-              rows={floor?.open ?? []}
-              columns={tableColumns}
-              getRowId={(table) => table.id}
-              status={statusOf(tables) ?? (floor && floor.open.length === 0 ? 'empty' : undefined)}
-              error={loadError('The tables', tables)}
-              empty={{ title: 'Every table is free', description: 'A table appears here when its first round is put on the bill, and leaves when it pays.' }}
+            <FloorPlan
+              label={`${unitName} floor now`}
+              areas={(floor?.areas ?? []).map((area) => ({ id: area.id, label: area.name }))}
+              tables={(floor?.tables ?? []).map((table) => ({
+                id: table.id,
+                areaId: table.areaId,
+                label: table.label,
+                seats: table.seats,
+                shape: table.shape,
+                x: table.x,
+                y: table.y,
+                status: table.status,
+                note: table.bill ? (showSales ? formatMoney(table.bill.total) : countOf(table.bill.pieces, 'item')) : undefined,
+              }))}
+              statuses={TABLE_STATUSES}
+              status={statusOf(tables)}
+              error={loadError('The floor', tables)}
               className="rounded-none border-0"
             />
           </Panel>

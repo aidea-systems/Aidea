@@ -73,14 +73,19 @@ describe('the owner in an app where little is connected', () => {
     }
   })
 
-  it('finds Today\'s service, Menu, Employees and Analytics at a restaurant, and none of its other screens', () => {
+  it('finds Today\'s service, Floor and tables, Menu, Employees and Analytics at a restaurant, and none of its other screens', () => {
     expect(access.unitLanding('restoran')).toBe('/unit/restoran')
-    expect(access.navigation('restoran').flatMap((group) => group.items.map((item) => item.label))).toEqual(["Today's service", 'Menu', 'Employees', 'Analytics'])
-    for (const path of ['', 'menu', 'analytics', 'team']) expect(access.canOpenUnitPath('restoran', path)).toBe(true)
-    // Reservations, Floor and tables, Kitchen and Food safety have no backend yet.
-    for (const path of ['reservations', 'floor', 'kitchen', 'food-safety']) expect(access.canOpenUnitPath('restoran', path)).toBe(false)
-    // Its Today is the till's, so without the till it opens on Menu.
-    const tillOff = createAccess(OWNER, org, PACKS, { restoran: ['home', 'analytics'] })
+    expect(access.navigation('restoran').flatMap((group) => group.items.map((item) => item.label))).toEqual(["Today's service", 'Floor and tables', 'Menu', 'Employees', 'Analytics'])
+    for (const path of ['', 'floor', 'menu', 'analytics', 'team']) expect(access.canOpenUnitPath('restoran', path)).toBe(true)
+    // Reservations, Kitchen and Food safety have no backend yet.
+    for (const path of ['reservations', 'kitchen', 'food-safety']) expect(access.canOpenUnitPath('restoran', path)).toBe(false)
+    // The floor is table service's: off with its switch, and not finance's to see.
+    expect(createAccess(OWNER, org, PACKS, { restoran: ['floor'] }).canOpenUnitPath('restoran', 'floor')).toBe(false)
+    const finance = createAccess({ ...OWNER, id: 'user-4', grants: [{ roleId: 'finance', at: 'company' }] }, org, PACKS, NOTHING_OFF)
+    expect(finance.canOpenUnitPath('restoran', 'floor')).toBe(false)
+    // Its Today is the till's, and table service cannot be on without the till: with the till off
+    // the floor is off as well, and the restaurant opens on Menu.
+    const tillOff = createAccess(OWNER, org, PACKS, { restoran: ['home', 'analytics', 'floor'] })
     expect(tillOff.canOpenUnitPath('restoran', '')).toBe(false)
     expect(tillOff.unitLanding('restoran')).toBe('/unit/restoran/menu')
   })
