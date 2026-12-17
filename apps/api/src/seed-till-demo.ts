@@ -48,11 +48,14 @@ import {
   staffSessionLookup,
 } from '@bi/org';
 import {
+  type DiningTableShape,
   MAX_LIST_LIMIT as FLOOR_LIST_LIMIT,
   createDiningArea,
   createDiningTable,
   listDiningAreas,
   listDiningTables,
+  parseTablePosition,
+  updateDiningTable,
 } from '@bi/table-service';
 import {
   type TillDeps,
@@ -79,7 +82,8 @@ import {
  *     to the chart's `Blagajna` account;
  *   - each venue's till settings (the accounts for cash movements
  *     included) and its register;
- *   - each venue's dining areas and tables, all free;
+ *   - each venue's dining areas and tables, all free, the restaurant's
+ *     placed on a floor plan;
  *   - for each, a waiter with an OIB, if `BI_DEV_STAFF_PIN` is set. All
  *     have that one PIN.
  *
@@ -128,10 +132,20 @@ export type DemoVenue = {
     address: { street: string; postalCode: string; city: string; country: string };
   };
   cashRegister: { code: string; name: string };
-  /** The venue's tables, area by area, in the order to show them. */
+  /**
+   * The venue's tables, area by area, in the order to show them. A
+   * table with a `shape` and a place (`x`, `y`: percentages of its
+   * area's plan) is put on the floor plan; one without is not placed.
+   */
   floor: ReadonlyArray<{
     area: string;
-    tables: ReadonlyArray<{ label: string; seats: number }>;
+    tables: ReadonlyArray<{
+      label: string;
+      seats: number;
+      shape?: DiningTableShape;
+      x?: number;
+      y?: number;
+    }>;
   }>;
   /** An invented person. The OIB passes the checksum and is plainly made up. */
   waiter: { name: string; oib: string };
@@ -283,25 +297,26 @@ export const DEMO_VENUES: readonly DemoVenue[] = [
     cashRegister: { code: '1', name: 'Restoran' },
     floor: [
       {
+        // Two by the window, four in the middle, the long tables at the back.
         area: 'Sala',
         tables: [
-          { label: '1', seats: 2 },
-          { label: '2', seats: 2 },
-          { label: '3', seats: 4 },
-          { label: '4', seats: 4 },
-          { label: '5', seats: 4 },
-          { label: '6', seats: 4 },
-          { label: '7', seats: 6 },
-          { label: '8', seats: 8 },
+          { label: '1', seats: 2, shape: 'round', x: 14, y: 20 },
+          { label: '2', seats: 2, shape: 'round', x: 14, y: 50 },
+          { label: '3', seats: 4, shape: 'square', x: 40, y: 20 },
+          { label: '4', seats: 4, shape: 'square', x: 40, y: 50 },
+          { label: '5', seats: 4, shape: 'square', x: 66, y: 20 },
+          { label: '6', seats: 4, shape: 'square', x: 66, y: 50 },
+          { label: '7', seats: 6, shape: 'rect', x: 30, y: 82 },
+          { label: '8', seats: 8, shape: 'rect', x: 70, y: 82 },
         ],
       },
       {
         area: 'Terasa',
         tables: [
-          { label: 'T1', seats: 4 },
-          { label: 'T2', seats: 4 },
-          { label: 'T3', seats: 4 },
-          { label: 'T4', seats: 4 },
+          { label: 'T1', seats: 4, shape: 'round', x: 28, y: 30 },
+          { label: 'T2', seats: 4, shape: 'round', x: 72, y: 30 },
+          { label: 'T3', seats: 4, shape: 'round', x: 28, y: 70 },
+          { label: 'T4', seats: 4, shape: 'round', x: 72, y: 70 },
         ],
       },
     ],
@@ -583,7 +598,9 @@ async function seedVenue(
 
   // --- Tables to serve. ----------------------------------------------------
   // Area by area and table by table, each only if it is not there yet.
-  // Nothing is put on a table: the floor starts free.
+  // Nothing is put on a table: the floor starts free. A table the list
+  // gives a place gets it when it is made, and one that exists without a
+  // place is put on the plan; a place someone set is never moved.
   const floorDeps = { businessUnits: businessUnitLookup };
   const areas = await read((tx) =>
     listDiningAreas(tx, unitId, { includeInactive: true }, null, FLOOR_LIST_LIMIT),
@@ -591,7 +608,11 @@ async function seedVenue(
   const tables = await read((tx) =>
     listDiningTables(tx, unitId, { includeInactive: true }, null, FLOOR_LIST_LIMIT),
   );
-  const tableLabels = new Set(tables.diningTables.map((t) => t.label.toLowerCase()));
+  const tablesByLabel = new Map(tables.diningTables.map((t) => [t.label.toLowerCase(), t]));
+  const placeOf = (table: { x?: number; y?: number }) =>
+    table.x === undefined || table.y === undefined
+      ? null
+      : must('table position', parseTablePosition({ x: table.x, y: table.y }));
   for (const [areaIndex, entry] of venue.floor.entries()) {
     let area = areas.diningAreas.find((a) => a.name.toLowerCase() === entry.area.toLowerCase());
     if (area === undefined) {
@@ -609,8 +630,25 @@ async function seedVenue(
     }
     const areaId = area.id;
     let made = 0;
+    let placed = 0;
     for (const [tableIndex, table] of entry.tables.entries()) {
-      if (tableLabels.has(table.label.toLowerCase())) continue;
+      const position = placeOf(table);
+      const existing = tablesByLabel.get(table.label.toLowerCase());
+      if (existing !== undefined) {
+        if (position !== null && existing.position === null && existing.isActive) {
+          must(
+            `placing table "${table.label}"`,
+            await asSystem(() =>
+              updateDiningTable(userDb, floorDeps, unitId, existing.id, {
+                position,
+                ...(table.shape === undefined ? {} : { shape: table.shape }),
+              }),
+            ),
+          );
+          placed += 1;
+        }
+        continue;
+      }
       must(
         `table "${table.label}"`,
         await asSystem(() =>
@@ -620,6 +658,8 @@ async function seedVenue(
             label: table.label,
             seats: table.seats,
             sortOrder: tableIndex,
+            position,
+            ...(table.shape === undefined ? {} : { shape: table.shape }),
           }),
         ),
       );
@@ -627,6 +667,9 @@ async function seedVenue(
     }
     if (made > 0) {
       console.info(`Seed: created ${made} tables in "${area.name}" at "${VENUE}".`);
+    }
+    if (placed > 0) {
+      console.info(`Seed: put ${placed} tables of "${area.name}" at "${VENUE}" on the floor plan.`);
     }
   }
 
