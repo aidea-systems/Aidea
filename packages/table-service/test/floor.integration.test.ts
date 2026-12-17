@@ -16,6 +16,7 @@ import {
   findDiningTableById,
   listDiningAreas,
   listDiningTables,
+  parseTablePosition,
   payTab,
   reactivateDiningArea,
   reactivateDiningTable,
@@ -254,6 +255,90 @@ describe('areas and tables', () => {
     );
     expect(off.isActive).toBe(false);
     expect(off.deactivatedAt).not.toBeNull();
+  });
+});
+
+describe('a table on a floor plan', () => {
+  const at = (x: number, y: number) => must('position', parseTablePosition({ x, y }));
+
+  it('is square and not placed until someone says otherwise', async () => {
+    const created = must('table', await table(v.inside, 'P1', 4));
+    expect([created.shape, created.position]).toEqual(['square', null]);
+
+    const floor = await read((tx) => readFloor(tx, deps(), v.cafe));
+    const onFloor = floor.areas.flatMap((a) => a.tables).find((t) => t.table.id === created.id);
+    expect(onFloor?.table.position).toBeNull();
+  });
+
+  it('is created with a shape and a place, moved, reshaped and taken off the plan', async () => {
+    const created = must(
+      'table',
+      await asA(() =>
+        createDiningTable(userDb, deps(), {
+          businessUnitId: v.cafe,
+          diningAreaId: v.inside,
+          label: 'P2',
+          seats: 6,
+          shape: 'round',
+          position: at(25, 80),
+        }),
+      ),
+    );
+    expect([created.shape, created.position]).toEqual(['round', { x: 25, y: 80 }]);
+
+    // The floor a screen draws carries both.
+    const floor = await read((tx) => readFloor(tx, deps(), v.cafe));
+    const onFloor = floor.areas.flatMap((a) => a.tables).find((t) => t.table.id === created.id);
+    expect([onFloor?.table.shape, onFloor?.table.position]).toEqual(['round', { x: 25, y: 80 }]);
+
+    // The corners of the plan are on it.
+    const moved = must(
+      'moved',
+      await asA(() =>
+        updateDiningTable(userDb, deps(), v.cafe, created.id, { position: at(0, 100) }),
+      ),
+    );
+    expect([moved.shape, moved.position, moved.label]).toEqual(['round', { x: 0, y: 100 }, 'P2']);
+
+    // A change of something else leaves the place alone.
+    const reshaped = must(
+      'reshaped',
+      await asA(() => updateDiningTable(userDb, deps(), v.cafe, created.id, { shape: 'rect' })),
+    );
+    expect([reshaped.shape, reshaped.position]).toEqual(['rect', { x: 0, y: 100 }]);
+
+    const offPlan = must(
+      'off the plan',
+      await asA(() => updateDiningTable(userDb, deps(), v.cafe, created.id, { position: null })),
+    );
+    expect([offPlan.shape, offPlan.position]).toEqual(['rect', null]);
+  });
+
+  it('has no place off the plan, and no half a place', async () => {
+    for (const [x, y, field] of [
+      [-1, 50, 'x'],
+      [50, 101, 'y'],
+      [12.5, 50, 'x'],
+      [50, Number.NaN, 'y'],
+    ] as const) {
+      expect(parseTablePosition({ x, y })).toEqual({
+        kind: 'err',
+        error: { kind: 'InvalidTablePosition', field },
+      });
+    }
+
+    // Written around the application, the database refuses the same.
+    const write = (set: ReturnType<typeof sql>) =>
+      superuserDb.execute(sql`update app.dining_tables set ${set} where id = ${v.table1}`);
+    await expect(write(sql`plan_x = 101, plan_y = 50`)).rejects.toMatchObject({
+      constraint_name: 'dining_tables_plan_position_check',
+    });
+    await expect(write(sql`plan_x = 50, plan_y = null`)).rejects.toMatchObject({
+      constraint_name: 'dining_tables_plan_position_check',
+    });
+    await expect(write(sql`shape = 'oval'`)).rejects.toMatchObject({
+      constraint_name: 'dining_tables_shape_check',
+    });
   });
 });
 

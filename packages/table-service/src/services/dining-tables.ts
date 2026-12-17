@@ -12,7 +12,13 @@ import {
   ok,
 } from '@bi/core';
 import { type Database, type TenantTx, withTenantTx } from '@bi/db';
-import type { DiningTable, UpdatableDiningTableFields } from '../domain/dining-table.js';
+import {
+  DEFAULT_DINING_TABLE_SHAPE,
+  type DiningTable,
+  type DiningTableShape,
+  type TablePosition,
+  type UpdatableDiningTableFields,
+} from '../domain/dining-table.js';
 import { lockDiningAreaById } from '../infrastructure/repositories/dining-area-repository.js';
 import {
   findDiningTableById,
@@ -60,13 +66,19 @@ async function requireActiveArea(
   return ok(null);
 }
 
-/** `label` must already be trimmed. `sortOrder` defaults to 0, `metadata` to `{}`. */
+/**
+ * `label` must already be trimmed. `sortOrder` defaults to 0, `shape`
+ * to square, `metadata` to `{}`. Without a `position` the table is not
+ * on a plan.
+ */
 export type CreateDiningTableInput = {
   businessUnitId: BusinessUnitId;
   diningAreaId: DiningAreaId;
   label: string;
   seats: number;
   sortOrder?: number;
+  shape?: DiningTableShape;
+  position?: TablePosition | null;
   metadata?: Record<string, unknown>;
 };
 
@@ -102,6 +114,8 @@ export async function createDiningTable(
         label: input.label,
         seats: input.seats,
         sortOrder: input.sortOrder ?? 0,
+        shape: input.shape ?? DEFAULT_DINING_TABLE_SHAPE,
+        position: input.position ?? null,
         metadata: input.metadata ?? {},
       });
       return ok(table);
@@ -122,10 +136,10 @@ export type UpdateDiningTableError =
   | { kind: 'DiningTableLabelAlreadyExists'; label: string };
 
 /**
- * Change a table's area, label, seats, order or metadata (ADR 0013).
- * A new area must be an active area of the same unit. A table can be
- * moved and renamed while it has an open tab: the tab is of the table,
- * not of its label.
+ * Change a table's area, label, seats, order, shape, position on the
+ * plan or metadata (ADR 0013). A new area must be an active area of the
+ * same unit. A table can be moved and renamed while it has an open tab:
+ * the tab is of the table, not of its label.
  */
 export async function updateDiningTable(
   db: Database,

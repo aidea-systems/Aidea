@@ -1,7 +1,12 @@
 import type { BusinessUnitId, DiningAreaId, DiningTableId } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import { type SQL, and, count, eq, sql } from 'drizzle-orm';
-import { type DiningTable, rowToDiningTable } from '../../domain/dining-table.js';
+import {
+  type DiningTable,
+  type DiningTableShape,
+  type TablePosition,
+  rowToDiningTable,
+} from '../../domain/dining-table.js';
 import { diningTables } from '../db/tables/dining-tables.js';
 import { MAX_LIST_LIMIT } from './dining-area-repository.js';
 
@@ -12,6 +17,8 @@ export type DiningTableInsertData = {
   label: string;
   seats: number;
   sortOrder: number;
+  shape: DiningTableShape;
+  position: TablePosition | null;
   metadata: Record<string, unknown>;
 };
 
@@ -23,7 +30,11 @@ export async function insertDiningTable(
   tx: TenantTx,
   data: DiningTableInsertData,
 ): Promise<DiningTable> {
-  const inserted = await tx.insert(diningTables).values(data).returning();
+  const { position, ...columns } = data;
+  const inserted = await tx
+    .insert(diningTables)
+    .values({ ...columns, planX: position?.x ?? null, planY: position?.y ?? null })
+    .returning();
   const row = inserted[0];
   if (!row) {
     throw new Error('insertDiningTable: returning() yielded no row');
@@ -76,6 +87,9 @@ export type UpdatableDiningTableRowFields = {
   label?: string;
   seats?: number;
   sortOrder?: number;
+  shape?: DiningTableShape;
+  /** `null` takes the table off the plan. */
+  position?: TablePosition | null;
   metadata?: Record<string, unknown>;
 };
 
@@ -90,6 +104,11 @@ export async function updateDiningTableFields(
   if (fields.label !== undefined) set.label = fields.label;
   if (fields.seats !== undefined) set.seats = fields.seats;
   if (fields.sortOrder !== undefined) set.sortOrder = fields.sortOrder;
+  if (fields.shape !== undefined) set.shape = fields.shape;
+  if (fields.position !== undefined) {
+    set.planX = fields.position?.x ?? null;
+    set.planY = fields.position?.y ?? null;
+  }
   if (fields.metadata !== undefined) set.metadata = fields.metadata;
 
   if (Object.keys(set).length === 0) return;

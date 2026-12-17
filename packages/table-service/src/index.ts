@@ -22,9 +22,18 @@ export {
   type UpdatableDiningAreaFields,
 } from './domain/dining-area.js';
 export {
+  DEFAULT_DINING_TABLE_SHAPE,
   DINING_TABLE_LABEL_MAX_LENGTH,
   DINING_TABLE_SEATS_MAX,
+  DINING_TABLE_SHAPES,
+  TABLE_POSITION_MAX,
   type DiningTable,
+  type DiningTableShape,
+  type InvalidDiningTableShapeError,
+  type InvalidTablePositionError,
+  type TablePosition,
+  parseDiningTableShape,
+  parseTablePosition,
   type UpdatableDiningTableFields,
 } from './domain/dining-table.js';
 export {
