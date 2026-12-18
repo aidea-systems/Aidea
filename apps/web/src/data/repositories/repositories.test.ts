@@ -376,8 +376,8 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    // A hotel's Today is its accommodation's, and its Tasks have a switch of their own. A cafe's Analytics goes with its till.
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['analytics', 'home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'tasks', 'home'] })
+    // A hotel's Today is its accommodation's, and its Tasks and Maintenance have a switch of their own. A cafe's Analytics goes with its till.
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['analytics', 'home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'tasks', 'maintenance', 'home'] })
   })
 
   it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant, whose Today and Analytics follow its till', () => {
@@ -394,9 +394,9 @@ describe('a home screen that needs a backend module', () => {
         ['restaurant', 'restaurant'],
       ]),
     )
-    // No table service among them either, so the restaurant's Floor is off too; no tasks, so the hotel's Tasks are.
-    // Tasks are never listed for the restaurant, where the screen has not moved.
-    expect(disabled).toEqual({ hotel: ['menu', 'tasks'], restaurant: ['analytics', 'floor', 'home'] })
+    // No table service among them either, so the restaurant's Floor is off too; no tasks, so the hotel's Tasks and Maintenance are.
+    // Neither is ever listed for the restaurant, where the screens have not moved.
+    expect(disabled).toEqual({ hotel: ['menu', 'tasks', 'maintenance'], restaurant: ['analytics', 'floor', 'home'] })
   })
 })
 

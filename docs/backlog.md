@@ -1157,11 +1157,11 @@ adapter.
 
 ### Accommodation: a clean has no checklist, uses nothing, and finds nothing but a note
 
-**Why it's here.** Left out of the first step of housekeeping on 2026-12-14. The frontend's task has a checklist (Tasks and checklists), a room standard and what the clean used (Room standards, Linen, inventory), and beside the board a lost-and-found register and maintenance faults. Here a finished clean carries an optional note and nothing else; a note is not a maintenance request and nobody is told of it.
+**Why it's here.** Left out of the first step of housekeeping on 2026-12-14. The frontend's task has a checklist (Tasks and checklists), a room standard and what the clean used (Room standards, Linen, inventory), and beside the board a lost-and-found register and maintenance faults. Here a finished clean carries an optional note and nothing else; a note is not a maintenance request and nobody is told of it. Since 2026-12-18 a housekeeper can report a fault from the room being cleaned ("Report an issue"), which is a task for maintenance; the note itself is still only a note.
 
 **What it'd take.** Each has its own data to decide first: checklists are a shared module of the frontend; consumables need an inventory; maintenance is a module of its own. Lost and found is self-contained and small.
 
-**Cost of not fixing.** A broken lamp reported by a clean is a line in the task's drawer. Nothing counts what cleaning uses.
+**Cost of not fixing.** A broken lamp written into a clean's note, and not reported as an issue, is a line in the task's drawer. Nothing counts what cleaning uses.
 
 **Trigger.** The frontend's Tasks and checklists, Inventory or Maintenance; or a hotel that asks for lost and found.
 
@@ -1388,13 +1388,13 @@ adapter.
 
 ### Tasks: a person's department comes from their role
 
-**Why it's here.** Decided with the user on 2026-12-18 for the first demonstration (ADR 0028, decision 5). A staff record has no department, so `apps/api/src/access.ts` says which departments a role works in (`housekeeping`, `front-office`). A manager's role works in none. Someone who cleans and also carries luggage cannot be in two departments unless they hold two roles.
+**Why it's here.** Decided with the user on 2026-12-18 for the first demonstration (ADR 0028, decision 5). A staff record has no department, so `apps/api/src/access.ts` says which departments a role works in (`housekeeping`, `front-office`, and since the faults of 2026-12-18 `maintenance`). A manager's role works in none. Someone who cleans and also carries luggage cannot be in two departments unless they hold two roles.
 
 **What it'd take.** A department on the staff member's assignment to a venue (an `org` migration), set on the Employees screen, which brings back the column the original has; `departmentsAtUnit` then reads the staff member instead of the roles, and the role map goes. Replace, not keep beside.
 
-**Cost of not fixing.** Departments exist only for the two roles that have one. A maintenance technician has no role yet at all.
+**Cost of not fixing.** Departments exist only for the three roles that have one, and a department needs a role of its own before anyone can work in it: the technician's role, `maintenance`, was added for exactly that (ADR 0026, amendment of 2026-12-18), and a kitchen or a bar would need the same.
 
-**Trigger.** Maintenance (its technicians need a department and a role); or the Employees screen gaining departments.
+**Trigger.** A fourth department that needs people (room service to the kitchen is the likely one); or the Employees screen gaining departments.
 
 ---
 
@@ -1446,6 +1446,30 @@ adapter.
 
 ---
 
+### Tasks: a fault is a task, with nothing of a repair shop's
+
+**Why it's here.** Chosen on 2026-12-18 (ADR 0028, "Faults"; the user left the choice open with "do as you think is best"). A fault is a task for the maintenance department, with a priority that sets when it is due. So the frontend's work order is here without its number, its "Waiting for parts" status, the piece of equipment it is for, what it cost and its preventive kind, and the equipment register (code labels, service dates) did not move at all. A fault carries no photo. The four due times (4 hours, 24 hours, 3 days, 7 days) are the frontend's numbers, not a hotel's.
+
+**What it'd take.** Each is its own decision. "Waiting for parts" is a status every task would gain or a note on the task; a number needs a counter per venue; equipment is a register of its own (an entity, a screen, and a link kind in `task-subjects.ts`); cost touches the ledger and is strict work; a photo needs somewhere to keep files, which nothing here has yet. The due times become a venue's setting.
+
+**Cost of not fixing.** A technician who waits for a part leaves the fault "in progress" and overdue. Nobody can ask what the lift has cost this year. A hotel that works to its own response times sees ours.
+
+**Trigger.** What the head of reception says on 2026-12-21 about how faults were followed in the staff-task tool; or the first hotel with a technical service that plans preventive work.
+
+---
+
+### Tasks: a fault and its room know nothing of each other
+
+**Why it's here.** Chosen on 2026-12-18 (ADR 0028, "Faults"). Reporting a fault changes nothing about the room, and finishing one does not return a room to service: `tasks` and `accommodation` do not depend on each other, and whether a room can still be sold with a dripping tap is the reception's call. The screens carry the connection instead: a work order links to its room, and the room's out-of-order form then starts with the fault's title as the reason. A room out of order does not name the fault that put it there, and a fault finished while its room is still out of order tells nobody.
+
+**What it'd take.** Without the event bus: the room's drawer could say "1 fault still open" beside "Return to service", and a finished fault's drawer could say that its room is still out of order. With it: `tasks` publishes "fault done" and the reception gets a line. An urgent fault taking the room out of order by itself was considered and left out, because it would move reservations without anyone deciding to.
+
+**Cost of not fixing.** A repaired room stays out of order until someone at the reception notices; a room sold with a fault nobody at the desk looked at.
+
+**Trigger.** The first hotel that says how its reception learns a repair is done; or the event bus.
+
+---
+
 ### Web app: Tasks is the hotel's only, and three of its four tabs are missing
 
 **Why it's here.** Moved on 2026-12-18 trimmed. The original's Tasks has tabs for checklists, incidents and the shift handover, and cards for two of them; none has a backend. The screen is connected for the hotel alone, and the `tasks` switch is offered only there, because nobody has looked at it with a cafe's or a restaurant's configuration. The guest is not told that a request is done; the reception sees it and says so.
@@ -1454,7 +1478,7 @@ adapter.
 
 **Cost of not fixing.** A reception's handover stays on paper.
 
-**Trigger.** Agreed as the next pieces before the meeting of 2026-12-21: faults (maintenance), then handover notes.
+**Trigger.** Agreed as the next pieces before the meeting of 2026-12-21: faults (maintenance; done 2026-12-18, see the two entries below), then handover notes.
 
 ---
 

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Sparkles } from 'lucide-react'
+import { Ban, Sparkles, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
@@ -16,6 +16,7 @@ import { Textarea } from '@/design/ui/textarea'
 import { getRoom, listRooms, markRoomClean, returnRoomToService, setRoomOutOfOrder, type RoomDetailView, type RoomView } from '@/data/repositories'
 import { Field, FormDialog, Panel, actionMessage, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
+import { ReportIssue, RoomFaults } from '../components/Faults'
 import { Requests } from '../components/Requests'
 import { RESERVATION_STATUS, ROOM_STATUS, ROOM_STATUSES } from '../lib/labels'
 
@@ -158,9 +159,14 @@ function RoomTile({ room, selected, onOpen }: { room: RoomView; selected: boolea
 }
 
 function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () => void }) {
-  const { unitId, may, sees } = useUnit()
+  const { unitId, may, sees, linkTo } = useUnit()
   const queryClient = useQueryClient()
   const [closing, setClosing] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  // A fault opened from Maintenance or Tasks brings itself as the reason, should the room have to go out of order for it.
+  const [fault] = useRecordParam('fault')
+  // Faults are tasks: reported and read only where the reader has Tasks and they are switched on.
+  const faultsHere = linkTo('tasks') !== null
   const query = useQuery({ queryKey: ['unit', unitId, 'hotel-room', roomId], queryFn: () => getRoom(unitId, roomId ?? ''), enabled: roomId !== null, retry: false })
   const room = query.data
   const status = room ? ROOM_STATUS[room.status] : undefined
@@ -207,12 +213,20 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
                   { label: 'Next arrival', value: room.nextArrival ? `${names ? room.nextArrival.guestName : 'A guest'}, ${formatDate(room.nextArrival.arrival)}` : 'None booked' },
                 ]}
               />
-              {/* Not in the original: what was asked for this room. With a guest in it, a request is theirs and stays with their stay. */}
+              {/* Not in the original: what was asked for this room. With a guest in it, a request is theirs and stays with their stay. Its faults are on the Maintenance tab. */}
               <Requests room={{ id: room.id, number: room.number }} {...(room.guest ? { reservationId: room.guest.reservationId } : {})} aboutRoom canAsk={room.status !== 'out-of-order'} />
             </div>
           ) : undefined
         }
-        tabs={room ? [{ id: 'stays', label: 'Stays', content: <Stays room={room} names={names} /> }] : undefined}
+        tabs={
+          room
+            ? [
+                { id: 'stays', label: 'Stays', content: <Stays room={room} names={names} /> },
+                // The original's Maintenance tab: the faults reported for this room.
+                ...(faultsHere ? [{ id: 'maintenance', label: 'Maintenance', content: <RoomFaults room={{ id: room.id, number: room.number }} /> }] : []),
+              ]
+            : undefined
+        }
         actions={
           room && canEdit ? (
             <div className="flex flex-wrap gap-2">
@@ -233,11 +247,18 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
                   Set out of order
                 </Button>
               ) : null}
+              {faultsHere ? (
+                <Button variant="outline" onClick={() => setReporting(true)} className="max-md:h-11 max-md:flex-1">
+                  <Wrench aria-hidden />
+                  Report a fault
+                </Button>
+              ) : null}
             </div>
           ) : undefined
         }
       />
-      {room && canEdit ? <OutOfOrder key={room.id} room={room} open={closing} onOpenChange={setClosing} /> : null}
+      {room && canEdit ? <OutOfOrder key={`${room.id}:${fault ?? ''}`} room={room} open={closing} defaultReason={fault ?? ''} onOpenChange={setClosing} /> : null}
+      {room && canEdit && faultsHere ? <ReportIssue key={room.id} room={{ id: room.id, number: room.number }} open={reporting} onOpenChange={setReporting} /> : null}
     </>
   )
 }
@@ -276,10 +297,11 @@ function Stays({ room, names }: { room: RoomDetailView; names: boolean }) {
 
 const outSchema = z.object({ reason: z.string().trim().min(3, 'Say why the room cannot be sold.').max(120, 'Keep it under 120 characters.') })
 
-function OutOfOrder({ room, open, onOpenChange }: { room: RoomView; open: boolean; onOpenChange: (open: boolean) => void }) {
+function OutOfOrder({ room, open, defaultReason = '', onOpenChange }: { room: RoomView; open: boolean; defaultReason?: string; onOpenChange: (open: boolean) => void }) {
   const { unitId } = useUnit()
   const queryClient = useQueryClient()
-  const form = useForm<z.infer<typeof outSchema>>({ resolver: zodResolver(outSchema), defaultValues: { reason: '' } })
+  // The reason is at most 120 characters; a fault's title is shorter.
+  const form = useForm<z.infer<typeof outSchema>>({ resolver: zodResolver(outSchema), defaultValues: { reason: defaultReason.slice(0, 120) } })
   return (
     <FormDialog
       open={open}

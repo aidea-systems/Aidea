@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { ArrowLeft, CircleCheck, Play, SprayCan } from 'lucide-react'
+import { ArrowLeft, CircleCheck, Play, SprayCan, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -24,6 +24,8 @@ import {
   type HousekeepingTaskView,
 } from '@/data/repositories'
 import { ModuleTabs, Panel, SelectField, actionMessage, countOf, define, loadError, percentOrDash, statusOf, useRecordParam, useUnit } from '@/modules/shared'
+
+import { ReportIssue } from '../components/Faults'
 
 import { ROOM_STATUS, TASK_STATUS, TASK_STATUSES, TASK_TYPE } from '../lib/labels'
 
@@ -358,9 +360,9 @@ function Workload({ board }: { board: UseQueryResult<HousekeepingBoardView> }) {
 /**
  * The original's "My rooms", trimmed to what this system records: no
  * checklist and no consumables, so a room is started and then marked as
- * cleaned, with a line for anything the clean found; no "Report an issue"
- * (there is no Maintenance) and no "Found an item" (no lost and found).
- * Every clean is a departure clean.
+ * cleaned, with a line for anything the clean found. "Report an issue" is
+ * as built: a fault in the room goes to maintenance (ADR 0028, "Faults").
+ * No "Found an item" (no lost and found). Every clean is a departure clean.
  */
 function MyRooms() {
   const { unitId, unitName } = useUnit()
@@ -455,9 +457,12 @@ function MyRoom({ task, onOpen }: { task: HousekeepingTaskView; onOpen: () => vo
 
 /** One room: start, then cleaned, with anything the clean found. */
 function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: HousekeepingTaskView | undefined; onOpen: (id: string | null) => void }) {
-  const { unitId } = useUnit()
+  const { unitId, linkTo } = useUnit()
   const queryClient = useQueryClient()
   const [issue, setIssue] = useState('')
+  const [reporting, setReporting] = useState(false)
+  // A fault is a task for maintenance: reported only where tasks are switched on for the property.
+  const canReport = linkTo('tasks') !== null
   // The room's state moves with the task: Rooms and the front desk read it again too.
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
   const start = useMutation({ mutationFn: () => startMyRoom(unitId, task.id), onSuccess: refresh, onError: (error) => toast.error(actionMessage(error)) })
@@ -521,6 +526,16 @@ function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: Ho
           </>
         )}
       </div>
+      {canReport ? (
+        <>
+          <Button variant="outline" onClick={() => setReporting(true)} className="h-11 w-full">
+            <TriangleAlert aria-hidden />
+            Report an issue
+          </Button>
+          {/* What was reported is also noted on the clean, as in the original, unless something is written there already. */}
+          <ReportIssue room={{ id: task.roomId, number: task.roomNumber }} open={reporting} cleaning onOpenChange={setReporting} onReported={(title) => setIssue((written) => written || title)} />
+        </>
+      ) : null}
     </div>
   )
 }

@@ -58,7 +58,8 @@ export function Requests({ room, reservationId, aboutRoom = false, canAsk }: { r
   const now = demoNow()
   const toDo = (task: TaskView) => task.status === 'open' || task.status === 'in-progress'
   const over = (task: TaskView) => (task.completedAt ?? task.cancelledAt ?? task.dueAt).getTime()
-  const shown = (query.data ?? []).filter((task) => !ofRoom || toDo(task) || now.getTime() - over(task) < KEPT_MS)
+  // A fault is a task about the room too; it has a list of its own (the room's Maintenance tab).
+  const shown = (query.data ?? []).filter((task) => task.source !== 'maintenance' && (!ofRoom || toDo(task) || now.getTime() - over(task) < KEPT_MS))
   const open = shown.filter(toDo)
 
   return (

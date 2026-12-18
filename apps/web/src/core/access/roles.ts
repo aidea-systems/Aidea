@@ -82,6 +82,18 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     landing: ['housekeeping'],
   },
   {
+    // Not a role of the original: a technician (apps/api, ADR 0026, amendment of 2026-12-18). Their own tasks
+    // and the faults reported to maintenance, which are tasks; nothing else of the property.
+    id: 'maintenance',
+    label: 'Maintenance',
+    kind: 'industry',
+    summary: 'Own tasks and the faults reported to maintenance, on a phone.',
+    modules: ['tasks'],
+    categories: ['operational'],
+    actions: ['view', 'edit'],
+    landing: ['tasks'],
+  },
+  {
     // Not a role of the original: the account a till's tablet is signed in with (apps/api, ADR 0026).
     // It includes no screen of this app; it is listed so that Administration can name and describe it.
     // No action at all: with one, the access rules would let it open the unit it is granted at.

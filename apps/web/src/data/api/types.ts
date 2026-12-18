@@ -641,7 +641,7 @@ export interface TaskResponse {
   title: string
   detail: string | null
   department: string
-  priority: 'low' | 'normal' | 'high'
+  priority: 'low' | 'normal' | 'high' | 'urgent'
   source: string
   templateId: string | null
   status: 'open' | 'in-progress' | 'done' | 'cancelled'
@@ -675,5 +675,5 @@ export interface MyTasksResponse {
 
 /** GET .../tasks/templates: the kinds of request a venue offers. */
 export interface TaskTemplatesResponse {
-  templates: { id: string; title: string; department: string; priority: 'low' | 'normal' | 'high'; dueInMinutes: number; sortOrder: number }[]
+  templates: { id: string; title: string; department: string; priority: 'low' | 'normal' | 'high' | 'urgent'; dueInMinutes: number; sortOrder: number }[]
 }

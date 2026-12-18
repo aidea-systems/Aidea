@@ -3,6 +3,7 @@ import type { MyTasksResponse, TaskResponse, TaskTemplatesResponse, TasksRespons
 
 import { getMyStaffMember } from './desk'
 import { withSentences } from './errors'
+import { listRooms } from './hotel'
 
 /**
  * The Tasks screen (spec 8.3) and a hotel's requests, on the tasks of the
@@ -51,8 +52,8 @@ export interface TaskView {
   createdAt: Date
   dueAt: Date
   status: 'open' | 'in-progress' | 'done' | 'cancelled'
-  priority: 'low' | 'normal' | 'high'
-  /** `guest-request` is a task someone added because a guest asked. */
+  priority: 'low' | 'normal' | 'high' | 'urgent'
+  /** `guest-request` is a task someone added because a guest asked; `maintenance` is a fault someone reported. */
   source: string
   completedAt?: Date
   cancelledAt?: Date
@@ -222,3 +223,46 @@ export async function assignTask(unitId: string, taskId: string, staffMemberId: 
 export async function cancelTask(unitId: string, taskId: string, reason: string): Promise<TaskView> {
   return viewOfAnswer(await withSentences(() => apiPost<TaskResponse>(`${taskPath(unitId, taskId)}/cancel`, { reason }), REFUSALS))
 }
+
+/**
+ * Faults: what is broken and waits for maintenance (apps/api, ADR 0028,
+ * "Faults"). A fault is a task for the maintenance department, so the view
+ * is a task's; the Maintenance screen calls it a work order.
+ */
+
+/** How long maintenance has for a fault, by its priority. The server's rule (packages/tasks), repeated for a form's hint. */
+export const FAULT_DUE_HINT = 'Urgent is due in 4 hours, high in a day, normal in 3 days, low in a week.'
+
+/** A venue's faults: those still to do, the soonest due first, then those closed in the last seven days. */
+export async function listFaults(unitId: string): Promise<TaskView[]> {
+  const [answer, me] = await Promise.all([apiGet<TasksResponse>(`${base(unitId)}/tasks?source=maintenance`), getMyStaffMember()])
+  const asOf = new Date()
+  return answer.tasks.map((task) => taskViewOf(task, asOf, me?.staffMemberId ?? null))
+}
+
+/**
+ * Reports a fault, in a room or nowhere in particular. Anyone on the floor
+ * may: it asks its own permission, not the one for adding tasks.
+ * `clientRequestId` is made once per opened form.
+ */
+export async function reportFault(input: { unitId: string; clientRequestId: string; title: string; detail?: string; priority: TaskView['priority']; roomId?: string }): Promise<TaskView> {
+  const task = await withSentences(
+    () =>
+      apiPost<TaskResponse>(`${base(input.unitId)}/faults`, {
+        clientRequestId: input.clientRequestId,
+        title: input.title,
+        priority: input.priority,
+        ...(input.detail === undefined || input.detail === '' ? {} : { detail: input.detail }),
+        ...(input.roomId === undefined ? {} : { about: [{ kind: 'room', id: input.roomId }] }),
+      }),
+    REFUSALS,
+  )
+  return viewOfAnswer(task)
+}
+
+/** The rooms a fault can be reported against, by number. For a form that asks which room. */
+export async function listMaintenanceRooms(unitId: string): Promise<{ id: string; number: string; floor: number }[]> {
+  const rooms = await listRooms(unitId)
+  return rooms.map((room) => ({ id: room.id, number: room.number, floor: room.floor })).sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))
+}
+

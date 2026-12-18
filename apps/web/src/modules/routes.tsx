@@ -5,6 +5,7 @@ import type { ModuleConfig } from '@/core/packs'
 import { taskDepartmentsOf } from '@/data/repositories'
 
 import { Analytics } from './analytics/Analytics'
+import { Maintenance } from './maintenance/Maintenance'
 import { Tasks } from './tasks/Tasks'
 import { Employees } from './team/Employees'
 
@@ -20,8 +21,10 @@ import { Employees } from './team/Employees'
  *
  * Tasks gets two things beside its own configuration, because this is the
  * one place that sees the whole of a pack's: the departments a task can go
- * to (the pack's own, under Team) and the pack's word for the place a task
- * is for (a hotel's "Room", which Maintenance is configured with).
+ * to (the pack's own, under Team) and the place a task is for: the pack's
+ * word for it (a hotel's "Room", which Maintenance is configured with) and
+ * the screen it opens on. A pack that ties faults to rooms has its rooms on
+ * a screen at "rooms".
  */
 export function moduleRoutes(config: ModuleConfig): RouteObject[] {
   const routes: RouteObject[] = []
@@ -29,7 +32,9 @@ export function moduleRoutes(config: ModuleConfig): RouteObject[] {
   if (config.team) routes.push({ path: 'team', element: <Employees /> })
   if (config.tasks) {
     const departments = taskDepartmentsOf((config.team?.departments ?? []).map((department) => department.name))
-    routes.push({ path: 'tasks', element: <Tasks config={config.tasks} departments={departments} placeLabel={config.maintenance?.roomLink?.label} /> })
+    const room = config.maintenance?.roomLink
+    routes.push({ path: 'tasks', element: <Tasks config={config.tasks} departments={departments} {...(room ? { place: { label: room.label, path: 'rooms' } } : {})} /> })
   }
+  if (config.maintenance) routes.push({ path: 'maintenance', element: <Maintenance config={config.maintenance} /> })
   return routes
 }
