@@ -106,6 +106,13 @@ const ACCOUNTS: readonly {
     at: 'Hotel Dunav',
     staff: 'Jasna (demo)',
   },
+  {
+    tag: 'maintenance',
+    name: 'Stjepan (demo)',
+    role: 'maintenance',
+    at: 'Hotel Dunav',
+    staff: 'Stjepan (demo)',
+  },
   { tag: 'till', name: 'Till at Caffe bar Centar', role: 'till-device', at: 'Caffe bar Centar' },
 ];
 
@@ -292,10 +299,16 @@ async function main(): Promise<void> {
     new Date(),
   );
 
-  // The hotel's kinds of request and a handful of requests around now,
-  // after the stays were walked forward: a request is for a guest who
-  // is in the house.
-  await seedTasksDemo(userDb, tenantId, await unitIdsByName(userDb, tenantId), new Date());
+  // The hotel's kinds of request, a handful of requests around now, a
+  // technician and two faults, after the stays were walked forward: a
+  // request is for a guest who is in the house.
+  await seedTasksDemo(
+    userDb,
+    tenantId,
+    await unitIdsByName(userDb, tenantId),
+    process.env.BI_DEV_STAFF_PIN,
+    new Date(),
+  );
 
   // Who may sign in, and what each may do (ADR 0026). The account in
   // .env is the owner. Three more stand for the people and the device
