@@ -5,6 +5,7 @@ import { type ModuleMigrations, orderModuleMigrations } from '@bi/db';
 import { financialMigrations, financialModule } from '@bi/financial';
 import { type Preset, orgMigrations, orgModule, validatePresets } from '@bi/org';
 import { tableServiceMigrations, tableServiceModule } from '@bi/table-service';
+import { tasksMigrations, tasksModule } from '@bi/tasks';
 import { tillMigrations, tillModule } from '@bi/till';
 
 /**
@@ -23,6 +24,7 @@ export const moduleRegistry = createModuleRegistry([
   tillModule,
   tableServiceModule,
   accommodationModule,
+  tasksModule,
 ]);
 
 /** Every module's migrations, in dependency order, for `pnpm db:migrate`. */
@@ -33,6 +35,7 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
   tillMigrations,
   tableServiceMigrations,
   accommodationMigrations,
+  tasksMigrations,
 ]);
 
 /**
@@ -50,7 +53,10 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * and starts with `accommodation`, and with `till` and `catalog`
  * because a guest's invoice is a receipt of the till, issued at the
  * reception's own register (ADR 0025); its bar and its restaurant are
- * outlets, venues of their own with presets of their own. The presets
+ * outlets, venues of their own with presets of their own. A hotel
+ * also starts with `tasks`: a guest's request goes from the reception
+ * to housekeeping as a task (ADR 0028). The other industries gain it
+ * when their Tasks screen is connected. The presets
  * grow as more modules are built. A unit created before a module was added to its
  * preset does not gain it by itself; it is switched on for that unit.
  *
@@ -59,7 +65,7 @@ export const moduleMigrations: readonly ModuleMigrations[] = orderModuleMigratio
  * preset, throws, so the process refuses to boot.
  */
 export const presets: readonly Preset[] = [
-  { key: 'hotel', name: 'Hotel', modules: ['catalog', 'till', 'accommodation'] },
+  { key: 'hotel', name: 'Hotel', modules: ['catalog', 'till', 'accommodation', 'tasks'] },
   { key: 'cafe', name: 'Cafe', modules: ['catalog', 'till', 'table-service'] },
   { key: 'restaurant', name: 'Restaurant', modules: ['catalog', 'till', 'table-service'] },
   { key: 'nightclub', name: 'Night club', modules: ['catalog', 'till'] },

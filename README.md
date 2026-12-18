@@ -150,6 +150,7 @@ pnpm db:seed
 - `packages/till-api` - the till module's public interface for other modules: having a receipt issued inside the caller's own transaction.
 - `packages/table-service` - table-service module: a venue's tables, and what each has ordered until it pays. Switchable per business unit. See `docs/modules/table-service.md` and `docs/adr/0023`.
 - `packages/accommodation` - accommodation module: a hotel's room types, rooms, rate plans and reservations, each reservation holding a room; checking guests in and out, the state of each room and the housekeeping tasks that clean it, the guest's bill, paying it at departure and cancelling an invoice: the invoice is a receipt of the till, issued at the reception's own register, and so is its cancellation. Switchable per business unit; depends on `till`. See `docs/modules/accommodation.md`, `docs/adr/0024` and `docs/adr/0025`.
+- `packages/tasks` - tasks module: work for the departments of a venue, from asked to done; at a hotel, a guest's request said once at the reception and on housekeeping's list. A task can be about a room or a stay without the module knowing either. Switchable per business unit. See `docs/modules/tasks.md` and `docs/adr/0028`.
 - `supabase/` - Supabase CLI configuration and Auth/Storage/Realtime settings.
 - `docs/` - architecture, domain model, ADRs, runbooks.
 

@@ -590,7 +590,7 @@ describe('modules and presets with the real registry', () => {
   // preset grows.
   type Modules = { modules: { key: string; alwaysOn: boolean; enabled: boolean }[] };
 
-  it('switches on the preset of the industry: catalog, till and table service for a cafe; catalog, till and accommodation for a hotel', async () => {
+  it('switches on the preset of the industry: catalog, till and table service for a cafe; catalog, till, accommodation and tasks for a hotel', async () => {
     const le = await legalEntity(tokenA, 'A d.o.o.', OIB_1);
     const cafe = await unit(tokenA, le, 'Caffe bar Centar', { industry: 'cafe' });
     const hotel = await unit(tokenA, le, 'Hotel Dunav', { industry: 'hotel' });
@@ -604,6 +604,7 @@ describe('modules and presets with the real registry', () => {
       { key: 'till', alwaysOn: false, enabled: true },
       { key: 'table-service', alwaysOn: false, enabled: true },
       { key: 'accommodation', alwaysOn: false, enabled: false },
+      { key: 'tasks', alwaysOn: false, enabled: false },
     ]);
 
     const ofHotel = await send<Modules>('GET', tokenA, `/v1/business-units/${hotel.id}/modules`);
@@ -615,6 +616,8 @@ describe('modules and presets with the real registry', () => {
       { key: 'till', alwaysOn: false, enabled: true },
       { key: 'table-service', alwaysOn: false, enabled: false },
       { key: 'accommodation', alwaysOn: false, enabled: true },
+      // A guest's request goes to housekeeping as a task (ADR 0028).
+      { key: 'tasks', alwaysOn: false, enabled: true },
     ]);
   });
 
@@ -622,7 +625,7 @@ describe('modules and presets with the real registry', () => {
     const res = await send<{ presets: unknown[] }>('GET', tokenA, '/v1/presets');
     expect(res.status).toBe(200);
     expect(res.body.presets).toMatchObject([
-      { key: 'hotel', modules: ['catalog', 'till', 'accommodation'] },
+      { key: 'hotel', modules: ['catalog', 'till', 'accommodation', 'tasks'] },
       { key: 'cafe', modules: ['catalog', 'till', 'table-service'] },
       { key: 'restaurant', modules: ['catalog', 'till', 'table-service'] },
       { key: 'nightclub', modules: ['catalog', 'till'] },

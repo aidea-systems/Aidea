@@ -53,6 +53,9 @@ importers:
       '@bi/table-service':
         specifier: workspace:*
         version: link:../../packages/table-service
+      '@bi/tasks':
+        specifier: workspace:*
+        version: link:../../packages/tasks
       '@bi/till':
         specifier: workspace:*
         version: link:../../packages/till
@@ -515,6 +518,37 @@ importers:
       '@bi/till':
         specifier: workspace:*
         version: link:../till
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.19.17
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.0
+        version: 2.1.9(@types/node@22.19.17)(lightningcss@1.33.0)
+
+  packages/tasks:
+    dependencies:
+      '@bi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@bi/db':
+        specifier: workspace:*
+        version: link:../db
+      '@bi/org-api':
+        specifier: workspace:*
+        version: link:../org-api
+      drizzle-orm:
+        specifier: ^0.36.0
+        version: 0.36.4(@types/react@19.3.3)(postgres@3.4.9)(react@19.3.1)
+    devDependencies:
+      '@bi/financial':
+        specifier: workspace:*
+        version: link:../financial
+      '@bi/org':
+        specifier: workspace:*
+        version: link:../org
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.17
@@ -1563,9 +1597,6 @@ packages:
   '@jridgewell/resolve-uri@3.1.3':
     resolution: {integrity: sha512-lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g==}
     engines: {node: '>=6.0.0'}
-
-  '@jridgewell/sourcemap-codec@1.5.5':
-    resolution: {integrity: sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og==}
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -5937,7 +5968,7 @@ snapshots:
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
       '@jridgewell/trace-mapping': 0.3.31
 
   '@jridgewell/remapping@2.3.5':
@@ -5947,14 +5978,12 @@ snapshots:
 
   '@jridgewell/resolve-uri@3.1.3': {}
 
-  '@jridgewell/sourcemap-codec@1.5.5': {}
-
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
   '@jridgewell/trace-mapping@0.3.31':
     dependencies:
       '@jridgewell/resolve-uri': 3.1.3
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.6.0
 
   '@modelcontextprotocol/core@2.4.0':
     dependencies:

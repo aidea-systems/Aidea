@@ -371,7 +371,7 @@ Conventional Commits with module scope:
 - `chore(infra): bump supabase CLI to 1.227.0`
 - `refactor(api): extract lifecycle endpoint helper`
 
-**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `org`, `org-api`, `catalog`, `catalog-api`, `till`, `till-api`, `table-service`, `accommodation`, `api`, `web`, `till-app`, `docs`, `infra`, `deps`, `release` (`till` is the module in `packages/till`; `till-app` is the tablet app in `apps/till`). A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
+**Allowed scopes:** `core`, `db`, `financial`, `financial-api`, `inventory`, `org`, `org-api`, `catalog`, `catalog-api`, `till`, `till-api`, `table-service`, `accommodation`, `tasks`, `api`, `web`, `till-app`, `docs`, `infra`, `deps`, `release` (`till` is the module in `packages/till`; `till-app` is the tablet app in `apps/till`). A new module's scope is added to this list and to `commitlint.config.mjs` in the commit that creates its package.
 
 **Allowed types:** `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `style`, `revert`.
 
@@ -416,6 +416,7 @@ When a decision about one of these areas comes up, consult the ADR first:
 | 0025 | Accommodation: the guest's bill, and who issues a hotel's invoice |
 | 0026 | Roles: who may do what, and where |
 | 0027 | Accommodation: the guests of a stay, their tourist tax, and reporting them |
+| 0028 | Tasks, and how a task names what it is about |
 
 ---
 
