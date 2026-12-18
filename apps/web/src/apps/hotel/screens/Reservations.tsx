@@ -14,6 +14,7 @@ import { changeReservationRoom, getHotelBookingOptions, getHotelReservation, get
 import { ModuleTabs, actionMessage, countOf, loadError, statusOf, statusOfAll, useRecordParam, useUnit } from '@/modules/shared'
 
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
+import { Requests } from '../components/Requests'
 import { StayGuests } from '../components/StayGuests'
 import { DATE_PARAM, RESERVATION_PATH, RESERVATION_STATUS, RESERVATION_STATUSES, RESERVATION_TRANSITIONS, ROOM_STATUS, dayLabel, guestsOf } from '../lib/labels'
 
@@ -312,6 +313,10 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
               canTransition={allowed}
             />
             {canEdit && holdsRoom ? <ChangeRoom key={`${reservation.id}:${reservation.roomId}`} reservation={reservation} /> : null}
+            {/* Not in the original: what the guest asked for, said once here and sent to the department it belongs to. */}
+            {reservation.status === 'cancelled' || reservation.status === 'no-show' ? null : (
+              <Requests room={{ id: reservation.roomId, number: reservation.roomNumber }} reservationId={reservation.id} canAsk={holdsRoom} />
+            )}
             {/* Not in the original: who actually stays, for the report the law asks and the tourist tax per person. */}
             {reservation.status === 'cancelled' || reservation.status === 'no-show' ? null : <StayGuests reservationId={reservation.id} canEdit={canEdit} />}
           </div>

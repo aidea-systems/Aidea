@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, SalesResponse, StayGuestResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
+import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, SalesResponse, StayGuestResponse, TaskResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
@@ -11,6 +11,7 @@ import { businessDayOf, organizationDetailOf, organizationViewOf } from './organ
 import { floorPlanViewOf, rowsLayout, tableBillViewOf } from './restaurant'
 import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, servicePeriodsOfDay, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
+import { taskDepartmentsOf, taskViewOf } from './tasks'
 import { personaOf, userAccountViewOf, usersViewOf } from './users'
 
 /**
@@ -375,8 +376,8 @@ describe('a home screen that needs a backend module', () => {
         ['hotel', 'hotel'],
       ]),
     )
-    // A hotel's Today is its accommodation's. A cafe's Analytics goes with its till.
-    expect(disabled).toEqual({ selling: [], 'closed-till': ['analytics', 'home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
+    // A hotel's Today is its accommodation's, and its Tasks have a switch of their own. A cafe's Analytics goes with its till.
+    expect(disabled).toEqual({ selling: [], 'closed-till': ['analytics', 'home'], hotel: ['menu', 'front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'tasks', 'home'] })
   })
 
   it('reports a hotel\'s reservations and rooms as on where accommodation is on, and never lists them for a restaurant, whose Today and Analytics follow its till', () => {
@@ -393,8 +394,9 @@ describe('a home screen that needs a backend module', () => {
         ['restaurant', 'restaurant'],
       ]),
     )
-    // No table service among them either, so the restaurant's Floor is off too.
-    expect(disabled).toEqual({ hotel: ['menu'], restaurant: ['analytics', 'floor', 'home'] })
+    // No table service among them either, so the restaurant's Floor is off too; no tasks, so the hotel's Tasks are.
+    // Tasks are never listed for the restaurant, where the screen has not moved.
+    expect(disabled).toEqual({ hotel: ['menu', 'tasks'], restaurant: ['analytics', 'floor', 'home'] })
   })
 })
 
@@ -1141,5 +1143,73 @@ describe("a restaurant's day, as Today's service reads it", () => {
       { id: 'lunch', name: 'Lunch', fromHour: 11, toHour: 17, state: 'running', revenue: 200.5, comparable: 240 },
       { id: 'dinner', name: 'Dinner', fromHour: 17, toHour: 24, state: 'upcoming', revenue: 0, comparable: 300 },
     ])
+  })
+})
+
+describe('a task as the Tasks screen reads it', () => {
+  const NOW = new Date('2026-12-18T10:00:00Z')
+  const task = (change: Partial<TaskResponse> = {}): TaskResponse => ({
+    id: 'task-1',
+    businessUnitId: 'hotel',
+    title: 'Extra towels',
+    detail: '2',
+    department: 'housekeeping',
+    priority: 'normal',
+    source: 'guest-request',
+    templateId: 'template-1',
+    status: 'open',
+    dueAt: '2026-12-18T09:45:00.000Z',
+    assigneeStaffMemberId: 'staff-1',
+    assigneeName: 'Jasna',
+    startedAt: null,
+    completedAt: null,
+    completedBy: null,
+    cancelledAt: null,
+    cancelledBy: null,
+    cancellationReason: null,
+    links: [
+      { module: 'accommodation', kind: 'reservation', id: 'res-1', label: 'R-00042' },
+      { module: 'accommodation', kind: 'room', id: 'room-1', label: '204' },
+    ],
+    history: [{ status: 'open', at: '2026-12-18T09:30:00.000Z', by: 'user-1' }],
+    createdBy: 'user-1',
+    createdAt: '2026-12-18T09:30:00.000Z',
+    updatedAt: '2026-12-18T09:30:00.000Z',
+    ...change,
+  })
+
+  it('names the department, the room and the stay, and says whose it is and whether it is late', () => {
+    const view = taskViewOf(task(), NOW, 'staff-1')
+    expect(view).toMatchObject({
+      title: 'Extra towels',
+      detail: '2',
+      department: 'Housekeeping',
+      assigneeName: 'Jasna',
+      mine: true,
+      overdue: true,
+      room: { id: 'room-1', number: '204' },
+      stay: { id: 'res-1', code: 'R-00042' },
+    })
+    expect(taskViewOf(task(), NOW, 'staff-2').mine).toBe(false)
+    expect(taskViewOf(task(), NOW, null).mine).toBe(false)
+  })
+
+  it('is not late once it is done or cancelled, and has no room or stay when the server sends none', () => {
+    expect(taskViewOf(task({ status: 'done', completedAt: '2026-12-18T09:50:00.000Z' }), NOW, null).overdue).toBe(false)
+    expect(taskViewOf(task({ status: 'cancelled', cancelledAt: '2026-12-18T09:50:00.000Z', cancellationReason: 'Wrong room' }), NOW, null)).toMatchObject({
+      overdue: false,
+      cancellationReason: 'Wrong room',
+    })
+    // What a person doing the work is sent: the room, never the stay.
+    const forWorker = taskViewOf(task({ links: [{ module: 'accommodation', kind: 'room', id: 'room-1', label: '204' }], assigneeStaffMemberId: null, assigneeName: null, detail: null }), NOW, 'staff-1')
+    expect(forWorker.stay).toBeUndefined()
+    expect(forWorker.assigneeName).toBeUndefined()
+    expect(forWorker.detail).toBeUndefined()
+    expect(forWorker.mine).toBe(false)
+  })
+
+  it('offers of an application\'s departments those a task can go to', () => {
+    expect(taskDepartmentsOf(['Management', 'Front office', 'Housekeeping', 'Maintenance', 'Sales', 'Finance', 'Security'])).toHaveLength(7)
+    expect(taskDepartmentsOf(['Housekeeping', 'Gardening'])).toEqual(['Housekeeping'])
   })
 })

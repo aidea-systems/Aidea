@@ -96,8 +96,8 @@ describe('the owner in an app where little is connected', () => {
     expect(catalogOff.canOpenUnitPath('cafe', '')).toBe(true)
   })
 
-  it('finds Today, Front desk, Reservations, Rooms, Housekeeping and Revenue at a hotel, which opens on its Today', () => {
-    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees', 'Revenue'])
+  it('finds Today, Front desk, Reservations, Rooms, Housekeeping, Tasks and Revenue at a hotel, which opens on its Today', () => {
+    expect(access.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Tasks', 'Employees', 'Revenue'])
     expect(access.unitLanding('hotel')).toBe('/unit/hotel')
     expect(access.canOpenUnitPath('hotel', 'front-desk')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'reservations')).toBe(true)
@@ -105,6 +105,9 @@ describe('the owner in an app where little is connected', () => {
     // The guest's bill is a page under Reservations and goes where it goes.
     expect(access.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'housekeeping')).toBe(true)
+    expect(access.canOpenUnitPath('hotel', 'tasks')).toBe(true)
+    // Maintenance, which stands beside Tasks in the menu, has not moved.
+    expect(access.canOpenUnitPath('hotel', 'maintenance')).toBe(false)
     // Its Today is its home; the screens housekeeping's leftovers belong to have not moved.
     expect(access.canOpenUnitPath('hotel', '')).toBe(true)
     expect(access.canOpenUnitPath('hotel', 'room-standards')).toBe(false)
@@ -112,12 +115,19 @@ describe('the owner in an app where little is connected', () => {
     expect(access.unitLanding('nowhere')).toBeNull()
   })
 
-  it('keeps only Employees at a hotel whose accommodation is switched off, and opens it there', () => {
+  it('keeps Tasks and Employees at a hotel whose accommodation is switched off, and only Employees when tasks are off too', () => {
     // As the server's answer says it: Today needs accommodation too (data/repositories/entitlements).
-    const off = createAccess(OWNER, org, PACKS, { hotel: ['front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home'] })
+    const accommodationOff = ['front-desk', 'reservations', 'rooms', 'housekeeping', 'revenue', 'home']
+    const off = createAccess(OWNER, org, PACKS, { hotel: accommodationOff })
+    // Tasks are a switch of their own: work for the departments needs no rooms.
+    expect(off.unitLanding('hotel')).toBe('/unit/hotel/tasks')
+    expect(off.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Tasks', 'Employees'])
+
+    const bothOff = createAccess(OWNER, org, PACKS, { hotel: [...accommodationOff, 'tasks'] })
     // Staff belong to the organization, which is always on.
-    expect(off.unitLanding('hotel')).toBe('/unit/hotel/team')
-    expect(off.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Employees'])
+    expect(bothOff.unitLanding('hotel')).toBe('/unit/hotel/team')
+    expect(bothOff.navigation('hotel').flatMap((group) => group.items.map((item) => item.label))).toEqual(['Employees'])
+    expect(bothOff.canOpenUnitPath('hotel', 'tasks')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'reservations')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
     expect(off.canOpenUnitPath('hotel', 'reservations/res-1/bill')).toBe(false)
@@ -149,10 +159,10 @@ describe('people who hold narrower roles, as the server hands them out', () => {
   const labels = (who: ReturnType<typeof holding>, unitId: string) => who.navigation(unitId).flatMap((group) => group.items.map((item) => item.label))
   const opensNothingAbove = (who: ReturnType<typeof holding>) => !who.canOpenGroup('portfolio') && !who.canOpenAdmin('organization') && !who.canOpenAdmin('users') && !who.canOpenAdmin('modules')
 
-  it('gives the front office the reception\'s three screens at its hotel, and lands it on the front desk', () => {
+  it('gives the front office the reception\'s three screens and Tasks at its hotel, and lands it on the front desk', () => {
     const reception = holding({ roleId: 'front-office', at: 'hotel' })
 
-    expect(labels(reception, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms'])
+    expect(labels(reception, 'hotel')).toEqual(['Front desk', 'Reservations', 'Rooms', 'Tasks'])
     expect(reception.canOpenUnitPath('hotel', 'housekeeping')).toBe(false)
     expect(reception.home()).toBe('/unit/hotel/front-desk')
     expect(reception.canOpenUnit('cafe')).toBe(false)
@@ -160,10 +170,10 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     expect(opensNothingAbove(reception)).toBe(true)
   })
 
-  it('gives housekeeping its board and nothing else', () => {
+  it('gives housekeeping its rooms and its tasks, and nothing else', () => {
     const housekeeper = holding({ roleId: 'housekeeping', at: 'hotel' })
 
-    expect(labels(housekeeper, 'hotel')).toEqual(['Housekeeping'])
+    expect(labels(housekeeper, 'hotel')).toEqual(['Housekeeping', 'Tasks'])
     expect(housekeeper.canOpenUnitPath('hotel', 'front-desk')).toBe(false)
     expect(housekeeper.home()).toBe('/unit/hotel/housekeeping')
     expect(opensNothingAbove(housekeeper)).toBe(true)
@@ -173,7 +183,7 @@ describe('people who hold narrower roles, as the server hands them out', () => {
     const manager = holding({ roleId: 'general-manager', at: 'hotel', withOutlets: true })
     const withoutOutlets = holding({ roleId: 'general-manager', at: 'hotel' })
 
-    expect(labels(manager, 'hotel')).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Employees', 'Revenue'])
+    expect(labels(manager, 'hotel')).toEqual(['Today', 'Front desk', 'Reservations', 'Rooms', 'Housekeeping', 'Tasks', 'Employees', 'Revenue'])
     expect(labels(manager, 'lobby')).toEqual(['Today', 'Menu', 'Employees', 'Analytics'])
     expect(manager.canOpenUnit('cafe')).toBe(false)
     expect(withoutOutlets.canOpenUnit('lobby')).toBe(false)

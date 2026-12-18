@@ -625,3 +625,55 @@ export interface HotelRevenueResponse {
   channels: { channel: string; due: number; lost: number; stays: number; roomNights: number; roomRevenue: RevenueMoney }[]
   ratePlans: { id: string; name: string; includes: string | null; adjustmentBp: number; isActive: boolean; roomNights: number; roomRevenue: RevenueMoney }[]
 }
+
+/** One thing a task is about: a room, a stay. `label` is what to show for it (a room's number). */
+export interface TaskLinkResponse {
+  module: string
+  kind: string
+  id: string
+  label: string | null
+}
+
+/** A task as every task route answers it (apps/api, routes/tasks). The links are the ones the reader may see. */
+export interface TaskResponse {
+  id: string
+  businessUnitId: string
+  title: string
+  detail: string | null
+  department: string
+  priority: 'low' | 'normal' | 'high'
+  source: string
+  templateId: string | null
+  status: 'open' | 'in-progress' | 'done' | 'cancelled'
+  dueAt: string
+  assigneeStaffMemberId: string | null
+  assigneeName: string | null
+  startedAt: string | null
+  completedAt: string | null
+  completedBy: string | null
+  cancelledAt: string | null
+  cancelledBy: string | null
+  cancellationReason: string | null
+  links: TaskLinkResponse[]
+  history: { status: TaskResponse['status']; at: string; by: string }[]
+  createdBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** GET .../tasks/tasks: what is still to do, and what was finished or cancelled in the last seven days; or every task about one thing. */
+export interface TasksResponse {
+  tasks: TaskResponse[]
+}
+
+/** GET .../tasks/mine: the tasks of the staff member the signed-in user is, and their departments' untaken ones. */
+export interface MyTasksResponse {
+  staffMember: { id: string; name: string } | null
+  departments: string[]
+  tasks: TaskResponse[]
+}
+
+/** GET .../tasks/templates: the kinds of request a venue offers. */
+export interface TaskTemplatesResponse {
+  templates: { id: string; title: string; department: string; priority: 'low' | 'normal' | 'high'; dueInMinutes: number; sortOrder: number }[]
+}

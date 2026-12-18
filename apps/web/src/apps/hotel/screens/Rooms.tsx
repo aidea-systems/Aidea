@@ -16,6 +16,7 @@ import { Textarea } from '@/design/ui/textarea'
 import { getRoom, listRooms, markRoomClean, returnRoomToService, setRoomOutOfOrder, type RoomDetailView, type RoomView } from '@/data/repositories'
 import { Field, FormDialog, Panel, actionMessage, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
+import { Requests } from '../components/Requests'
 import { RESERVATION_STATUS, ROOM_STATUS, ROOM_STATUSES } from '../lib/labels'
 
 const SOURCE = 'Room status kept by the front desk'
@@ -206,6 +207,8 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
                   { label: 'Next arrival', value: room.nextArrival ? `${names ? room.nextArrival.guestName : 'A guest'}, ${formatDate(room.nextArrival.arrival)}` : 'None booked' },
                 ]}
               />
+              {/* Not in the original: what was asked for this room. With a guest in it, a request is theirs and stays with their stay. */}
+              <Requests room={{ id: room.id, number: room.number }} {...(room.guest ? { reservationId: room.guest.reservationId } : {})} aboutRoom canAsk={room.status !== 'out-of-order'} />
             </div>
           ) : undefined
         }

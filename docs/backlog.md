@@ -1374,6 +1374,90 @@ adapter.
 
 ---
 
+### Tasks: nobody is told; a phone has to have the screen open
+
+**Why it's here.** Built on 2026-12-18 (ADR 0028, "Consequences"). A task added at the reception is on a housekeeper's list within ten seconds, because the Tasks screen reads again every ten seconds. Nothing rings, nothing reaches a phone that is locked or on another screen. That is what a reception system's on-screen broadcast does, and it is what hotels buy a staff-task tool to get away from.
+
+**What it'd take.** A decision first: the web app installed on the phone with web push (a service worker, keys, and on an iPhone "Add to Home Screen"), or a separate staff app like the till's; and in which language. Then the first thing in the codebase that delivers something outside a request. A sound on an open screen is a small step short of that; an urgent task that rings until someone looks is the behaviour to copy.
+
+**Cost of not fixing.** A request waits until someone looks at a phone. The receptionist still phones for anything urgent.
+
+**Trigger.** The user's decision on the staff's phones, expected after the meeting of 2026-12-21.
+
+---
+
+### Tasks: a person's department comes from their role
+
+**Why it's here.** Decided with the user on 2026-12-18 for the first demonstration (ADR 0028, decision 5). A staff record has no department, so `apps/api/src/access.ts` says which departments a role works in (`housekeeping`, `front-office`). A manager's role works in none. Someone who cleans and also carries luggage cannot be in two departments unless they hold two roles.
+
+**What it'd take.** A department on the staff member's assignment to a venue (an `org` migration), set on the Employees screen, which brings back the column the original has; `departmentsAtUnit` then reads the staff member instead of the roles, and the role map goes. Replace, not keep beside.
+
+**Cost of not fixing.** Departments exist only for the two roles that have one. A maintenance technician has no role yet at all.
+
+**Trigger.** Maintenance (its technicians need a department and a role); or the Employees screen gaining departments.
+
+---
+
+### Tasks: the kinds of request have no screen
+
+**Why it's here.** Left out on 2026-12-18. A venue's request types are made by the seed (`seed-tasks-demo.ts`); the module can create and list them, and cannot change or deactivate one. The staff-task tool this is measured against is criticised for exactly that: only the vendor can change the list.
+
+**What it'd take.** `updateTaskTemplate`, deactivate and reactivate with their routes, and a screen: a list with title, department, priority, minutes and order. Light work; no migration.
+
+**Cost of not fixing.** A hotel cannot add "Hair dryer" without us.
+
+**Trigger.** The first real reception; or the head of reception's list of what guests actually ask for.
+
+---
+
+### Tasks: a guest's name can be typed into a task
+
+**Why it's here.** Known on 2026-12-18 (ADR 0028, decision 6). A task's detail is free text and is shown to the whole department, housekeeping included, which otherwise sees nothing that leads to a guest. The system itself never puts a name on a task and never shows a stay to a person doing the work; the form's hint asks for the room only.
+
+**What it'd take.** Nothing technical stops free text. Either no free text for a guest's request (a quantity and a choice of notes), or a rule for the hotel's staff.
+
+**Cost of not fixing.** A receptionist can write "for Mr Horvat" and a housekeeper reads it.
+
+**Trigger.** A hotel's data-protection review; or a request type that needs more than a number.
+
+---
+
+### Tasks: the database does not hold what a task is about
+
+**Why it's here.** Chosen on 2026-12-18 (ADR 0028, decision 2): a link names a room or a stay by module, kind and id, with no foreign key, so that `tasks` and `accommodation` do not depend on each other. So a link outlives a deactivated room, a guest who moves rooms leaves their open requests naming the old room, and a stay that ends leaves its open requests open.
+
+**What it'd take.** For the room move and the end of a stay: `accommodation` would have to tell `tasks`, which is what the event bus is for (not built), or the screens would say it ("2 requests still open") at check-out and at a move.
+
+**Cost of not fixing.** Towels brought to a room the guest left an hour ago.
+
+**Trigger.** The event bus; or the first complaint.
+
+---
+
+### Tasks: an overdue task is nobody's exception
+
+**Why it's here.** Left out on 2026-12-18. The group's exceptions (`GET /v1/exceptions`) ask `till` and `accommodation` for findings and not `tasks`. An overdue request shows as overdue on the Tasks screen and on the stay, and nowhere above the venue.
+
+**What it'd take.** `readTaskFindings` in `@bi/tasks` (tasks overdue by more than some minutes, counted, the oldest named), a kind in `buildExceptions`, a sentence in the web app.
+
+**Cost of not fixing.** The owner and the manager do not see that requests are being left.
+
+**Trigger.** The hotel's Today, whose "Needs attention" is the natural place; or maintenance, whose overdue work orders want the same.
+
+---
+
+### Web app: Tasks is the hotel's only, and three of its four tabs are missing
+
+**Why it's here.** Moved on 2026-12-18 trimmed. The original's Tasks has tabs for checklists, incidents and the shift handover, and cards for two of them; none has a backend. The screen is connected for the hotel alone, and the `tasks` switch is offered only there, because nobody has looked at it with a cafe's or a restaurant's configuration. The guest is not told that a request is done; the reception sees it and says so.
+
+**What it'd take.** Handover notes are small (a note, a shift, who read it) and are the next piece. Incidents and checklists are each a model of their own. A cafe's Tasks needs only a look and two lines.
+
+**Cost of not fixing.** A reception's handover stays on paper.
+
+**Trigger.** Agreed as the next pieces before the meeting of 2026-12-21: faults (maintenance), then handover notes.
+
+---
+
 ## Decisions explicitly not tracked
 
 ### Separate receipts for the guests of one table (not built, by decision)

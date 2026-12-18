@@ -102,7 +102,7 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 **22. Housekeeping, the supervisor's board** (owner's window). "Housekeeping" in the hotel's sidebar: rooms by cleaning status. The room just left is "To clean", not assigned. Click it and assign it to "Jasna (demo)".
 
-**23. My rooms** (phone window). Reload: the room is on Jasna's list. Tap it, "Start cleaning", then "Complete room", with a note if the clean found something. "The attendant sees their own rooms and nothing else: no guest names, no board." On the owner's board the room moves to "To inspect"; at the Front desk it is ready.
+**23. My rooms** (phone window). Reload: the room is on Jasna's list. Tap it, "Start cleaning", then "Complete room", with a note if the clean found something. "The attendant sees their own rooms and their own tasks, and nothing else: no guest names, no board." On the owner's board the room moves to "To inspect"; at the Front desk it is ready.
 
 **24. The hotel's figures** (owner's window). "Revenue" in the hotel's sidebar: occupancy, ADR and RevPAR for the last four weeks against the four before, night by night. The tabs: "Pickup and pace", how full the coming eight weeks are and what was booked in the last seven days; "Channels", where the reservations came from and how many were lost; "Rate plans", the nights stayed on each. "All of it from the reservations and the stays; room revenue is without VAT."
 
