@@ -4,7 +4,7 @@ The prose model for the `tasks` module. Code implements this document; when they
 
 `tasks` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and who works there) and on nothing else.
 
-**Status.** Written 2026-12-18, before the code. Built: request types (made by the seed, read by a route), tasks with their steps, what a task is about, and a person's own tasks. What is not built is under "Deferred".
+**Status.** Written 2026-12-18, before the code. Built: request types (made by the seed, read by a route), tasks with their steps, what a task is about, a person's own tasks, and (the same day) faults. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -49,7 +49,7 @@ The list lives in `@bi/org-api` (`DEPARTMENTS`), because who works in which depa
 - `business_unit_id` - the venue. Create-only.
 - `title` - stored trimmed, 1 to 80 characters.
 - `department` - one of the list above.
-- `priority` - `low`, `normal` or `high`.
+- `priority` - `low`, `normal`, `high` or `urgent`.
 - `due_in_minutes` - how long after it is asked the task is due: 1 to 10080 (a week).
 - `sort_order` - a whole number from 0; lower comes first.
 - `is_active`, `deactivated_at`, `metadata`, `created_at`, `updated_at`.
@@ -70,8 +70,8 @@ The list lives in `@bi/org-api` (`DEPARTMENTS`), because who works in which depa
 - `business_unit_id` - the venue.
 - `title` - 1 to 80 characters, the frontend's bound.
 - `detail` - anything more, in words: "2", "by the window". Optional, 1 to 200 characters. **It is shown to the whole department, so a guest's name does not belong in it.** The room is enough.
-- `department`, `priority`.
-- `source` - where the task comes from: `manual` (someone added it) or `guest-request` (someone added it because a guest asked). The frontend's other sources (`checklist`, `incident`, `handover`, `maintenance`) join the list with their features.
+- `department`, `priority` (`low`, `normal`, `high`, `urgent`; the first three are the frontend's for a task, the fourth its for a work order).
+- `source` - where the task comes from: `manual` (someone added it), `guest-request` (someone added it because a guest asked) or `maintenance` (a fault someone reported; see "A fault"). The frontend's other sources (`checklist`, `incident`, `handover`) join the list with their features.
 - `template_id` - the template it was made from, if any.
 - `status` - `open`, `in-progress`, `done`, `cancelled`.
 - `due_at` - the moment it is due: when it was made, plus the minutes given. Whether a task is overdue is worked out when it is read and stored nowhere.
@@ -116,6 +116,22 @@ The whole table is one pure function, `stepOutcome(status, step)`.
 
 **Two copies of one request that race** make one task: the second insert is refused by the unique index on the request id, and the service looks again and answers with the first one's task.
 
+## A fault
+
+Something is broken: a lamp in room 204, the lift, a tap. **A fault is a task for the maintenance department whose source is `maintenance`.** It is not a record of its own (ADR 0028, "Faults").
+
+- Anyone on the floor may report one: a housekeeper from the room she is cleaning, the reception from a room, a technician who sees something, a manager. Reporting asks its own permission, `faults.report`, so that a housekeeper can report a fault without being able to add or cancel any task.
+- A fault has a title (what is wrong), an optional detail, a priority, and may be about a room.
+- **It is due by its priority**: urgent in 4 hours, high in 24, normal in 3 days, low in 7 (`FAULT_DUE_IN_MINUTES`). These are the frontend's times for a work order, and placeholders until a hotel says its own.
+- It is offered to the maintenance department and taken by whoever starts it, like every task. A technician finds it on their own list of tasks.
+- Everything else of a task holds: the steps, giving it to someone, cancelling it with a reason.
+
+The frontend's Maintenance screen calls a fault a work order. Of the frontend's work order a fault has no number, no "waiting for parts", no piece of equipment and no cost: those belong to a `maintenance` module that does not exist yet, which will keep equipment, service plans and parts and attach them to these same tasks.
+
+**A fault does nothing to a room.** Taking a room out of order because of a fault, and returning it when the fault is done, are the reception's own steps on the room (`docs/modules/accommodation.md`); the screens put the two side by side.
+
+`reportFault(db, deps, { businessUnitId, clientRequestId, title, detail?, priority, links? })` is `createTask` with those rules. `listTasks` takes `source`, for the list of a venue's faults.
+
 ## A person's own tasks
 
 Someone who does the work, and does not manage it, sees:
@@ -157,9 +173,10 @@ Under `/v1/business-units/:unitId/tasks/`, behind the module guard for `tasks`.
 | Route | Asks |
 |---|---|
 | `GET templates` | `tasks.read` |
-| `GET tasks`, `GET tasks?aboutKind=&aboutId=` | `tasks.read` |
+| `GET tasks`, `GET tasks?aboutKind=&aboutId=`, `GET tasks?source=` | `tasks.read` |
 | `GET tasks/:id` | `tasks.read` |
 | `POST tasks` | `tasks.write` |
+| `POST faults` | `faults.report` |
 | `POST tasks/:id/assign` `{ staffMemberId \| null }` | `tasks.write` |
 | `POST tasks/:id/start`, `/complete`, `/reopen` | `tasks.write` |
 | `POST tasks/:id/cancel` `{ reason }` | `tasks.write` |
@@ -167,6 +184,8 @@ Under `/v1/business-units/:unitId/tasks/`, behind the module guard for `tasks`.
 | `POST mine/:id/start`, `/complete` | `tasks.mine` |
 
 `POST tasks` takes `clientRequestId`, then either `templateId` or all of `title`, `department`, `priority` and `dueInMinutes`; optionally `detail`, `assigneeStaffMemberId` and `about` (a list of `{ kind, id }`). 201 for a new task, 200 for a repeat.
+
+`POST faults` takes `clientRequestId`, `title`, `priority`, optionally `detail` and `about` (a room only). 201 for a new fault, 200 for a repeat. It answers with the task as a person doing the work sees it.
 
 `about` is resolved by `apps/api` (ADR 0028). Today two kinds exist, both a hotel's: `room` and `reservation`. A task about a reservation is a `guest-request`.
 
@@ -181,14 +200,15 @@ All three expose operational data (ADR 0026).
 - `tasks.read` - every task and template of the venue.
 - `tasks.write` - add, give, start, finish, open again, cancel.
 - `tasks.mine` - a person's own tasks, as above.
+- `faults.report` - report a fault.
 
-The owner, the managers and the front office hold all three. Housekeeping holds `tasks.mine`.
+The owner, the managers and the front office hold all four. Housekeeping holds `tasks.mine` and `faults.report`, and so does `maintenance`, the role of a technician. That role is not one of the frontend's (ADR 0026, amendment of 2026-12-18).
 
-A user's departments, for `mine`, are those of the roles they hold at the venue (`departmentsAtUnit` in `apps/api/src/access.ts`): `housekeeping` works in housekeeping, `front-office` in the front office. A manager's role works in none: a manager reads every task and takes one by being given it.
+A user's departments, for `mine`, are those of the roles they hold at the venue (`departmentsAtUnit` in `apps/api/src/access.ts`): `housekeeping` works in housekeeping, `front-office` in the front office, `maintenance` in maintenance. A manager's role works in none: a manager reads every task and takes one by being given it.
 
 ## The demo data
 
-`pnpm db:seed:organization` gives Hotel Dunav eleven kinds of request (each only if none of that title is there) and, while none of its own sample requests is still to do, a handful around now: for guests in the house, for an arrival of today, one for the reception. Sample requests of an earlier day that nobody did are cancelled first. **The kinds of request and their times are placeholders.**
+`pnpm db:seed:organization` gives Hotel Dunav eleven kinds of request (each only if none of that title is there) and, while none of its own sample requests is still to do, a handful around now: for guests in the house, for an arrival of today, one for the reception, and two faults. Sample requests of an earlier day that nobody did are cancelled first. With the staff PIN set it also makes a technician, "Stjepan (demo)", whose sign-in is the seed's `+maintenance` account. **The kinds of request and their times are placeholders.**
 
 ## Deferred
 
@@ -198,5 +218,6 @@ A user's departments, for `mine`, are those of the roles they hold at the venue 
 - Tasks that repeat; photos; comments.
 - Overdue tasks among the group's exceptions.
 - Telling the guest that their request is done.
-- Tasks made by a checklist, an incident, a handover note or a maintenance fault; tasks made by a guest directly.
+- A fault put on hold while a part is awaited; a work order's number; equipment, service plans and costs (a `maintenance` module).
+- Tasks made by a checklist, an incident or a handover note; tasks made by a guest directly.
 - A restaurant's and a cafe's Tasks screen: the module would serve them as it is, and nobody has looked at it there.

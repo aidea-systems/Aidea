@@ -77,3 +77,22 @@ Decided with the user: "Add request" on a room and on a reservation, a "Requests
 - Nothing notifies anybody yet. A phone that has the screen open sees a new task within ten seconds, because the screen reads again. That is no better than a reception system's on-screen broadcast, and it is the next thing to decide.
 - The hotel's preset gains `tasks`. A hotel created before does not gain it by itself.
 - Request types have no screen: a venue's list is made by the seed until one is built.
+
+## Faults (amendment, 2026-12-18)
+
+The second piece of the same work: a housekeeper reports a broken lamp and the technician has it on a phone.
+
+The frontend has a shared Maintenance module whose record is a work order: a number, a kind (fault or preventive), four priorities, a status that includes "waiting for parts", a piece of equipment from a register, a cost. Two ways to build it were weighed.
+
+**Decided: a fault is a task.** For the first version, trimmed to faults, a work order needs nothing that a task for the maintenance department does not already have: the department's list, taking it by starting it, the room it is about, the steps, the technician's own list. So no new module. `tasks` gains a fourth priority (`urgent`, for any task), the source `maintenance`, and `reportFault`, which is `createTask` with a due time set by the priority.
+
+A `maintenance` module is built when it has records of its own to keep: the equipment register, service plans, parts and costs. It will depend on `tasks` and attach its records to the same tasks, as a work order's extras. The frontend expects this shape: its Task already has a source called `maintenance`.
+
+What is given up until then: a work order has no number of its own, cannot wait for a part (it is open, in progress or done), names no equipment and has no cost.
+
+**Reporting a fault is its own permission**, `faults.report`. The people who find faults are the ones who do not manage tasks: a housekeeper must be able to say that a lamp is broken without being able to add or cancel any task.
+
+**A technician is a role, `maintenance`**: their own tasks and the maintenance department's untaken ones, and reporting a fault. See the amendment to ADR 0026.
+
+**A fault does nothing to a room.** The user's picture includes a broken room going out of order. That stays the reception's step, taken on the room, with the fault as the reason: nothing in `tasks` knows what a room is, and a room that cannot be sold is a decision, not a consequence. The fault's screen links to the room; the room's screen lists its faults.
+

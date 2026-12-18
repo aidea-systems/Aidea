@@ -208,3 +208,12 @@ The frontend's own rule: whoever may approve housekeeping gets the supervisor bo
 
 **Neutral:**
 - `TenantContext.roles` and the `roles` column stay where they are and are read by nothing (ADR 0010, amendment of 2026-12-14).
+
+## Amendment, 2026-12-18: a role for a technician
+
+Decision 2 said that a role's id is the frontend's, with one exception, `till-device`. There is now a second: **`maintenance`**, the role of a technician. The frontend has no such role; in its templates only whoever runs a venue opens Maintenance, and nobody is the person who repairs things.
+
+`maintenance` holds `unit.open`, `tasks.mine` and `faults.report` (ADR 0028, "Faults"), sees operational data only, and works in the maintenance department. It opens the Tasks screen and nothing else. The web app has a template for it (`apps/web/src/core/access/roles.ts`), as it has for `till-device`.
+
+`faults.report` is also held by the managers, the front office and housekeeping.
+
