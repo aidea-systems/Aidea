@@ -282,4 +282,19 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/accommodation/housekeeping/mine`]: unit('housekeeping.mine'),
   [`POST ${U}/accommodation/housekeeping/mine/:id/start`]: unit('housekeeping.mine'),
   [`POST ${U}/accommodation/housekeeping/mine/:id/complete`]: unit('housekeeping.mine'),
+
+  // tasks: work for a venue's departments (ADR 0028). The list and the steps on any task
+  // are for those who hand work out; `mine` is for those who do it.
+  [`GET ${U}/tasks/templates`]: unit('tasks.read'),
+  [`GET ${U}/tasks/tasks`]: unit('tasks.read'),
+  [`POST ${U}/tasks/tasks`]: unit('tasks.write'),
+  [`GET ${U}/tasks/tasks/:id`]: unit('tasks.read'),
+  [`POST ${U}/tasks/tasks/:id/assign`]: unit('tasks.write'),
+  [`POST ${U}/tasks/tasks/:id/cancel`]: unit('tasks.write'),
+  [`POST ${U}/tasks/tasks/:id/complete`]: unit('tasks.write'),
+  [`POST ${U}/tasks/tasks/:id/reopen`]: unit('tasks.write'),
+  [`POST ${U}/tasks/tasks/:id/start`]: unit('tasks.write'),
+  [`GET ${U}/tasks/mine`]: unit('tasks.mine'),
+  [`POST ${U}/tasks/mine/:id/complete`]: unit('tasks.mine'),
+  [`POST ${U}/tasks/mine/:id/start`]: unit('tasks.mine'),
 };

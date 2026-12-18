@@ -1,0 +1,194 @@
+import {
+  type InvalidIdError,
+  type Result,
+  type StaffMemberId,
+  type TaskTemplateId,
+  err,
+  isOk,
+  isValidUuid,
+  ok,
+  parseStaffMemberId,
+  parseTaskTemplateId,
+} from '@bi/core';
+import { DEPARTMENTS } from '@bi/org';
+import {
+  TASK_CANCELLATION_REASON_MAX_LENGTH,
+  TASK_DETAIL_MAX_LENGTH,
+  TASK_DUE_IN_MINUTES_MAX,
+  TASK_PRIORITIES,
+  TASK_TITLE_MAX_LENGTH,
+  type TaskContent,
+} from '@bi/tasks';
+import { z } from 'zod';
+import { type AboutInput, TASK_SUBJECT_KINDS } from '../../lib/task-subjects.js';
+
+/**
+ * Request validation for tasks, in the usual two stages: Zod for shape,
+ * then the domain parsers for ids. Text is trimmed here; the services
+ * take it trimmed.
+ */
+
+type InvalidBody = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
+
+export type ParsedIdParam<Id> =
+  | { kind: 'ok'; id: Id }
+  | { kind: 'invalid_path_param' }
+  | { kind: 'invalid_id'; details: InvalidIdError };
+
+/** The `:id` of a path, lifted into its branded type. */
+export function parseIdParam<Id>(
+  raw: unknown,
+  parseId: (input: string) => Result<Id, InvalidIdError>,
+): ParsedIdParam<Id> {
+  const shape = z.object({ id: z.string() }).safeParse(raw);
+  if (!shape.success) return { kind: 'invalid_path_param' };
+  const id = parseId(shape.data.id);
+  if (!isOk(id)) return { kind: 'invalid_id', details: id.error };
+  return { kind: 'ok', id: id.value };
+}
+
+const aboutSchema = z.object({ kind: z.enum(TASK_SUBJECT_KINDS), id: z.string() }).strict();
+
+// -----------------------------------------------------------------------------
+// POST .../tasks/tasks
+// -----------------------------------------------------------------------------
+
+// Either `templateId`, or all of `title`, `department`, `priority` and
+// `dueInMinutes`: the schema takes each as optional and the second
+// stage says which of the two the body is.
+const createBodySchema = z
+  .object({
+    clientRequestId: z.string(),
+    templateId: z.string().optional(),
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH).optional(),
+    department: z.enum(DEPARTMENTS).optional(),
+    priority: z.enum(TASK_PRIORITIES).optional(),
+    dueInMinutes: z.number().int().min(1).max(TASK_DUE_IN_MINUTES_MAX).optional(),
+    detail: z.string().trim().min(1).max(TASK_DETAIL_MAX_LENGTH).optional(),
+    assigneeStaffMemberId: z.string().optional(),
+    about: z.array(aboutSchema).max(TASK_SUBJECT_KINDS.length).optional(),
+  })
+  .strict();
+
+export type CreateTaskBody = {
+  clientRequestId: string;
+  what: TaskContent;
+  detail?: string;
+  assigneeStaffMemberId?: StaffMemberId;
+  about: AboutInput[];
+};
+
+/**
+ *   - `InvalidTaskContent`: neither a template alone nor a task said in
+ *     full (title, department, priority and due time, all four).
+ */
+export type CreateTaskBodyError =
+  | InvalidBody
+  | { kind: 'InvalidClientRequestId' }
+  | { kind: 'InvalidTaskContent' }
+  | { kind: 'InvalidTemplateId'; details: InvalidIdError }
+  | { kind: 'InvalidStaffMemberId'; details: InvalidIdError };
+
+export function parseCreateTaskBody(raw: unknown): Result<CreateTaskBody, CreateTaskBodyError> {
+  const shape = createBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  if (!isValidUuid(b.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
+
+  const typed = [b.title, b.department, b.priority, b.dueInMinutes];
+  let what: TaskContent;
+  if (b.templateId !== undefined) {
+    if (typed.some((value) => value !== undefined)) return err({ kind: 'InvalidTaskContent' });
+    const templateId: Result<TaskTemplateId, InvalidIdError> = parseTaskTemplateId(b.templateId);
+    if (!isOk(templateId)) return err({ kind: 'InvalidTemplateId', details: templateId.error });
+    what = { templateId: templateId.value };
+  } else if (
+    b.title !== undefined &&
+    b.department !== undefined &&
+    b.priority !== undefined &&
+    b.dueInMinutes !== undefined
+  ) {
+    what = {
+      title: b.title,
+      department: b.department,
+      priority: b.priority,
+      dueInMinutes: b.dueInMinutes,
+    };
+  } else {
+    return err({ kind: 'InvalidTaskContent' });
+  }
+
+  let assigneeStaffMemberId: StaffMemberId | undefined;
+  if (b.assigneeStaffMemberId !== undefined) {
+    const id = parseStaffMemberId(b.assigneeStaffMemberId);
+    if (!isOk(id)) return err({ kind: 'InvalidStaffMemberId', details: id.error });
+    assigneeStaffMemberId = id.value;
+  }
+
+  return ok({
+    clientRequestId: b.clientRequestId,
+    what,
+    ...(b.detail === undefined ? {} : { detail: b.detail }),
+    ...(assigneeStaffMemberId === undefined ? {} : { assigneeStaffMemberId }),
+    about: b.about ?? [],
+  });
+}
+
+// -----------------------------------------------------------------------------
+// GET .../tasks/tasks
+// -----------------------------------------------------------------------------
+
+// Both or neither: a kind without an id asks about nothing.
+const listQuerySchema = z
+  .object({ aboutKind: z.enum(TASK_SUBJECT_KINDS).optional(), aboutId: z.string().optional() })
+  .strict()
+  .refine((q) => (q.aboutKind === undefined) === (q.aboutId === undefined), {
+    message: 'aboutKind and aboutId go together',
+  });
+
+export function parseListTasksQuery(raw: unknown): Result<{ about?: AboutInput }, InvalidBody> {
+  const shape = listQuerySchema.safeParse(raw ?? {});
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const { aboutKind, aboutId } = shape.data;
+  return ok(
+    aboutKind === undefined || aboutId === undefined
+      ? {}
+      : { about: { kind: aboutKind, id: aboutId } },
+  );
+}
+
+// -----------------------------------------------------------------------------
+// POST .../tasks/tasks/:id/assign
+// -----------------------------------------------------------------------------
+
+// `null` gives the task to nobody. The key must be there: a body
+// without it says nothing about who.
+const assignBodySchema = z.object({ staffMemberId: z.string().nullable() }).strict();
+
+export function parseAssignTaskBody(
+  raw: unknown,
+): Result<
+  { staffMemberId: StaffMemberId | null },
+  InvalidBody | { kind: 'InvalidStaffMemberId'; details: InvalidIdError }
+> {
+  const shape = assignBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  if (shape.data.staffMemberId === null) return ok({ staffMemberId: null });
+  const id = parseStaffMemberId(shape.data.staffMemberId);
+  if (!isOk(id)) return err({ kind: 'InvalidStaffMemberId', details: id.error });
+  return ok({ staffMemberId: id.value });
+}
+
+// -----------------------------------------------------------------------------
+// POST .../tasks/tasks/:id/cancel
+// -----------------------------------------------------------------------------
+
+const cancelBodySchema = z
+  .object({ reason: z.string().trim().min(1).max(TASK_CANCELLATION_REASON_MAX_LENGTH) })
+  .strict();
+
+export function parseCancelTaskBody(raw: unknown): Result<{ reason: string }, InvalidBody> {
+  const shape = cancelBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  return ok({ reason: shape.data.reason });
+}

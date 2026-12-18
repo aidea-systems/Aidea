@@ -242,6 +242,9 @@ describe('what each role may call at its venue', () => {
       U(unitId, `accommodation/housekeeping/tasks/${UNKNOWN_ID}/start`),
     ],
     'housekeeping.mine': ['GET', U(unitId, 'accommodation/housekeeping/mine')],
+    'tasks.read': ['GET', U(unitId, 'tasks/tasks')],
+    'tasks.write': ['POST', U(unitId, 'tasks/tasks')],
+    'tasks.mine': ['GET', U(unitId, 'tasks/mine')],
   });
 
   /** The permissions among the probes that the access check let this user through for. */
@@ -276,11 +279,18 @@ describe('what each role may call at its venue', () => {
       'till.receipt.open',
       'reception.read',
       'reception.write',
+      'tasks.read',
+      'tasks.write',
+      'tasks.mine',
     ]);
   });
 
-  it('lets housekeeping work its own rooms, and not the board or anything with a guest on it', async () => {
-    expect(await letThrough(HOUSEKEEPER, hotel)).toEqual(['unit.open', 'housekeeping.mine']);
+  it('lets housekeeping work its own rooms and tasks, and not the board or anything with a guest on it', async () => {
+    expect(await letThrough(HOUSEKEEPER, hotel)).toEqual([
+      'unit.open',
+      'housekeeping.mine',
+      'tasks.mine',
+    ]);
   });
 
   it('lets finance read figures and nothing of the operations', async () => {

@@ -39,6 +39,7 @@ import { partiesRoutes } from './http/routes/parties.js';
 import { periodsRoutes } from './http/routes/periods.js';
 import { sourceRecordsRoutes } from './http/routes/source-records.js';
 import { tableServiceRoutes } from './http/routes/table-service/table-service.js';
+import { tasksRoutes } from './http/routes/tasks/tasks.js';
 import { taxClassesRoutes } from './http/routes/tax-classes.js';
 import { tillRoutes } from './http/routes/till/till.js';
 import { transactionsRoutes } from './http/routes/transactions.js';
@@ -210,6 +211,16 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       userDb: opts.userDb,
       guardDeps: { modules: modules.registry },
       deps: accommodationDeps,
+    });
+    // tasks module: work for a venue's departments. It reaches org
+    // through its -api interfaces and knows no other module. What a
+    // task is about (a room, a stay) is checked by this root before
+    // the module writes, in `http/lib/task-subjects.ts` (ADR 0028).
+    await protectedScope.register(tasksRoutes, {
+      userDb: opts.userDb,
+      guardDeps: { modules: modules.registry },
+      modules: modules.registry,
+      deps: { clock, businessUnits: businessUnitLookup, staff: staffDirectory },
     });
     // The owner's overview belongs to no module: it reads business units
     // from org and figures from financial, which only this root may do.

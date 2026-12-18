@@ -2,6 +2,7 @@ import type { AccessGrantId, LegalEntityId } from '@bi/core';
 import {
   type AccessGrant,
   type AccessRoles,
+  type Department,
   type GrantPlace,
   type UnitPlace,
   grantIsAtGroup,
@@ -181,6 +182,23 @@ export const PERMISSIONS = {
     allows:
       'Read the rooms given to the staff member one’s sign-in is linked to, start them and say they are cleaned.',
   },
+
+  // tasks (ADR 0028, decision 6). A task carries a room's number and a
+  // line of words, never a guest's name by the system's own doing.
+  'tasks.read': {
+    data: 'operational',
+    allows: 'Read every task of the venue and the kinds of request it offers.',
+  },
+  'tasks.write': {
+    data: 'operational',
+    allows:
+      'Add a task, give it to someone, start, finish, reopen and cancel any task of the venue.',
+  },
+  'tasks.mine': {
+    data: 'operational',
+    allows:
+      'Read the tasks given to the staff member one’s sign-in is linked to and the untaken ones of one’s departments, start them and say they are done.',
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -221,6 +239,9 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'housekeeping.write',
   'housekeeping.mine',
   'exceptions.read',
+  'tasks.read',
+  'tasks.write',
+  'tasks.mine',
 ];
 
 const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'users.names'] };
@@ -271,15 +292,22 @@ export const ROLES = {
       'till.receipt.open',
       'reception.read',
       'reception.write',
+      // A guest's request is said once, at the desk, and reception sees
+      // how far it is (ADR 0028).
+      'tasks.read',
+      'tasks.write',
+      'tasks.mine',
     ],
   },
 
   // A room attendant: the rooms given to them, and nothing with a
   // guest's name on it. The board, assigning and inspecting are a
-  // supervisor's, which is a manager (ADR 0026, decision 17).
+  // supervisor's, which is a manager (ADR 0026, decision 17). Of tasks,
+  // their own and housekeeping's untaken ones, with the room and
+  // without the stay (ADR 0028, decision 6).
   housekeeping: {
     data: ['operational'],
-    permissions: ['unit.open', 'housekeeping.mine'],
+    permissions: ['unit.open', 'housekeeping.mine', 'tasks.mine'],
   },
 
   // The account a till's tablet is signed in with: what the tablet app
@@ -398,6 +426,36 @@ export type CallerAccess = {
 
 const holdersOf = (access: CallerAccess, permission: Permission): HeldRole[] =>
   access.grants.filter((grant) => roleHolds(grant.roleId, permission));
+
+/**
+ * The departments a role works in (ADR 0028, decision 5). A staff
+ * record has no department yet, so a user's departments follow from the
+ * roles they hold: a task nobody has is offered to the people whose
+ * role works in its department.
+ *
+ * A role that is absent works in none: a manager sees every task
+ * through `tasks.read` and takes one by being given it.
+ *
+ * A first version. When staff records carry a department this map goes,
+ * and the department is read from the staff member.
+ */
+const ROLE_DEPARTMENTS: Partial<Record<RoleId, readonly Department[]>> = {
+  'front-office': ['front-office'],
+  housekeeping: ['housekeeping'],
+};
+
+/** The departments the caller works in at this venue: those of every role that reaches it. */
+export function departmentsAtUnit(access: CallerAccess, unit: UnitPlace): Department[] {
+  const found = new Set<Department>();
+  for (const grant of access.grants) {
+    if (!grantReachesUnit(grant.place, unit)) continue;
+    const departments = Object.hasOwn(ROLE_DEPARTMENTS, grant.roleId)
+      ? ROLE_DEPARTMENTS[grant.roleId as RoleId]
+      : undefined;
+    for (const department of departments ?? []) found.add(department);
+  }
+  return [...found];
+}
 
 /** At this venue: some grant holds the permission and reaches the venue. */
 export function mayAtUnit(access: CallerAccess, permission: Permission, unit: UnitPlace): boolean {
