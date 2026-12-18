@@ -27,6 +27,7 @@ import {
 import type { RoleId } from './access.js';
 import { moduleRegistry, presets } from './modules.js';
 import { seedAccommodationDemo } from './seed-accommodation-demo.js';
+import { seedTasksDemo } from './seed-tasks-demo.js';
 import { seedTillDemo } from './seed-till-demo.js';
 import { seedTillHistory } from './seed-till-history.js';
 import { allowIntoTenant, describeUser, ensureSignInUser, giveRole } from './sign-in-accounts.js';
@@ -290,6 +291,11 @@ async function main(): Promise<void> {
     process.env.BI_DEV_STAFF_PIN,
     new Date(),
   );
+
+  // The hotel's kinds of request and a handful of requests around now,
+  // after the stays were walked forward: a request is for a guest who
+  // is in the house.
+  await seedTasksDemo(userDb, tenantId, await unitIdsByName(userDb, tenantId), new Date());
 
   // Who may sign in, and what each may do (ADR 0026). The account in
   // .env is the owner. Three more stand for the people and the device
