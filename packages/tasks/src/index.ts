@@ -10,6 +10,7 @@ export { TASKS_MODULE_KEY, tasksModule } from './module.js';
 export { tasksMigrations } from './infrastructure/db/module-migrations.js';
 
 export {
+  FAULT_DUE_IN_MINUTES,
   TASK_CANCELLATION_REASON_MAX_LENGTH,
   TASK_DETAIL_MAX_LENGTH,
   TASK_DUE_IN_MINUTES_MAX,
@@ -52,6 +53,7 @@ export {
   type TaskContent,
   createTask,
 } from './services/create-task.js';
+export { type ReportFaultInput, reportFault } from './services/report-fault.js';
 export {
   type AssignTaskError,
   type CancelTaskError,

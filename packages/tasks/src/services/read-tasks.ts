@@ -7,7 +7,7 @@ import {
 import type { TenantTx } from '@bi/db';
 import type { Department } from '@bi/org-api';
 import type { TaskLink, TaskSubject } from '../domain/task-link.js';
-import { type Task, isOpenTask } from '../domain/task.js';
+import { type Task, type TaskSource, isOpenTask } from '../domain/task.js';
 import {
   findTaskById,
   listCurrentTasks,
@@ -70,18 +70,28 @@ export async function withDetails(
  * A venue's tasks (docs/modules/tasks.md, "Reads"). Without `about`:
  * every task still to do, and those finished or cancelled in the last
  * seven days. With `about`: every task linked to that thing, whatever
- * its age. Not paged: both lists are bounded by what they are.
+ * its age. With `source`, of either list only the tasks that come from
+ * there: a venue's faults are `source: 'maintenance'`. Not paged: both
+ * lists are bounded by what they are.
  */
 export async function listTasks(
   tx: TenantTx,
   deps: Pick<TasksDeps, 'clock' | 'staff'>,
   businessUnitId: BusinessUnitId,
-  options: { about?: TaskSubject } = {},
+  options: { about?: TaskSubject; source?: TaskSource } = {},
 ): Promise<TaskWithDetails[]> {
+  const { about, source } = options;
   const found =
-    options.about === undefined
-      ? await listCurrentTasks(tx, businessUnitId, new Date(deps.clock().getTime() - LIST_REACH_MS))
-      : await listTasksAbout(tx, businessUnitId, options.about);
+    about === undefined
+      ? await listCurrentTasks(
+          tx,
+          businessUnitId,
+          new Date(deps.clock().getTime() - LIST_REACH_MS),
+          source,
+        )
+      : (await listTasksAbout(tx, businessUnitId, about)).filter(
+          (task) => source === undefined || task.source === source,
+        );
   return withDetails(tx, deps, businessUnitId, inListOrder(found));
 }
 

@@ -9,12 +9,13 @@ import {
 } from '../branded-ids.js';
 
 /**
- * How urgent a task is. Paired with the DB CHECKs
- * `tasks_priority_check` and `task_templates_priority_check` in
- * migration 0000 (ADR 0012): change all three, in a new migration. The
- * strings are the frontend's.
+ * How urgent a task is, the least urgent first. Paired with the DB
+ * CHECKs `tasks_priority_check` and `task_templates_priority_check`
+ * (migration 0000, recreated by 0001; ADR 0012): change all three, in a
+ * new migration. The strings are the frontend's: three for a task, and
+ * `urgent`, its fourth for a work order, which any task may have.
  */
-export const TASK_PRIORITIES = ['low', 'normal', 'high'] as const;
+export const TASK_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 
 /**
  * How far a task is. Paired with the DB CHECK `tasks_status_check` in
@@ -25,11 +26,12 @@ export const TASK_STATUSES = ['open', 'in-progress', 'done', 'cancelled'] as con
 
 /**
  * Where a task comes from. Paired with the DB CHECK
- * `tasks_source_check` in migration 0000. The frontend has more
- * (`checklist`, `incident`, `handover`, `maintenance`); each joins this
- * list, and that CHECK, with its feature.
+ * `tasks_source_check` (migration 0000, recreated by 0001).
+ * `maintenance` is a fault someone reported (docs/modules/tasks.md, "A
+ * fault"). The frontend has more (`checklist`, `incident`, `handover`);
+ * each joins this list, and that CHECK, with its feature.
  */
-export const TASK_SOURCES = ['manual', 'guest-request'] as const;
+export const TASK_SOURCES = ['manual', 'guest-request', 'maintenance'] as const;
 
 /**
  * `app.tasks` — one piece of work for a department of a venue. See

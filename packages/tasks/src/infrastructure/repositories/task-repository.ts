@@ -145,13 +145,14 @@ export async function writeTaskProgress(
 
 /**
  * A venue's tasks that are still to do, and those finished or cancelled
- * since `since`. In no particular order: the service puts them in the
- * order a list shows.
+ * since `since`; with `source`, only those that come from there. In no
+ * particular order: the service puts them in the order a list shows.
  */
 export async function listCurrentTasks(
   tx: TenantTx,
   businessUnitId: BusinessUnitId,
   since: Date,
+  source?: TaskSource,
 ): Promise<Task[]> {
   const rows = await tx
     .select()
@@ -159,6 +160,7 @@ export async function listCurrentTasks(
     .where(
       and(
         eq(tasks.businessUnitId, businessUnitId),
+        source === undefined ? undefined : eq(tasks.source, source),
         or(
           inArray(tasks.status, [...OPEN]),
           gte(tasks.completedAt, since),

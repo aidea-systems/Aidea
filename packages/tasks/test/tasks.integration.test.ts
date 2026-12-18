@@ -14,6 +14,8 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   type CreateTaskInput,
+  TASK_PRIORITIES,
+  TASK_SOURCES,
   type TaskLink,
   type TaskWorker,
   assignTask,
@@ -26,6 +28,7 @@ import {
   listTasks,
   readMyTasks,
   reopenTask,
+  reportFault,
   startTask,
 } from '../src/index.js';
 import { getTestDbClients } from './helpers/db-clients.js';
@@ -656,6 +659,106 @@ describe('a venue’s list', () => {
   });
 });
 
+describe('a fault', () => {
+  const report = (overrides: Partial<Parameters<typeof reportFault>[2]> = {}) =>
+    asA(() =>
+      reportFault(userDb, deps(), {
+        businessUnitId: hotel,
+        clientRequestId: randomUUID(),
+        title: 'Lamp does not work',
+        priority: 'normal',
+        ...overrides,
+      }),
+    );
+
+  it('is a task for maintenance, due by its priority, with the room it is in', async () => {
+    const { task, links, repeated } = must(
+      'fault',
+      await report({ detail: 'By the bed', links: [roomLink()] }),
+    );
+    expect(repeated).toBe(false);
+    expect(task).toMatchObject({
+      title: 'Lamp does not work',
+      detail: 'By the bed',
+      department: 'maintenance',
+      priority: 'normal',
+      source: 'maintenance',
+      templateId: null,
+      status: 'open',
+      assigneeStaffMemberId: null,
+    });
+    // Three days for a normal fault.
+    expect(task.dueAt).toEqual(new Date('2026-12-21T09:00:00Z'));
+    expect(links).toEqual([roomLink()]);
+
+    const due = async (priority: 'low' | 'high' | 'urgent') =>
+      must('fault', await report({ priority })).task.dueAt;
+    expect(await due('urgent')).toEqual(new Date('2026-12-18T13:00:00Z'));
+    expect(await due('high')).toEqual(new Date('2026-12-19T09:00:00Z'));
+    expect(await due('low')).toEqual(new Date('2026-12-25T09:00:00Z'));
+  });
+
+  it('is offered to a technician and not to a housekeeper, and is taken by starting it', async () => {
+    const technician: TaskWorker = { staffMemberId: mira, departments: ['maintenance'] };
+    const { task } = must('fault', await report());
+    const towelsTask = await added();
+
+    const mine = (worker: TaskWorker) => read((tx) => readMyTasks(tx, deps(), hotel, worker));
+    expect((await mine(technician))?.tasks.map((t) => t.task.id)).toEqual([task.id]);
+    expect((await mine(housekeeper(jasna)))?.tasks.map((t) => t.task.id)).toEqual([
+      towelsTask.task.id,
+    ]);
+
+    const started = must(
+      'start',
+      await asA(() =>
+        startTask(userDb, deps(), { businessUnitId: hotel, taskId: task.id, as: technician }),
+      ),
+    );
+    expect(started.task).toMatchObject({ status: 'in-progress', assigneeStaffMemberId: mira });
+    expect(
+      await asA(() =>
+        startTask(userDb, deps(), {
+          businessUnitId: hotel,
+          taskId: task.id,
+          as: housekeeper(jasna),
+        }),
+      ),
+    ).toMatchObject({ error: { kind: 'TaskNotFound' } });
+  });
+
+  it('is safe to repeat, and is refused like any task when it is malformed', async () => {
+    const clientRequestId = randomUUID();
+    const first = must('fault', await report({ clientRequestId }));
+    const second = must('fault', await report({ clientRequestId, title: 'Another' }));
+    expect(second.repeated).toBe(true);
+    expect(second.task.id).toBe(first.task.id);
+    expect(await report({ title: '' })).toMatchObject({ error: { kind: 'InvalidTaskTitle' } });
+    expect(await report({ detail: 'x'.repeat(201) })).toMatchObject({
+      error: { kind: 'InvalidTaskDetail' },
+    });
+  });
+
+  it('is found by its source: a venue’s faults, and a room’s', async () => {
+    const inRoom = must('fault', await report({ links: [roomLink()] }));
+    const elsewhere = must('fault', await report({ title: 'Lift is stuck', priority: 'urgent' }));
+    await added({ links: [roomLink()] });
+
+    const faults = await read((tx) => listTasks(tx, deps(), hotel, { source: 'maintenance' }));
+    // The urgent one is due first.
+    expect(faults.map((t) => t.task.id)).toEqual([elsewhere.task.id, inRoom.task.id]);
+
+    const ofRoom = await read((tx) =>
+      listTasks(tx, deps(), hotel, {
+        about: { moduleKey: 'accommodation', kind: 'room', refId: ROOM_204 },
+        source: 'maintenance',
+      }),
+    );
+    expect(ofRoom.map((t) => t.task.id)).toEqual([inRoom.task.id]);
+    expect(await read((tx) => listTasks(tx, deps(), hotel))).toHaveLength(3);
+  });
+});
+
 describe('what the database itself keeps', () => {
   async function refusal(statement: ReturnType<typeof sql>) {
     try {
@@ -734,6 +837,35 @@ describe('what the database itself keeps', () => {
         select tenant_id, business_unit_id, 'Mow the lawn', 'garden', 'normal', 'manual', now(), gen_random_uuid(), ${TASKS_USER_A}::uuid
         from app.task_templates where id = ${towels}`),
     ).toMatchObject({ code: '23514', constraint: 'tasks_department_check' });
+  });
+
+  it('accepts the four priorities and the three sources, and no other', async () => {
+    // Paired with TASK_PRIORITIES and TASK_SOURCES (ADR 0012).
+    for (const priority of TASK_PRIORITIES) {
+      expect(
+        (await added({ what: { title: 'Do it', department: 'bar', priority, dueInMinutes: 5 } }))
+          .task.priority,
+      ).toBe(priority);
+    }
+    for (const source of TASK_SOURCES) {
+      expect((await added({ source })).task.source).toBe(source);
+    }
+    const insert = (priority: string, source: string) =>
+      refusal(sql`insert into app.tasks (tenant_id, business_unit_id, title, department, priority, source, due_at, client_request_id, created_by)
+        select tenant_id, business_unit_id, 'Do it', 'bar', ${priority}, ${source}, now(), gen_random_uuid(), ${TASKS_USER_A}::uuid
+        from app.task_templates where id = ${towels}`);
+    expect(await insert('critical', 'manual')).toMatchObject({
+      code: '23514',
+      constraint: 'tasks_priority_check',
+    });
+    expect(await insert('normal', 'guest')).toMatchObject({
+      code: '23514',
+      constraint: 'tasks_source_check',
+    });
+    expect(
+      await refusal(sql`insert into app.task_templates (tenant_id, business_unit_id, title, department, priority, due_in_minutes)
+        select tenant_id, business_unit_id, 'Critical thing', 'bar', 'critical', 30 from app.task_templates where id = ${towels}`),
+    ).toMatchObject({ code: '23514', constraint: 'task_templates_priority_check' });
   });
 
   it('keeps every table to its tenant', async () => {

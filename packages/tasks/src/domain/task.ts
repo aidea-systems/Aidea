@@ -31,6 +31,19 @@ export const TASK_CANCELLATION_REASON_MAX_LENGTH = 200;
  */
 export const TASK_DUE_IN_MINUTES_MAX = 7 * 24 * 60;
 
+/**
+ * How long maintenance has to deal with a fault, by its priority
+ * (docs/modules/tasks.md, "A fault"): 4 hours when urgent, a day when
+ * high, 3 days when normal, a week when low. The frontend's times for
+ * a work order; placeholders until a hotel says its own.
+ */
+export const FAULT_DUE_IN_MINUTES: Readonly<Record<TaskPriority, number>> = {
+  urgent: 4 * 60,
+  high: 24 * 60,
+  normal: 3 * 24 * 60,
+  low: 7 * 24 * 60,
+};
+
 /** One change of a task's status: which, when, and the signed-in user who made it. */
 export type TaskStatusEvent = {
   readonly status: TaskStatus;

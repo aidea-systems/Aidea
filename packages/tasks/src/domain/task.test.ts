@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FAULT_DUE_IN_MINUTES,
+  TASK_PRIORITIES,
   TASK_STATUSES,
   type TaskStatus,
   type TaskStep,
@@ -36,6 +38,18 @@ describe('stepOutcome', () => {
   it('lets nothing out of cancelled', () => {
     for (const step of ['start', 'complete', 'reopen'] as const) {
       expect(stepOutcome('cancelled', step).kind).toBe('refused');
+    }
+  });
+});
+
+describe('FAULT_DUE_IN_MINUTES', () => {
+  it('gives every priority a time, the more urgent the sooner, none longer than a task may take', () => {
+    expect(Object.keys(FAULT_DUE_IN_MINUTES).sort()).toEqual([...TASK_PRIORITIES].sort());
+    const { urgent, high, normal, low } = FAULT_DUE_IN_MINUTES;
+    expect([urgent, high, normal, low]).toEqual([240, 1440, 4320, 10080]);
+    expect(urgent < high && high < normal && normal < low).toBe(true);
+    for (const minutes of Object.values(FAULT_DUE_IN_MINUTES)) {
+      expect(isDueInMinutes(minutes)).toBe(true);
     }
   });
 });
