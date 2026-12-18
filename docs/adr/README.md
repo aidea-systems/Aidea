@@ -52,3 +52,4 @@ ADRs are numbered sequentially. Never renumber. Superseded ADRs stay in place wi
 - 0025 - Accommodation: the guest's bill, and who issues a hotel's invoice
 - 0026 - Roles: who may do what, and where
 - 0027 - Accommodation: the guests of a stay, their tourist tax, and reporting them
+- 0028 - Tasks, and how a task names what it is about

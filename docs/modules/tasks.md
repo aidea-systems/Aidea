@@ -1,0 +1,202 @@
+# Module: tasks
+
+The prose model for the `tasks` module. Code implements this document; when they disagree, one is wrong. The decisions behind it are in ADR 0028.
+
+`tasks` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and who works there) and on nothing else.
+
+**Status.** Written 2026-12-18, before the code. Built: request types (made by the seed, read by a route), tasks with their steps, what a task is about, and a person's own tasks. What is not built is under "Deferred".
+
+## Purpose
+
+Someone at a venue needs something done by someone else: two towels to room 204, a cot before an arrival, the terrace swept. `tasks` holds that piece of work from the moment it is asked until it is done: what, for which department, by when, who took it, when it was finished.
+
+It replaces the phone call. At a hotel that ran a reception system beside a separate staff-task tool, a guest's request was typed twice or phoned through. Here the receptionist says it once, on the room or the stay, and it is on the department's phones.
+
+It is a capability, not a kind of business. A hotel uses it for requests to housekeeping; a restaurant can use it for its own work without any change. The module knows nothing about rooms, stays or tables. A task can still be *about* one of them: see "What a task is about".
+
+## Entity overview
+
+- **TaskTemplate** - a kind of request a venue gets often ("Extra towels"), with the department it goes to and how long it may take. The screens call it a request type.
+- **Task** - one piece of work.
+- **TaskLink** - one thing a task is about, owned by another module: a room, a stay.
+
+`Task` follows the frontend's record of the same name. Templates and links are not in the frontend.
+
+## Decisions that shape the model (2026-12-18)
+
+- **A task goes to a department, and optionally to a person.** A task nobody has is offered to everyone of its department; the first to start or finish it has it. This is what lets a receptionist ask without knowing who is on which floor.
+- **A task copies its template.** Title, department, priority and due time are fixed on the task when it is made. Changing a template later changes no task.
+- **The module does not know what a task is about.** A link names a module, a kind, an id and a label. Whether that room exists, and who may link a stay, is decided where the link is made, at the composition root (ADR 0028).
+- **A person's department comes from their role, for now.** A staff record has no department yet. `apps/api` says which departments a role works in.
+- **Done can be undone; cancelled cannot.** "Open again" is the frontend's. Cancelling, with a reason, is ours: without it a request made for the wrong room could only be marked as done.
+- **Nothing is deleted.** A task that should not exist is cancelled.
+
+---
+
+## Department
+
+A closed list, the same for every venue: `management`, `front-office`, `housekeeping`, `maintenance`, `sales`, `finance`, `security`, `service`, `kitchen`, `bar`. It is the union of the departments the frontend's applications list for a hotel, a restaurant and a cafe. A screen offers the ones its application has.
+
+The list lives in `@bi/org-api` (`DEPARTMENTS`), because who works in which department is the organisation's matter and a staff record will carry one later. This module stores a department on a template and on a task and checks it against the list.
+
+## TaskTemplate
+
+**Purpose.** What reception picks from, so that a request is two taps and always goes to the right department.
+
+**Fields.**
+
+- `id`, `tenant_id`.
+- `business_unit_id` - the venue. Create-only.
+- `title` - stored trimmed, 1 to 80 characters.
+- `department` - one of the list above.
+- `priority` - `low`, `normal` or `high`.
+- `due_in_minutes` - how long after it is asked the task is due: 1 to 10080 (a week).
+- `sort_order` - a whole number from 0; lower comes first.
+- `is_active`, `deactivated_at`, `metadata`, `created_at`, `updated_at`.
+
+**Invariants.**
+
+- A title is used once in a business unit, ignoring letter case and counting deactivated templates.
+
+**Operations.** `createTaskTemplate` and `listTaskTemplates` (active ones, by `sort_order`, then title). Changing and deactivating a template are not built: the seed makes a venue's templates.
+
+## Task
+
+**Purpose.** One piece of work, from asked to done.
+
+**Fields.**
+
+- `id`, `tenant_id`.
+- `business_unit_id` - the venue.
+- `title` - 1 to 80 characters, the frontend's bound.
+- `detail` - anything more, in words: "2", "by the window". Optional, 1 to 200 characters. **It is shown to the whole department, so a guest's name does not belong in it.** The room is enough.
+- `department`, `priority`.
+- `source` - where the task comes from: `manual` (someone added it) or `guest-request` (someone added it because a guest asked). The frontend's other sources (`checklist`, `incident`, `handover`, `maintenance`) join the list with their features.
+- `template_id` - the template it was made from, if any.
+- `status` - `open`, `in-progress`, `done`, `cancelled`.
+- `due_at` - the moment it is due: when it was made, plus the minutes given. Whether a task is overdue is worked out when it is read and stored nowhere.
+- `assignee_staff_member_id` - the staff member who has it, or nobody. A staff member is not a sign-in account.
+- `started_at`.
+- `completed_at`, `completed_by` - when it was finished, and the signed-in user who said so.
+- `cancelled_at`, `cancelled_by`, `cancellation_reason` (1 to 200 characters).
+- `client_request_id` - makes adding a task safe to repeat.
+- `metadata.status_history` - one entry per change of status: the status, when, and which user.
+- `created_by`, `created_at`, `updated_at`.
+
+There is no `is_active`: a task has a status instead (a carve-out from ADR 0009, like Period and a housekeeping task).
+
+**Statuses.**
+
+| From | Step | To |
+|---|---|---|
+| (new) | add | `open` |
+| `open` | start | `in-progress` |
+| `open`, `in-progress` | complete | `done` |
+| `done` | open again | `open` |
+| `open`, `in-progress` | cancel, with a reason | `cancelled` |
+
+- Opening a task again clears when it was started and finished. It keeps its assignee.
+- `cancelled` is final. The database refuses any change to a cancelled task.
+- A step that has nothing to do changes nothing and answers with the task as it is: starting a task in progress, completing a done one, cancelling a cancelled one (the first reason stays), opening again a task that is still to do.
+- A step that cannot be taken is refused with `TaskStepNotAllowed`, naming the step and the task's status: starting or completing a cancelled task, starting a done one, cancelling a done one (open it again first), opening a cancelled one again, giving a finished or cancelled task to someone.
+
+The whole table is one pure function, `stepOutcome(status, step)`.
+
+**Invariants.**
+
+- A task is finished exactly when it says when and by whom; the same for cancelled.
+- An assignee is an active staff member assigned to the venue, checked when the task is given. The foreign key does not go through row-level security, so that check is also what keeps the assignee in the tenant.
+- A task can be given to someone, or to nobody, only while it is `open` or `in-progress`.
+- A `client_request_id` is used once in a business unit. A second request with it returns the task the first one made and does nothing else.
+- Every write needs an active business unit.
+
+**Who took a step** is the signed-in user. The assignee is a staff member, a name on the list, as in housekeeping.
+
+**Locks.** Every step locks the task's row, so two phones acting on one task act in turn. Two people who start one untaken task at the same moment: the first gets it, the second is told it is not theirs. Checked by removing the lock: the test of that race then failed three runs in four, with both people told the task was theirs.
+
+**Two copies of one request that race** make one task: the second insert is refused by the unique index on the request id, and the service looks again and answers with the first one's task.
+
+## A person's own tasks
+
+Someone who does the work, and does not manage it, sees:
+
+- the tasks given to the staff member they are linked to: those still to do, and those they finished today by the venue's own date;
+- the tasks of their departments that are still to do and that nobody has.
+
+They may start and complete those, and nothing else. **Starting or completing a task nobody has makes it theirs.** A task that is someone else's, or of another department, is not found to them: so is one a colleague took a moment earlier.
+
+Which staff member a signed-in user is, and which departments their role works in, the caller says: this module does not know users or roles. A user who is not linked to a staff member, or whose staff member does not work at the venue, has no tasks and can take no step.
+
+Of what a task is about, this view shows only what the composition root allows a person doing the work to see: a room, never a stay.
+
+## What a task is about
+
+A task may be about things that other modules own. Each is a **link**: the module's key, a kind (`room`, `reservation`), the thing's id, and a short label to show (`204`, `R-00042`). The label is a fact of the thing, never a sentence: the words around it are the screen's.
+
+- A link is written with its task and never changed. The application may insert links and read them, nothing else.
+- A task has at most one link of a kind.
+- There is no foreign key: the module does not depend on the modules it links to. This is how a ledger entry names the document of a module (ADR 0022).
+- The module checks a link's shape and nothing else. That the thing exists, is in this venue, and may be linked by the caller is checked by whoever makes the link (ADR 0028).
+
+`listTasks` can be asked for every task about one thing: a stay's requests, a room's tasks.
+
+**Rules that follow from there being no foreign key:** a link outlives what it names (a room deactivated later is still named by its old tasks), and a guest who moves to another room leaves their requests naming the room they were made for.
+
+## Reads
+
+- `listTasks(tx, deps, businessUnitId, { about? })` - without `about`: every task still to do, and those finished or cancelled in the last seven days. With `about`: every task linked to that thing, whatever its age. Tasks still to do come first, the soonest due on top; then the rest, the newest first. Not paged: both lists are bounded by what they are.
+- `findTaskDetails` - one task.
+- `readMyTasks` - see "A person's own tasks".
+
+Each task comes with its links and its assignee's name.
+
+## HTTP
+
+Under `/v1/business-units/:unitId/tasks/`, behind the module guard for `tasks`.
+
+| Route | Asks |
+|---|---|
+| `GET templates` | `tasks.read` |
+| `GET tasks`, `GET tasks?aboutKind=&aboutId=` | `tasks.read` |
+| `GET tasks/:id` | `tasks.read` |
+| `POST tasks` | `tasks.write` |
+| `POST tasks/:id/assign` `{ staffMemberId \| null }` | `tasks.write` |
+| `POST tasks/:id/start`, `/complete`, `/reopen` | `tasks.write` |
+| `POST tasks/:id/cancel` `{ reason }` | `tasks.write` |
+| `GET mine` | `tasks.mine` |
+| `POST mine/:id/start`, `/complete` | `tasks.mine` |
+
+`POST tasks` takes `clientRequestId`, then either `templateId` or all of `title`, `department`, `priority` and `dueInMinutes`; optionally `detail`, `assigneeStaffMemberId` and `about` (a list of `{ kind, id }`). 201 for a new task, 200 for a repeat.
+
+`about` is resolved by `apps/api` (ADR 0028). Today two kinds exist, both a hotel's: `room` and `reservation`. A task about a reservation is a `guest-request`.
+
+Status codes, after the guard's own: 400 for a malformed body, query or id, `invalid_task_content` for a body that is neither a template alone nor a task said in full, and `DuplicateAboutKind` for two things of one kind; 404 `task_not_found`, `task_template_not_found`, `about_not_found`; 403 `not_permitted` for a link the caller may not make and `module_not_enabled` when the module that owns the linked thing is off for the venue; 409 `TaskStepNotAllowed`, `StaffMemberNotAtVenue`, `TaskTemplateInactive`, `ReservationNotCurrent` (the stay is over, cancelled or never came), `ReservationNotInRoom`, and `not_linked_to_staff` for a step by a user with no staff member.
+
+A task's links in an answer are the ones the reader may see: a stay only for someone who may read reservations, and never on `mine`.
+
+## Permissions
+
+All three expose operational data (ADR 0026).
+
+- `tasks.read` - every task and template of the venue.
+- `tasks.write` - add, give, start, finish, open again, cancel.
+- `tasks.mine` - a person's own tasks, as above.
+
+The owner, the managers and the front office hold all three. Housekeeping holds `tasks.mine`.
+
+A user's departments, for `mine`, are those of the roles they hold at the venue (`departmentsAtUnit` in `apps/api/src/access.ts`): `housekeeping` works in housekeeping, `front-office` in the front office. A manager's role works in none: a manager reads every task and takes one by being given it.
+
+## The demo data
+
+`pnpm db:seed:organization` gives Hotel Dunav eleven kinds of request (each only if none of that title is there) and, while none of its own sample requests is still to do, a handful around now: for guests in the house, for an arrival of today, one for the reception. Sample requests of an earlier day that nobody did are cancelled first. **The kinds of request and their times are placeholders.**
+
+## Deferred
+
+- A screen for a venue's templates; changing and deactivating one.
+- A department on the staff record, in place of the role's.
+- A sound, and a notification that reaches a locked phone.
+- Tasks that repeat; photos; comments.
+- Overdue tasks among the group's exceptions.
+- Telling the guest that their request is done.
+- Tasks made by a checklist, an incident, a handover note or a maintenance fault; tasks made by a guest directly.
+- A restaurant's and a cafe's Tasks screen: the module would serve them as it is, and nobody has looked at it there.
