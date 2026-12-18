@@ -5,6 +5,7 @@ import type { TasksDeps } from '@bi/tasks';
 import type { FastifyPluginAsync } from 'fastify';
 import { registerModuleGuard } from '../../lib/module-guard.js';
 import type { TasksRouteContext } from './context.js';
+import { registerFaultRoutes } from './faults.js';
 import { registerMyTaskRoutes } from './mine.js';
 import { registerTaskRoutes } from './task-routes.js';
 
@@ -39,5 +40,6 @@ export const tasksRoutes: FastifyPluginAsync<TasksRoutesOptions> = async (app, o
     guard: makeGuard('tasks'),
   };
   registerTaskRoutes(app, context);
+  registerFaultRoutes(app, context);
   registerMyTaskRoutes(app, context);
 };

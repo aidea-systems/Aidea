@@ -41,7 +41,7 @@ import { serializeTask, serializeTaskTemplate } from './serialize.js';
  * ADR 0028):
  *
  *   GET  .../tasks/templates
- *   GET  .../tasks/tasks                      ?aboutKind=&aboutId=
+ *   GET  .../tasks/tasks                      ?aboutKind=&aboutId=&source=
  *   POST .../tasks/tasks
  *   GET  .../tasks/tasks/:id
  *   POST .../tasks/tasks/:id/assign           { staffMemberId | null }
@@ -62,7 +62,8 @@ import { serializeTask, serializeTaskTemplate } from './serialize.js';
  *
  * The list without `about` is every task still to do and those
  * finished or cancelled in the last seven days; with it, every task
- * about that one thing. Neither is paged.
+ * about that one thing. `source` narrows either: `maintenance` is the
+ * venue's faults. Neither is paged.
  *
  * Every step answers with the task, and a step asked twice changes
  * nothing. A task's links are the ones the caller may see: a stay only
@@ -109,13 +110,14 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: TasksRouteContext)
     }
     const unit = guardedBusinessUnit(request);
     const access = callerAccess(request);
-    let about: Parameters<typeof listTasks>[3] = {};
+    let options: Parameters<typeof listTasks>[3] =
+      query.value.source === undefined ? {} : { source: query.value.source };
     if (query.value.about !== undefined) {
       const subject = subjectToListBy({ unit, access }, query.value.about);
       if (!isOk(subject)) return replyWithTaskError(reply, subject.error);
-      about = { about: subject.value };
+      options = { ...options, about: subject.value };
     }
-    const tasks = await withTenantTx(db, (tx) => listTasks(tx, deps, unit.id, about));
+    const tasks = await withTenantTx(db, (tx) => listTasks(tx, deps, unit.id, options));
     return reply.code(200).send({ tasks: tasks.map((entry) => forCaller(request, entry)) });
   });
 

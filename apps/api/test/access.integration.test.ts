@@ -48,6 +48,7 @@ const NOBODY = '00000000-0000-0000-0000-0000000a40a7';
 const MANAGER_OF_ALL = '00000000-0000-0000-0000-0000000a40a8';
 const BARTENDER = '00000000-0000-0000-0000-0000000a40a9';
 const TEMP = '00000000-0000-0000-0000-0000000a40aa';
+const TECHNICIAN = '00000000-0000-0000-0000-0000000a40ab';
 const OUTSIDER = '00000000-0000-0000-0000-0000000a40b1';
 
 const EVERYONE = [
@@ -61,6 +62,7 @@ const EVERYONE = [
   MANAGER_OF_ALL,
   BARTENDER,
   TEMP,
+  TECHNICIAN,
 ];
 
 const OIB_1 = '18683136487';
@@ -206,6 +208,7 @@ beforeAll(async () => {
   await give(TABLET, 'till-device', atUnit(cafe));
   await give(MANAGER_OF_ALL, 'unit-manager', { kind: 'group' });
   await give(BARTENDER, 'unit-manager', atUnit(lobbyBar));
+  await give(TECHNICIAN, 'maintenance', atUnit(hotel));
 });
 
 afterAll(async () => {
@@ -245,6 +248,7 @@ describe('what each role may call at its venue', () => {
     'tasks.read': ['GET', U(unitId, 'tasks/tasks')],
     'tasks.write': ['POST', U(unitId, 'tasks/tasks')],
     'tasks.mine': ['GET', U(unitId, 'tasks/mine')],
+    'faults.report': ['POST', U(unitId, 'tasks/faults')],
   });
 
   /** The permissions among the probes that the access check let this user through for. */
@@ -282,15 +286,26 @@ describe('what each role may call at its venue', () => {
       'tasks.read',
       'tasks.write',
       'tasks.mine',
+      'faults.report',
     ]);
   });
 
-  it('lets housekeeping work its own rooms and tasks, and not the board or anything with a guest on it', async () => {
+  it('lets housekeeping work its own rooms and tasks and report a fault, and not the board or anything with a guest on it', async () => {
     expect(await letThrough(HOUSEKEEPER, hotel)).toEqual([
       'unit.open',
       'housekeeping.mine',
       'tasks.mine',
+      'faults.report',
     ]);
+  });
+
+  it('lets a technician do their own tasks and report a fault, and nothing else', async () => {
+    expect(await letThrough(TECHNICIAN, hotel)).toEqual([
+      'unit.open',
+      'tasks.mine',
+      'faults.report',
+    ]);
+    expect(await letThrough(TECHNICIAN, cafe)).toEqual([]);
   });
 
   it('lets finance read figures and nothing of the operations', async () => {

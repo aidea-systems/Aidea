@@ -199,6 +199,12 @@ export const PERMISSIONS = {
     allows:
       'Read the tasks given to the staff member one’s sign-in is linked to and the untaken ones of one’s departments, start them and say they are done.',
   },
+  // Apart from `tasks.write`, because the people who find faults are
+  // the ones who manage no tasks (ADR 0028, "Faults").
+  'faults.report': {
+    data: 'operational',
+    allows: 'Say that something is broken: a task for the maintenance department.',
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -242,6 +248,7 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'tasks.read',
   'tasks.write',
   'tasks.mine',
+  'faults.report',
 ];
 
 const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'users.names'] };
@@ -249,8 +256,9 @@ const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'use
 /**
  * Every role. The ids are the frontend's (`ROLE_TEMPLATES` in
  * apps/web/src/core/access/roles.ts), so a grant read from this server
- * is understood by the screens' own rules. `till-device` is the one the
- * frontend does not have (ADR 0026, decision 2).
+ * is understood by the screens' own rules. `till-device` and
+ * `maintenance` are the two the frontend does not have (ADR 0026,
+ * decision 2 and its amendment of 2026-12-18).
  *
  * A role holds what its connected screens need and nothing more. When a
  * screen arrives, the roles that open it gain what it calls, here, in
@@ -297,6 +305,7 @@ export const ROLES = {
       'tasks.read',
       'tasks.write',
       'tasks.mine',
+      'faults.report',
     ],
   },
 
@@ -304,10 +313,19 @@ export const ROLES = {
   // guest's name on it. The board, assigning and inspecting are a
   // supervisor's, which is a manager (ADR 0026, decision 17). Of tasks,
   // their own and housekeeping's untaken ones, with the room and
-  // without the stay (ADR 0028, decision 6).
+  // without the stay (ADR 0028, decision 6). They find most faults, so
+  // they may report one.
   housekeeping: {
     data: ['operational'],
-    permissions: ['unit.open', 'housekeeping.mine', 'tasks.mine'],
+    permissions: ['unit.open', 'housekeeping.mine', 'tasks.mine', 'faults.report'],
+  },
+
+  // A technician: their own tasks and the maintenance department's
+  // untaken ones, which is where a fault goes. The second role the
+  // frontend does not have (ADR 0026, amendment of 2026-12-18).
+  maintenance: {
+    data: ['operational'],
+    permissions: ['unit.open', 'tasks.mine', 'faults.report'],
   },
 
   // The account a till's tablet is signed in with: what the tablet app
@@ -442,6 +460,7 @@ const holdersOf = (access: CallerAccess, permission: Permission): HeldRole[] =>
 const ROLE_DEPARTMENTS: Partial<Record<RoleId, readonly Department[]>> = {
   'front-office': ['front-office'],
   housekeeping: ['housekeeping'],
+  maintenance: ['maintenance'],
 };
 
 /** The departments the caller works in at this venue: those of every role that reaches it. */

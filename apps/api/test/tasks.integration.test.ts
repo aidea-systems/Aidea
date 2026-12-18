@@ -31,8 +31,9 @@ const RECEPTION = '00000000-0000-0000-0000-0000000c70a2';
 const JASNA = '00000000-0000-0000-0000-0000000c70a3';
 const MIRA = '00000000-0000-0000-0000-0000000c70a4';
 const UNLINKED = '00000000-0000-0000-0000-0000000c70a5';
+const IVAN = '00000000-0000-0000-0000-0000000c70a6';
 const OUTSIDER = '00000000-0000-0000-0000-0000000c70b1';
-const STAFF_USERS = [RECEPTION, JASNA, MIRA, UNLINKED];
+const STAFF_USERS = [RECEPTION, JASNA, MIRA, UNLINKED, IVAN];
 
 const OIB_COMPANY = '18683136487';
 const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
@@ -57,6 +58,7 @@ let towels: string;
 let taxi: string;
 let jasna: string;
 let mira: string;
+let ivan: string;
 
 async function cleanupTestData(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
@@ -273,13 +275,18 @@ beforeEach(async () => {
   mira = String(
     (await created('/v1/staff', { name: 'Mira', pin: '4821', businessUnitIds: [hotel] })).id,
   );
+  ivan = String(
+    (await created('/v1/staff', { name: 'Ivan', pin: '4821', businessUnitIds: [hotel] })).id,
+  );
   await link(JASNA, jasna);
   await link(MIRA, mira);
+  await link(IVAN, ivan);
 
   await give(RECEPTION, 'front-office', hotel);
   await give(JASNA, 'housekeeping', hotel);
   await give(MIRA, 'housekeeping', hotel);
   await give(UNLINKED, 'housekeeping', hotel);
+  await give(IVAN, 'maintenance', hotel);
 });
 
 describe('tasks behind their switch', () => {
@@ -539,6 +546,112 @@ describe('who sees what', () => {
 
     const started = await call(JASNA, 'POST', tasksUrl(`mine/${String(task.id)}/start`));
     expect(JSON.stringify(started.body)).not.toContain(reservation);
+  });
+});
+
+describe('a fault', () => {
+  const fault = (overrides: Json = {}): Json => ({
+    clientRequestId: randomUUID(),
+    title: 'Lamp does not work',
+    priority: 'normal',
+    about: [{ kind: 'room', id: room101 }],
+    ...overrides,
+  });
+  const report = (userId: string, overrides: Json = {}) =>
+    call(userId, 'POST', tasksUrl('faults'), fault(overrides));
+
+  it('goes from the housekeeper who found it to the technician’s list, and the reception sees it', async () => {
+    // A housekeeper may say that something is broken, and may add no task.
+    const reported = await report(JASNA, { detail: '  By the bed ' });
+    expect(reported.status).toBe(201);
+    expect(reported.body).toMatchObject({
+      title: 'Lamp does not work',
+      detail: 'By the bed',
+      department: 'maintenance',
+      priority: 'normal',
+      source: 'maintenance',
+      status: 'open',
+      // Three days for a normal fault.
+      dueAt: '2026-12-21T09:00:00.000Z',
+      createdBy: JASNA,
+    });
+    expect(linksOf(reported.body)).toEqual([
+      { module: 'accommodation', kind: 'room', id: room101, label: '101' },
+    ]);
+    expect((await add(JASNA)).status).toBe(403);
+
+    // It is not on a housekeeper's list; it is on the technician's.
+    await added();
+    expect(((await mineOf(JASNA)).tasks as Json[]).map((t) => t.source)).toEqual(['manual']);
+    const ivans = await mineOf(IVAN);
+    expect(ivans.departments).toEqual(['maintenance']);
+    expect((ivans.tasks as Json[]).map((t) => t.id)).toEqual([reported.body.id]);
+
+    const started = await call(IVAN, 'POST', tasksUrl(`mine/${String(reported.body.id)}/start`));
+    expect(started.body).toMatchObject({
+      status: 'in-progress',
+      assigneeStaffMemberId: ivan,
+      assigneeName: 'Ivan',
+    });
+
+    // The reception reads the venue's faults, and the room's.
+    const faults = await call(RECEPTION, 'GET', `${tasksUrl()}?source=maintenance`);
+    expect((faults.body.tasks as Json[]).map((t) => [t.id, t.status, t.assigneeName])).toEqual([
+      [reported.body.id, 'in-progress', 'Ivan'],
+    ]);
+    const ofRoom = await call(
+      RECEPTION,
+      'GET',
+      `${tasksUrl()}?aboutKind=room&aboutId=${room101}&source=maintenance`,
+    );
+    expect(ofRoom.body.tasks).toHaveLength(1);
+    expect((await call(RECEPTION, 'GET', `${tasksUrl()}?source=guest-request`)).body.tasks).toEqual(
+      [],
+    );
+  });
+
+  it('is due by its priority, may be about nothing, and is made once', async () => {
+    const due = async (priority: string) =>
+      (await report(RECEPTION, { priority, about: [] })).body.dueAt;
+    expect(await due('urgent')).toBe('2026-12-18T13:00:00.000Z');
+    expect(await due('high')).toBe('2026-12-19T09:00:00.000Z');
+    expect(await due('low')).toBe('2026-12-25T09:00:00.000Z');
+
+    const body = fault();
+    const first = await call(IVAN, 'POST', tasksUrl('faults'), body);
+    const second = await call(IVAN, 'POST', tasksUrl('faults'), body);
+    expect([first.status, second.status]).toEqual([201, 200]);
+    expect(second.body.id).toBe(first.body.id);
+  });
+
+  it('refuses what is malformed, a stay, and a room that is not there', async () => {
+    const refused: [Json, number, string][] = [
+      [{ title: '   ' }, 400, 'invalid_body'],
+      [{ priority: 'critical' }, 400, 'invalid_body'],
+      [{ clientRequestId: 'nope' }, 400, 'invalid_client_request_id'],
+      [{ about: [{ kind: 'reservation', id: reservation }] }, 400, 'invalid_body'],
+      [{ department: 'housekeeping' }, 400, 'invalid_body'],
+      [{ about: [{ kind: 'room', id: MISSING_UUID }] }, 404, 'about_not_found'],
+    ];
+    for (const [change, status, error] of refused) {
+      expect(answer(await report(JASNA, change))).toEqual([status, error]);
+    }
+    expect(answer(await call(RECEPTION, 'GET', `${tasksUrl()}?source=elsewhere`))).toEqual([
+      400,
+      'invalid_query',
+    ]);
+    expect((await call(OWNER, 'GET', tasksUrl())).body.tasks).toEqual([]);
+  });
+
+  it('takes an urgent task like any other', async () => {
+    const res = await call(RECEPTION, 'POST', tasksUrl(), {
+      clientRequestId: randomUUID(),
+      title: 'Clean the room now',
+      department: 'housekeeping',
+      priority: 'urgent',
+      dueInMinutes: 20,
+    });
+    expect([res.status, res.body.priority]).toEqual([201, 'urgent']);
   });
 });
 

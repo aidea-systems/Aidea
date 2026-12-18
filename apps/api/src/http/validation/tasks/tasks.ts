@@ -16,8 +16,11 @@ import {
   TASK_DETAIL_MAX_LENGTH,
   TASK_DUE_IN_MINUTES_MAX,
   TASK_PRIORITIES,
+  TASK_SOURCES,
   TASK_TITLE_MAX_LENGTH,
   type TaskContent,
+  type TaskPriority,
+  type TaskSource,
 } from '@bi/tasks';
 import { z } from 'zod';
 import { type AboutInput, TASK_SUBJECT_KINDS } from '../../lib/task-subjects.js';
@@ -138,23 +141,75 @@ export function parseCreateTaskBody(raw: unknown): Result<CreateTaskBody, Create
 // GET .../tasks/tasks
 // -----------------------------------------------------------------------------
 
-// Both or neither: a kind without an id asks about nothing.
+// `aboutKind` and `aboutId` both or neither: a kind without an id asks
+// about nothing. `source` narrows either list: `maintenance` is a
+// venue's faults.
 const listQuerySchema = z
-  .object({ aboutKind: z.enum(TASK_SUBJECT_KINDS).optional(), aboutId: z.string().optional() })
+  .object({
+    aboutKind: z.enum(TASK_SUBJECT_KINDS).optional(),
+    aboutId: z.string().optional(),
+    source: z.enum(TASK_SOURCES).optional(),
+  })
   .strict()
   .refine((q) => (q.aboutKind === undefined) === (q.aboutId === undefined), {
     message: 'aboutKind and aboutId go together',
   });
 
-export function parseListTasksQuery(raw: unknown): Result<{ about?: AboutInput }, InvalidBody> {
+export function parseListTasksQuery(
+  raw: unknown,
+): Result<{ about?: AboutInput; source?: TaskSource }, InvalidBody> {
   const shape = listQuerySchema.safeParse(raw ?? {});
   if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
-  const { aboutKind, aboutId } = shape.data;
-  return ok(
-    aboutKind === undefined || aboutId === undefined
+  const { aboutKind, aboutId, source } = shape.data;
+  return ok({
+    ...(aboutKind === undefined || aboutId === undefined
       ? {}
-      : { about: { kind: aboutKind, id: aboutId } },
-  );
+      : { about: { kind: aboutKind, id: aboutId } }),
+    ...(source === undefined ? {} : { source }),
+  });
+}
+
+// -----------------------------------------------------------------------------
+// POST .../tasks/faults
+// -----------------------------------------------------------------------------
+
+// A fault is about a room or about nothing: a stay is not something
+// that breaks.
+const faultBodySchema = z
+  .object({
+    clientRequestId: z.string(),
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+    detail: z.string().trim().min(1).max(TASK_DETAIL_MAX_LENGTH).optional(),
+    priority: z.enum(TASK_PRIORITIES),
+    about: z
+      .array(z.object({ kind: z.literal('room'), id: z.string() }).strict())
+      .max(1)
+      .optional(),
+  })
+  .strict();
+
+export type ReportFaultBody = {
+  clientRequestId: string;
+  title: string;
+  detail?: string;
+  priority: TaskPriority;
+  about: AboutInput[];
+};
+
+export function parseReportFaultBody(
+  raw: unknown,
+): Result<ReportFaultBody, InvalidBody | { kind: 'InvalidClientRequestId' }> {
+  const shape = faultBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  if (!isValidUuid(b.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
+  return ok({
+    clientRequestId: b.clientRequestId,
+    title: b.title,
+    ...(b.detail === undefined ? {} : { detail: b.detail }),
+    priority: b.priority,
+    about: b.about ?? [],
+  });
 }
 
 // -----------------------------------------------------------------------------

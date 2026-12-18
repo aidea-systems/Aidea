@@ -288,6 +288,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/tasks/templates`]: unit('tasks.read'),
   [`GET ${U}/tasks/tasks`]: unit('tasks.read'),
   [`POST ${U}/tasks/tasks`]: unit('tasks.write'),
+  [`POST ${U}/tasks/faults`]: unit('faults.report'),
   [`GET ${U}/tasks/tasks/:id`]: unit('tasks.read'),
   [`POST ${U}/tasks/tasks/:id/assign`]: unit('tasks.write'),
   [`POST ${U}/tasks/tasks/:id/cancel`]: unit('tasks.write'),
