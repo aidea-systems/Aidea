@@ -193,3 +193,5 @@ export {
 // The staff permissions are defined in @bi/org-api, where the modules that
 // enforce them read them; re-exported for apps/api.
 export { STAFF_PERMISSIONS, type StaffPermission, isStaffPermission } from '@bi/org-api';
+// So are the departments, which `tasks` routes work by and the role list names.
+export { DEPARTMENTS, type Department, isDepartment } from '@bi/org-api';
