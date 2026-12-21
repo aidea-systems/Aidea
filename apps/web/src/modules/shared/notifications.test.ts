@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import type { HandoverListView, HandoverView, TaskView } from '@/data/repositories'
 
 import type { OpenException } from './exceptions'
-import { doneEntries, exceptionEntries, gatherNotifications, handoverEntry, newWorkEntries, type NotificationVenue } from './notifications'
+import { formatTime } from '@/core/format'
+
+import { doneEntries, exceptionEntries, gatherNotifications, handoverEntry, lateEntries, newWorkEntries, type NotificationVenue } from './notifications'
 
 const ME = 'user-me'
 const COLLEAGUE = 'user-colleague'
@@ -72,6 +74,37 @@ describe('work that is new for the reader', () => {
   })
 })
 
+describe('a task that nobody started in time', () => {
+  const late = (over: Partial<TaskView> & { id: string }) => task({ dueAt: minutesAgo(12), createdAt: minutesAgo(30), ...over })
+
+  it('tells whoever hands work out, with the room, the department and when it was due', () => {
+    const lines = lateEntries(HOTEL, [late({ id: 'a', room: { id: 'r', number: '204' } })], [], NOW)
+    const due = `due ${formatTime(minutesAgo(12))}`
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatchObject({
+      id: 'late:a',
+      severity: 'warning',
+      sentence: 'Not started: Extra towels',
+      location: `Room 204 · Housekeeping · ${due} · Hotel Dunav`,
+      at: minutesAgo(12),
+      href: '/unit/hotel/tasks?record=a',
+      news: ['late:a'],
+      notice: `Not started: Extra towels · Room 204 · ${due}`,
+    })
+  })
+
+  it('says nothing of a task still in time, one someone started, or one that is closed', () => {
+    const tasks = [task({ id: 'in-time' }), late({ id: 'started', status: 'in-progress' }), late({ id: 'done', status: 'done' }), late({ id: 'cancelled', status: 'cancelled' })]
+    expect(lateEntries(HOTEL, tasks, [], NOW)).toEqual([])
+  })
+
+  it('leaves out a task on the reader’s own list, which has its line there, and puts the longest overdue first', () => {
+    const own = late({ id: 'own', department: 'Front office' })
+    const lines = lateEntries(HOTEL, [late({ id: 'recent', dueAt: minutesAgo(2) }), own, late({ id: 'oldest', dueAt: minutesAgo(50) })], [own], NOW)
+    expect(lines.map((line) => line.id)).toEqual(['late:oldest', 'late:recent'])
+  })
+})
+
 describe('a task the reader added is done', () => {
   const done = (over: Partial<TaskView> & { id: string }) => task({ status: 'done', addedBy: ME, completedBy: COLLEAGUE, completedAt: minutesAgo(3), assigneeName: 'Jasna (demo)', ...over })
 
@@ -137,7 +170,7 @@ describe('the exceptions on the bell', () => {
     expect(lines[1]).toMatchObject({ id: 'exception:b', news: [] })
   })
 
-  it('stand after the reader’s own work, what is done and the handover', () => {
+  it('stand after the reader’s own work, what nobody started in time, what is done and the handover', () => {
     const lines = gatherNotifications({
       me: ME,
       now: NOW,
@@ -145,17 +178,19 @@ describe('the exceptions on the bell', () => {
         {
           venue: HOTEL,
           mine: [task({ id: 'new' })],
-          all: [task({ id: 'done', status: 'done', addedBy: ME, completedBy: COLLEAGUE, completedAt: minutesAgo(2) })],
+          all: [task({ id: 'done', status: 'done', addedBy: ME, completedBy: COLLEAGUE, completedAt: minutesAgo(2) }), task({ id: 'late', dueAt: minutesAgo(5) }), task({ id: 'new', dueAt: minutesAgo(5) })],
           handovers: notes([note({ id: 'n1' })]),
         },
       ],
       exceptions: [exception('a', 'critical')],
       venueName: () => 'Hotel Dunav',
     })
-    expect(lines.map((line) => line.id)).toEqual(['task:new', 'done:done', 'handover:hotel', 'exception:a'])
+    expect(lines.map((line) => line.id)).toEqual(['task:new', 'late:late', 'done:done', 'handover:hotel', 'exception:a'])
   })
 
-  it('lists nothing for a venue whose lists are not read yet', () => {
+  it('lists nothing for a venue whose lists are not read yet, and no late task before the reader’s own list is here', () => {
     expect(gatherNotifications({ me: ME, now: NOW, venues: [{ venue: HOTEL }], exceptions: [], venueName: () => '' })).toEqual([])
+    const all = [task({ id: 'late', dueAt: minutesAgo(5) })]
+    expect(gatherNotifications({ me: ME, now: NOW, venues: [{ venue: HOTEL, all }], exceptions: [], venueName: () => '' })).toEqual([])
   })
 })

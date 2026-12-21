@@ -1,3 +1,4 @@
+import { formatTime } from '@/core/format'
 import type { NotificationEntry } from '@/core/notifications/news'
 import type { HandoverListView, TaskView } from '@/data/repositories'
 
@@ -5,8 +6,9 @@ import type { OpenException } from './exceptions'
 
 /**
  * The lines of the bell, made from what the screens already read: a
- * reader's own tasks, the tasks they added, their department's handover
- * notes, and the group's exceptions. Nothing is stored for the bell: a line
+ * reader's own tasks, the venue's tasks that nobody started in time, the
+ * tasks they added, their department's handover notes, and the group's
+ * exceptions. Nothing is stored for the bell: a line
  * is there while the record says so, and leaves when someone deals with it.
  *
  * No guest's name is in any line. A handover note's text is not shown: the
@@ -53,6 +55,38 @@ export function newWorkEntries(venue: NotificationVenue, mine: readonly TaskView
         news: task.addedBy === me ? [] : [id],
         notice: `${urgent ? 'Urgent' : 'New'}: ${joined(task.title, placeOf(task, venue))}`,
         ...(urgent ? { urgent: true } : {}),
+      }
+    })
+}
+
+/**
+ * For whoever hands work out: a task whose time has passed and that nobody
+ * has started. This is what the desk would otherwise phone about. Every
+ * such task of the venue, not only the reader's own requests, so that the
+ * next shift sees it too; the one due longest ago first. It leaves when
+ * someone starts the task.
+ *
+ * `tasks` is every task of the venue. A task on the reader's own list
+ * (`own`) is left out: it already has its line there, as work to start.
+ * One that was started and runs late is left out too: someone is on it.
+ */
+export function lateEntries(venue: NotificationVenue, tasks: readonly TaskView[], own: readonly TaskView[], now: Date): NotificationEntry[] {
+  const mine = new Set(own.map((task) => task.id))
+  return tasks
+    .filter((task) => task.status === 'open' && task.dueAt.getTime() < now.getTime() && !mine.has(task.id))
+    .toSorted((a, b) => a.dueAt.getTime() - b.dueAt.getTime())
+    .map((task) => {
+      const id = `late:${task.id}`
+      const due = `due ${formatTime(task.dueAt)}`
+      return {
+        id,
+        severity: 'warning',
+        sentence: `Not started: ${task.title}`,
+        location: joined(placeOf(task, venue), task.department, due, venue.name),
+        at: task.dueAt,
+        href: recordHref(venue, task),
+        news: [id],
+        notice: `Not started: ${joined(task.title, placeOf(task, venue), due)}`,
       }
     })
 }
@@ -136,7 +170,7 @@ export interface VenueNotifications {
   handovers?: HandoverListView
 }
 
-/** The bell's lines in the order it lists them: the reader's own work, what they asked for and is done, handover notes, then the exceptions. */
+/** The bell's lines in the order it lists them: the reader's own work, what nobody started in time, what they asked for and is done, handover notes, then the exceptions. */
 export function gatherNotifications(input: {
   me: string
   now: Date
@@ -147,6 +181,8 @@ export function gatherNotifications(input: {
   const { me, now, venues } = input
   return [
     ...venues.flatMap(({ venue, mine }) => (mine ? newWorkEntries(venue, mine, me) : [])),
+    // Only once the reader's own list is here too: a task of theirs must not be listed twice for a moment.
+    ...venues.flatMap(({ venue, all, mine }) => (all && mine ? lateEntries(venue, all, mine, now) : [])),
     ...venues.flatMap(({ venue, all }) => (all ? doneEntries(venue, all, me, now) : [])),
     ...venues.flatMap(({ venue, handovers }) => (handovers ? (handoverEntry(venue, handovers, me) ?? []) : [])),
     ...exceptionEntries(input.exceptions, input.venueName),
