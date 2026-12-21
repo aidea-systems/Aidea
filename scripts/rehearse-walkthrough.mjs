@@ -792,6 +792,26 @@ try {
     const unreadNotes = (page) =>
       notes(page).filter({ has: page.getByRole('button', { name: 'Mark as read' }) });
     const handoverLine = (page) => page.locator('[data-slot="handover-line"]');
+    // The bell in the top bar: its count, its lines, and the small notice an arrival shows.
+    const bell = (page) => page.locator('[data-slot="notifications-trigger"]');
+    const bellPanel = (page) =>
+      page.locator('[data-slot="popover-content"]').filter({ hasText: 'Notifications' });
+    const bellLines = (page) => bellPanel(page).locator('[data-slot="exception-list"] li');
+    const notices = (page) => page.locator('[data-sonner-toast]');
+    const bellCount = async (page) =>
+      Number(((await bell(page).getAttribute('aria-label')) ?? '').match(/(\d+) open/)?.[1] ?? 0);
+    /** Opens the bell and waits until it has read its lines. */
+    const openBell = async (page) => {
+      await bell(page).click();
+      await bellPanel(page)
+        .locator('[data-slot="exception-list"], [data-slot="empty-state"]')
+        .first()
+        .waitFor({ timeout: WAIT });
+    };
+    const closeBell = async (page) => {
+      await page.keyboard.press('Escape');
+      await bellPanel(page).waitFor({ state: 'hidden', timeout: WAIT });
+    };
     /** A screen of the hotel on a phone, by its address: the bar at the bottom has the same links. */
     const openOnPhone = async (page, path) => {
       await page.goto(page.url().replace(/\/unit\/([^/]+)\/.*$/, `/unit/$1/${path}`));
@@ -845,9 +865,16 @@ try {
     const phone = await housekeeping.newPage();
     await step(
       'R2',
-      "a guest asks for towels: said once at the desk, done on the housekeeper's phone",
+      "a guest asks for towels: said once at the desk, the housekeeper's phone rings, and the desk is told when it is done",
       desk,
       async () => {
+        // Her phone is signed in and on another screen: what waits on the bell now was not announced.
+        await signIn(phone, 'housekeeping', /housekeeping/);
+        await openBell(phone);
+        const waiting = await bellCount(phone);
+        await closeBell(phone);
+        expect((await notices(phone).count()) === 0, 'the phone showed a notice at sign-in');
+
         await menu(desk, 'Rooms').click();
         const tile = desk.locator('[data-slot="room-tile"][aria-label$=", Occupied"]').first();
         await tile.waitFor({ timeout: WAIT });
@@ -865,13 +892,29 @@ try {
         await form.waitFor({ state: 'hidden', timeout: WAIT });
         await requests.getByText(`Extra towels: ${towels}`).waitFor({ timeout: WAIT });
 
-        // On the housekeeper's phone, with the room and nothing that leads to the guest.
-        await signIn(phone, 'housekeeping', /housekeeping/);
-        await openOnPhone(phone, 'tasks');
-        await taskRow(phone, towels).waitFor({ timeout: SOON });
-        const row = ((await taskRow(phone, towels).textContent()) ?? '').replace(/\s+/g, ' ');
-        expect(new RegExp(`Room ${occupied}`).test(row), `her row reads "${row}"`);
-        await taskRow(phone, towels).click();
+        // The phone is told within seconds: a notice with the room, one more on the bell and in the tab's title.
+        await notices(phone)
+          .filter({ hasText: `New: Extra towels · Room ${occupied}` })
+          .waitFor({ timeout: SOON });
+        expect(
+          (await bellCount(phone)) === waiting + 1,
+          `the phone's bell says ${await bellCount(phone)}, expected ${waiting + 1}`,
+        );
+        expect(
+          (await phone.title()).startsWith(`(${waiting + 1}) `),
+          `the phone's title is "${await phone.title()}"`,
+        );
+
+        // The bell's line opens the task, with the room and nothing that leads to the guest.
+        await openBell(phone);
+        await bellLines(phone)
+          .filter({ hasText: 'Extra towels' })
+          .filter({ hasText: `Room ${occupied} ·` })
+          .first()
+          .getByRole('link')
+          .click();
+        await phone.waitForURL(/\/tasks\?record=/, { timeout: WAIT });
+        await drawer(phone).getByText(towels).first().waitFor({ timeout: WAIT });
         expect(
           (await drawer(phone)
             .getByRole('link', { name: /reservation/i })
@@ -883,11 +926,23 @@ try {
         await drawer(phone).getByRole('button', { name: 'Mark as done' }).click();
         await drawer(phone).getByText('Done').first().waitFor({ timeout: WAIT });
         await phone.keyboard.press('Escape');
+        const row = ((await taskRow(phone, towels).textContent()) ?? '').replace(/\s+/g, ' ');
+        expect(new RegExp(`Room ${occupied}`).test(row), `her row reads "${row}"`);
+        expect(
+          (await bellCount(phone)) === waiting,
+          `the phone's bell still says ${await bellCount(phone)} after the task was started`,
+        );
 
-        // And back at the desk, without a reload: who did it.
+        // And back at the desk, without a reload: who did it, in the room's drawer and on the bell.
         const mine = requests.locator('li').filter({ hasText: towels });
         await mine.filter({ hasText: /Jasna \(demo\).*done at/ }).waitFor({ timeout: SOON });
         await desk.keyboard.press('Escape');
+        await openBell(desk);
+        const done = bellLines(desk).filter({ hasText: 'Done: Extra towels' }).first();
+        await done.waitFor({ timeout: SOON });
+        const said = ((await done.textContent()) ?? '').replace(/\s+/g, ' ');
+        expect(said.includes(`Room ${occupied} · Jasna (demo)`), `the desk's bell reads "${said}"`);
+        await closeBell(desk);
         return `room ${occupied}`;
       },
     );
