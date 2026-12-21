@@ -1,11 +1,11 @@
 // Rehearses docs/runbooks/demo-walkthrough.md end to end in a headless browser:
 // the owner, the till's tablet, the receptionist, the housekeeper and the
 // technician, each in a browser of their own, every numbered step of the
-// runbook (1 to 28, and R1 to R5 of the reception's shift).
+// runbook (1 to 28, and R1 to R5 with R2a of the reception's shift).
 //
 // IT DOES WHAT THE DEMO DOES: it rings up sales, checks guests in and out,
-// takes a payment, adds a guest's request, reports a fault and writes a
-// handover note. Run it on a database made for it, or seed again afterwards
+// takes a payment, adds a guest's request, extends a stay, reports a fault
+// and writes a handover note. Run it on a database made for it, or seed again afterwards
 // (the runbook's "An hour before"), or the demo's figures will not be those of
 // the script.
 //
@@ -889,6 +889,61 @@ try {
         await mine.filter({ hasText: /Jasna \(demo\).*done at/ }).waitFor({ timeout: SOON });
         await desk.keyboard.press('Escape');
         return `room ${occupied}`;
+      },
+    );
+
+    await step(
+      'R2a',
+      'a guest in the house stays a night longer, or the reception is told who holds the room',
+      desk,
+      async () => {
+        // The presenter clicks the guest on the booking chart; here the stay is found by its bill's link.
+        await menu(desk, 'Front desk').click();
+        await desk.getByRole('tab', { name: /^In house/ }).click();
+        const bill = desk.getByRole('link', { name: 'Guest bill' }).first();
+        await bill.waitFor({ timeout: WAIT });
+        const stayId = ((await bill.getAttribute('href')) ?? '').match(
+          /reservations\/([^/]+)\/bill/,
+        )?.[1];
+        expect(stayId !== undefined, 'the guest in the house has no bill link');
+        await desk.goto(
+          desk.url().replace(/\/unit\/([^/]+)\/.*$/, `/unit/$1/reservations?record=${stayId}`),
+        );
+        const nightsNow = Number(
+          await drawer(desk)
+            .locator('dt')
+            .filter({ hasText: /^Nights$/ })
+            .locator('xpath=following-sibling::dd')
+            .first()
+            .textContent(),
+        );
+        expect(Number.isInteger(nightsNow) && nightsNow > 0, 'the stay shows no nights');
+        await drawer(desk).getByRole('button', { name: 'Extend or shorten stay' }).click();
+        const form = desk.getByRole('dialog').filter({ hasText: 'Extend or shorten the stay' });
+        await form.getByRole('combobox', { name: 'Nights' }).click();
+        const longer = desk.getByRole('option', { name: `${nightsNow + 1} nights`, exact: true });
+        // A guest past their departure date is offered only stays that reach today.
+        if ((await longer.count()) > 0) await longer.click();
+        else await desk.getByRole('option').first().click();
+        await form.getByText(/nights? at .+ = .+ with VAT/).waitFor({ timeout: WAIT });
+        await form.getByRole('button', { name: 'Change the departure' }).click();
+        // Either the stay is longer, or the room is held and the refusal says by whom.
+        const refusal = form.getByRole('alert');
+        await Promise.race([
+          form.waitFor({ state: 'hidden', timeout: WAIT }),
+          refusal.waitFor({ timeout: WAIT }),
+        ]);
+        if ((await refusal.count()) > 0) {
+          const said = ((await refusal.textContent()) ?? '').replace(/\s+/g, ' ');
+          expect(/is held for one of those nights by reservations? R-\d{5}/.test(said), said);
+          await form.getByRole('button', { name: 'Cancel' }).click();
+          await form.waitFor({ state: 'hidden', timeout: WAIT });
+          await desk.keyboard.press('Escape');
+          return 'refused: the room is held, and the refusal names the reservation';
+        }
+        await drawer(desk).locator('[data-slot="stay-changes"]').waitFor({ timeout: WAIT });
+        await desk.keyboard.press('Escape');
+        return 'a night longer';
       },
     );
 
