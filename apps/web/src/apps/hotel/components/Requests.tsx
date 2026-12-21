@@ -10,7 +10,7 @@ import { demoNow, formatAge, formatTime } from '@/core/format'
 import { EmptyState, ErrorState, SkeletonRows, StatusChip, type Tone } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Input } from '@/design/ui/input'
-import { addRequest, listRequestTypes, listRequestsAbout, type TaskView } from '@/data/repositories'
+import { addRequest, dueWithinLabel, listRequestTypes, listRequestsAbout, type TaskView } from '@/data/repositories'
 import { Field, FormDialog, SelectField, countOf, useUnit } from '@/modules/shared'
 
 /** How often the list is read again, so that "done" shows here without a reload. */
@@ -128,8 +128,9 @@ type RequestValues = z.infer<typeof requestSchema>
 function AddRequest({ open, room, reservationId, onOpenChange }: { open: boolean; room: Place; reservationId?: string; onOpenChange: (open: boolean) => void }) {
   const { unitId } = useUnit()
   const queryClient = useQueryClient()
-  // Read as soon as the section is there, so that the list is ready when the form opens.
-  const types = useQuery({ queryKey: ['unit', unitId, 'request-types'], queryFn: () => listRequestTypes(unitId), staleTime: 5 * 60_000 })
+  // Read each time the form opens: the property keeps its own list (Tasks, "Request types"), and a kind added
+  // or switched off a moment ago, on another screen, must be what this form offers.
+  const types = useQuery({ queryKey: ['unit', unitId, 'request-types'], queryFn: () => listRequestTypes(unitId), enabled: open, staleTime: 0 })
   const form = useForm<RequestValues>({ resolver: zodResolver(requestSchema), defaultValues: { requestTypeId: '', detail: '' } })
   const errors = form.formState.errors
   const chosenId = useWatch({ control: form.control, name: 'requestTypeId' })
@@ -169,7 +170,7 @@ function AddRequest({ open, room, reservationId, onOpenChange }: { open: boolean
           options={types.data.map((type) => ({ value: type.id, label: `${type.title} · ${type.department}` }))}
           placeholder="Choose a request"
           error={errors.requestTypeId?.message}
-          hint={chosen ? `Goes to ${chosen.department}, due in ${chosen.dueInMinutes} minutes.` : undefined}
+          hint={chosen ? `Goes to ${chosen.department}, due within ${dueWithinLabel(chosen.dueInMinutes)}.` : undefined}
         />
       ) : types.isError ? (
         <ErrorState title="The kinds of request could not be loaded" message="Nothing was lost. Try again." onRetry={() => void types.refetch()} />

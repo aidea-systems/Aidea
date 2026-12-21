@@ -709,7 +709,19 @@ export interface HandoverNotesResponse {
   notes: HandoverNoteResponse[]
 }
 
-/** GET .../tasks/templates: the kinds of request a venue offers. */
+/** A kind of request a venue offers, or offered: one it switched off is answered only when asked for (`?includeInactive=true`). */
+export interface TaskTemplateResponse {
+  id: string
+  title: string
+  department: string
+  priority: 'low' | 'normal' | 'high' | 'urgent'
+  dueInMinutes: number
+  sortOrder: number
+  isActive: boolean
+  deactivatedAt: string | null
+}
+
+/** GET .../tasks/templates: the kinds of request a venue offers, in the order it offers them. */
 export interface TaskTemplatesResponse {
-  templates: { id: string; title: string; department: string; priority: 'low' | 'normal' | 'high' | 'urgent'; dueInMinutes: number; sortOrder: number }[]
+  templates: TaskTemplateResponse[]
 }

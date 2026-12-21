@@ -15,6 +15,7 @@ import { addTask, listHandovers, listTasks, type TaskListView, type TaskView } f
 
 import { Field, FormDialog, ModuleTabs, SelectField, TASK_PRIORITY, TASK_STATUS, TaskDrawer, countOf, define, isTaskToDo, loadError, statusOf, taskWhere, useRecordParam, useUnit, type TaskPlace } from '../shared'
 import { Handover, HandoverDialog } from './Handover'
+import { RequestTypes } from './RequestTypes'
 
 const SOURCE = 'Tasks and handover notes entered here'
 /** How often the list is read again, so that a task someone added is on the screen without a reload. */
@@ -31,6 +32,10 @@ type TasksQuery = { data?: TaskListView; isPending: boolean; isError: boolean; r
  * A handover note belongs to a department (`./Handover`): a reader gets
  * their own department's, and whoever runs the unit all of them. Anyone
  * who has this screen may write one and mark one as read.
+ *
+ * A third tab is not the original's: "Request types", the unit's own list
+ * of what guests ask for often (`./RequestTypes`), for whoever runs the
+ * unit.
  *
  * Who reads what follows the role. Someone who may add a task hands work
  * out and sees every task of the unit. Everyone else does the work and sees
@@ -50,6 +55,8 @@ export function Tasks({ config, departments, place }: { config: TasksConfig; dep
   const [dialog, setDialog] = useState<'task' | 'handover' | null>(null)
   const canAdd = may('create', 'tasks')
   const canWrite = may('edit', 'tasks')
+  // Whoever runs the unit keeps its list of request types; the reception picks from it.
+  const keepsList = may('manage', 'tasks')
 
   const tasks = useQuery({ queryKey: ['unit', unitId, 'tasks', canAdd], queryFn: () => listTasks(unitId, { all: canAdd }), refetchInterval: REFRESH_MS })
   const handovers = useQuery({ queryKey: ['unit', unitId, 'handovers'], queryFn: () => listHandovers(unitId), refetchInterval: REFRESH_MS })
@@ -124,6 +131,7 @@ export function Tasks({ config, departments, place }: { config: TasksConfig; dep
               ),
           },
           { id: 'handover', label: 'Handover', count: unread.length, content: <Handover notes={handovers} onWrite={write} /> },
+          ...(keepsList ? [{ id: 'request-types', label: 'Request types', content: <RequestTypes departments={departments} /> }] : []),
         ]}
       />
 

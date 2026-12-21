@@ -1,5 +1,5 @@
-import { apiGet, apiPost } from '../api/http'
-import type { HandoverNoteResponse, HandoverNotesResponse, MyTasksResponse, TaskResponse, TaskTemplatesResponse, TasksResponse } from '../api/types'
+import { apiGet, apiPatch, apiPost } from '../api/http'
+import type { HandoverNoteResponse, HandoverNotesResponse, MyTasksResponse, TaskResponse, TaskTemplateResponse, TaskTemplatesResponse, TasksResponse } from '../api/types'
 
 import { getMyStaffMember } from './desk'
 import { withSentences } from './errors'
@@ -158,17 +158,76 @@ export interface RequestTypeView {
   department: string
   priority: TaskView['priority']
   dueInMinutes: number
+  /** False for one the venue switched off: offered to nobody, kept in the list of whoever manages it. */
+  active: boolean
 }
 
-export async function listRequestTypes(unitId: string): Promise<RequestTypeView[]> {
-  const answer = await apiGet<TaskTemplatesResponse>(`${base(unitId)}/templates`)
-  return answer.templates.map((template) => ({
-    id: template.id,
-    title: template.title,
-    department: departmentLabel(template.department),
-    priority: template.priority,
-    dueInMinutes: template.dueInMinutes,
-  }))
+/** A kind of request as the screens read it: the department by its name on screen. */
+export const requestTypeViewOf = (template: TaskTemplateResponse): RequestTypeView => ({
+  id: template.id,
+  title: template.title,
+  department: departmentLabel(template.department),
+  priority: template.priority,
+  dueInMinutes: template.dueInMinutes,
+  active: template.isActive,
+})
+
+/**
+ * The venue's kinds of request in the order it offers them. With `all`,
+ * also the ones it switched off, for whoever keeps the list.
+ */
+export async function listRequestTypes(unitId: string, options: { all?: boolean } = {}): Promise<RequestTypeView[]> {
+  const answer = await apiGet<TaskTemplatesResponse>(`${base(unitId)}/templates${options.all ? '?includeInactive=true' : ''}`)
+  return answer.templates.map(requestTypeViewOf)
+}
+
+/** "15 min", "2 h", "1 h 30 min", "1 day": how long a kind of request may take, as the screens say it. */
+export function dueWithinLabel(minutes: number): string {
+  if (minutes % 1440 === 0) return minutes === 1440 ? '1 day' : `${minutes / 1440} days`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return [hours > 0 ? `${hours} h` : undefined, rest > 0 ? `${rest} min` : undefined].filter(Boolean).join(' ')
+}
+
+/** What to say when a change to the venue's list is refused. The codes are those of apps/api, routes/tasks/templates. */
+const REQUEST_TYPE_REFUSALS = {
+  TaskTemplateTitleAlreadyExists: 'There is already a request type of that name. If it is switched off, switch it back on instead.',
+  CannotUpdateInactiveTaskTemplate: 'This request type is switched off. Switch it on to change it.',
+  task_template_not_found: 'This request type is no longer there. Close the form and look at the list again.',
+  module_not_enabled: 'Tasks are switched off for this property.',
+  BusinessUnitInactive: 'This property is closed.',
+} as const
+
+/** What a kind of request is made of. `department` is a label the screen offered (`taskDepartmentsOf`). */
+export interface RequestTypeFields {
+  title: string
+  department: string
+  priority: TaskView['priority']
+  dueInMinutes: number
+}
+
+const templateBodyOf = (fields: Partial<RequestTypeFields>) => ({
+  ...(fields.title === undefined ? {} : { title: fields.title }),
+  ...(fields.department === undefined ? {} : { department: departmentKey(fields.department) ?? fields.department }),
+  ...(fields.priority === undefined ? {} : { priority: fields.priority }),
+  ...(fields.dueInMinutes === undefined ? {} : { dueInMinutes: fields.dueInMinutes }),
+})
+
+/** Adds a kind of request to the venue's list. It is offered last, and at once. */
+export async function addRequestType(unitId: string, fields: RequestTypeFields): Promise<RequestTypeView> {
+  return requestTypeViewOf(await withSentences(() => apiPost<TaskTemplateResponse>(`${base(unitId)}/templates`, templateBodyOf(fields)), REQUEST_TYPE_REFUSALS))
+}
+
+/** Changes a kind of request. Requests already made keep their words: a task copied them when it was added. */
+export async function changeRequestType(unitId: string, id: string, changes: Partial<RequestTypeFields>): Promise<RequestTypeView> {
+  return requestTypeViewOf(await withSentences(() => apiPatch<TaskTemplateResponse>(`${base(unitId)}/templates/${encodeURIComponent(id)}`, templateBodyOf(changes)), REQUEST_TYPE_REFUSALS))
+}
+
+/** Switches a kind of request off (offered to nobody; the requests made from it stay) or back on. */
+export async function setRequestTypeActive(unitId: string, id: string, active: boolean): Promise<RequestTypeView> {
+  return requestTypeViewOf(
+    await withSentences(() => apiPost<TaskTemplateResponse>(`${base(unitId)}/templates/${encodeURIComponent(id)}/${active ? 'reactivate' : 'deactivate'}`, {}), REQUEST_TYPE_REFUSALS),
+  )
 }
 
 const viewOfAnswer = async (task: TaskResponse): Promise<TaskView> => taskViewOf(task, new Date(), (await getMyStaffMember())?.staffMemberId ?? null)

@@ -1400,15 +1400,15 @@ Smaller things the bell leaves open, none decided: it keeps nothing, so there is
 
 ---
 
-### Tasks: the kinds of request have no screen
+### Tasks: a venue's list of request types cannot be reordered or copied
 
-**Why it's here.** Left out on 2026-12-18. A venue's request types are made by the seed (`seed-tasks-demo.ts`); the module can create and list them, and cannot change or deactivate one. The staff-task tool this is measured against is criticised for exactly that: only the vendor can change the list.
+**Why it's here.** Since 2026-12-21 a venue keeps its own list on a tab of Tasks (CLAUDE.md, the web's twenty-eighth piece): whoever runs it adds a kind, changes one and switches one off or on. Left out, with the user's agreement: setting the order on the screen (a new kind goes last; the server takes `sortOrder` on `PATCH`, no screen sends it), copying a list from one venue to another, a quantity per kind ("2" towels is free text under "Anything more"), a default person per kind, titles in more than one language, and a list a guest picks from by a code in the room.
 
-**What it'd take.** `updateTaskTemplate`, deactivate and reactivate with their routes, and a screen: a list with title, department, priority, minutes and order. Light work; no migration.
+**What it'd take.** For the order: a route that writes the whole order at once (a list of ids, one transaction) and "Move up" / "Move down" on the tab. For copying: a service that reads one venue's active templates and creates those the other lacks by title. The rest are fields and decisions of their own.
 
-**Cost of not fixing.** A hotel cannot add "Hair dryer" without us.
+**Cost of not fixing.** A hotel with thirty kinds scrolls to the newest. A group with three hotels types its list three times.
 
-**Trigger.** The first real reception; or the head of reception's list of what guests actually ask for.
+**Trigger.** A hotel that asks for either; or the second hotel of one group.
 
 ---
 

@@ -11,7 +11,7 @@ import { businessDayOf, organizationDetailOf, organizationViewOf } from './organ
 import { floorPlanViewOf, rowsLayout, tableBillViewOf } from './restaurant'
 import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, servicePeriodsOfDay, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
-import { handoverListViewOf, taskDepartmentsOf, taskViewOf, unreadHandoversOf } from './tasks'
+import { dueWithinLabel, handoverListViewOf, requestTypeViewOf, taskDepartmentsOf, taskViewOf, unreadHandoversOf } from './tasks'
 import { personaOf, userAccountViewOf, usersViewOf } from './users'
 
 /**
@@ -1280,5 +1280,17 @@ describe('handover notes as the Handover tab reads them', () => {
     expect(unreadHandoversOf(view, 'front-office').map((entry) => entry.id)).toEqual(['note-1'])
     expect(unreadHandoversOf(view, 'housekeeping').map((entry) => entry.id)).toEqual(['note-3'])
     expect(unreadHandoversOf(view, 'maintenance')).toEqual([])
+  })
+})
+
+describe('a request type as the screens read it', () => {
+  it('names its department as the screens do and says whether it is on offer', () => {
+    const template = { id: 'type-1', title: 'Hair dryer', department: 'housekeeping', priority: 'normal' as const, dueInMinutes: 20, sortOrder: 11, isActive: true, deactivatedAt: null }
+    expect(requestTypeViewOf(template)).toEqual({ id: 'type-1', title: 'Hair dryer', department: 'Housekeeping', priority: 'normal', dueInMinutes: 20, active: true })
+    expect(requestTypeViewOf({ ...template, department: 'front-office', isActive: false, deactivatedAt: '2026-12-21T10:00:00.000Z' })).toMatchObject({ department: 'Front office', active: false })
+  })
+
+  it('says how long it may take in minutes, hours and days', () => {
+    expect([10, 45, 60, 90, 120, 480, 1440, 2880, 10080].map(dueWithinLabel)).toEqual(['10 min', '45 min', '1 h', '1 h 30 min', '2 h', '8 h', '1 day', '2 days', '7 days'])
   })
 })
