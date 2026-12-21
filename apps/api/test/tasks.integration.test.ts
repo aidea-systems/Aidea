@@ -93,7 +93,7 @@ async function cleanupTestData(db: Database): Promise<void> {
 
 async function call(
   userId: string,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PATCH',
   url: string,
   payload?: Json,
 ): Promise<Answer> {
@@ -317,6 +317,7 @@ describe('tasks behind their switch', () => {
         department: 'housekeeping',
         priority: 'normal',
         dueInMinutes: 15,
+        isActive: true,
       }),
       expect.objectContaining({ id: taxi, title: 'Call a taxi', department: 'front-office' }),
     ]);
@@ -890,5 +891,156 @@ describe('the steps of a task over HTTP', () => {
     expect(
       answer(await call(RECEPTION, 'POST', tasksUrl(), request({ templateId: MISSING_UUID }))),
     ).toEqual([404, 'task_template_not_found']);
+  });
+});
+
+describe('a venue’s own kinds of request', () => {
+  const templatesUrl = (rest = '') => tasksUrl(`templates${rest}`);
+  const dryer = {
+    title: '  Hair dryer ',
+    department: 'housekeeping',
+    priority: 'normal',
+    dueInMinutes: 20,
+  };
+  const offered = async (query = '') =>
+    ((await call(RECEPTION, 'GET', templatesUrl(query))).body.templates as Json[]).map(
+      (t) => t.title,
+    );
+
+  it('are kept by whoever runs the hotel: one is added and offered at once, changed, and switched off and on', async () => {
+    const made = await call(MANAGER, 'POST', templatesUrl(), dryer);
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({
+      title: 'Hair dryer',
+      department: 'housekeeping',
+      priority: 'normal',
+      dueInMinutes: 20,
+      isActive: true,
+      deactivatedAt: null,
+    });
+    const id = String(made.body.id);
+
+    // It goes last, and the reception is offered it at once.
+    expect(await offered()).toEqual(['Extra towels', 'Call a taxi', 'Hair dryer']);
+    const task = await added({ templateId: id });
+    expect(task.title).toBe('Hair dryer');
+
+    const changed = await call(MANAGER, 'PATCH', templatesUrl(`/${id}`), {
+      title: 'Hair dryer to the room',
+      priority: 'high',
+      dueInMinutes: 30,
+    });
+    expect([changed.status, changed.body.title, changed.body.priority]).toEqual([
+      200,
+      'Hair dryer to the room',
+      'high',
+    ]);
+    // The task made before keeps its words.
+    expect((await call(RECEPTION, 'GET', tasksUrl(`tasks/${task.id}`))).body).toMatchObject({
+      title: 'Hair dryer',
+      priority: 'normal',
+    });
+    // A change of nothing answers it as it is.
+    const same = await call(MANAGER, 'PATCH', templatesUrl(`/${id}`), {});
+    expect([same.status, same.body.title]).toEqual([200, 'Hair dryer to the room']);
+
+    const off = await call(MANAGER, 'POST', templatesUrl(`/${id}/deactivate`));
+    expect([off.status, off.body.isActive, typeof off.body.deactivatedAt]).toEqual([
+      200,
+      false,
+      'string',
+    ]);
+    expect(await offered()).toEqual(['Extra towels', 'Call a taxi']);
+    expect(await offered('?includeInactive=true')).toEqual([
+      'Extra towels',
+      'Call a taxi',
+      'Hair dryer to the room',
+    ]);
+    expect(answer(await add(RECEPTION, { templateId: id }))).toEqual([409, 'TaskTemplateInactive']);
+    expect(
+      answer(await call(MANAGER, 'PATCH', templatesUrl(`/${id}`), { title: 'Dryer' })),
+    ).toEqual([409, 'CannotUpdateInactiveTaskTemplate']);
+    // Its title stays taken while it is off, in any letters.
+    expect(
+      answer(
+        await call(MANAGER, 'POST', templatesUrl(), { ...dryer, title: 'hair dryer to the ROOM' }),
+      ),
+    ).toEqual([409, 'TaskTemplateTitleAlreadyExists']);
+    expect(
+      answer(await call(MANAGER, 'PATCH', templatesUrl(`/${towels}`), { title: 'Call a TAXI' })),
+    ).toEqual([409, 'TaskTemplateTitleAlreadyExists']);
+
+    const on = await call(MANAGER, 'POST', templatesUrl(`/${id}/reactivate`), {
+      reason: 'Asked for again',
+    });
+    expect([on.status, on.body.isActive, on.body.deactivatedAt]).toEqual([200, true, null]);
+    expect((await add(RECEPTION, { templateId: id })).status).toBe(201);
+  });
+
+  it('are not the reception’s to change, nor another venue’s or tenant’s', async () => {
+    const writes: ['POST' | 'PATCH', string][] = [
+      ['POST', templatesUrl()],
+      ['PATCH', templatesUrl(`/${towels}`)],
+      ['POST', templatesUrl(`/${towels}/deactivate`)],
+      ['POST', templatesUrl(`/${towels}/reactivate`)],
+    ];
+    for (const userId of [RECEPTION, JASNA]) {
+      for (const [method, url] of writes) {
+        const res = await call(userId, method, url, method === 'PATCH' ? { title: 'Mine' } : dryer);
+        expect([url, res.status, res.body.error, res.body.permission]).toEqual([
+          url,
+          403,
+          'not_permitted',
+          'tasks.setup',
+        ]);
+      }
+    }
+    expect(await offered()).toContain('Extra towels');
+
+    const elsewhere = await call(OWNER, 'POST', U(cafe, 'tasks/templates'), dryer);
+    expect([elsewhere.status, elsewhere.body.error]).toEqual([403, 'module_not_enabled']);
+    expect((await call(OUTSIDER, 'POST', templatesUrl(), dryer)).status).toBe(404);
+    expect(
+      answer(await call(OWNER, 'PATCH', templatesUrl(`/${MISSING_UUID}`), { title: 'None' })),
+    ).toEqual([404, 'task_template_not_found']);
+    expect(answer(await call(OWNER, 'POST', templatesUrl(`/${MISSING_UUID}/deactivate`)))).toEqual([
+      404,
+      'task_template_not_found',
+    ]);
+  });
+
+  it('refuse what is malformed', async () => {
+    const bodies: Json[] = [
+      { ...dryer, title: '   ' },
+      { ...dryer, title: 'x'.repeat(81) },
+      { ...dryer, department: 'garden' },
+      { ...dryer, priority: 'now' },
+      { ...dryer, dueInMinutes: 0 },
+      { ...dryer, sortOrder: -1 },
+      { ...dryer, businessUnitId: cafe },
+      { title: 'Only a title' },
+    ];
+    for (const body of bodies) {
+      expect([body, ...answer(await call(OWNER, 'POST', templatesUrl(), body))]).toEqual([
+        body,
+        400,
+        'invalid_body',
+      ]);
+    }
+    expect(
+      answer(await call(OWNER, 'PATCH', templatesUrl(`/${towels}`), { isActive: false })),
+    ).toEqual([400, 'invalid_body']);
+    expect(answer(await call(OWNER, 'PATCH', templatesUrl('/nope'), { title: 'x' }))).toEqual([
+      400,
+      'invalid_task_template_id',
+    ]);
+    expect(
+      answer(await call(OWNER, 'POST', templatesUrl(`/${towels}/deactivate`), { why: 'x' })),
+    ).toEqual([400, 'invalid_body']);
+    expect(answer(await call(OWNER, 'GET', templatesUrl('?includeInactive=maybe')))).toEqual([
+      400,
+      'invalid_query',
+    ]);
+    expect(await offered()).toContain('Extra towels');
   });
 });

@@ -17,6 +17,8 @@ export function serializeTaskTemplate(template: TaskTemplate): Record<string, un
     priority: template.priority,
     dueInMinutes: template.dueInMinutes,
     sortOrder: template.sortOrder,
+    isActive: template.isActive,
+    deactivatedAt: template.deactivatedAt === null ? null : template.deactivatedAt.toISOString(),
   };
 }
 

@@ -288,6 +288,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   // tasks: work for a venue's departments (ADR 0028). The list and the steps on any task
   // are for those who hand work out; `mine` is for those who do it.
   [`GET ${U}/tasks/templates`]: unit('tasks.read'),
+  [`POST ${U}/tasks/templates`]: unit('tasks.setup'),
+  [`PATCH ${U}/tasks/templates/:id`]: unit('tasks.setup'),
+  [`POST ${U}/tasks/templates/:id/deactivate`]: unit('tasks.setup'),
+  [`POST ${U}/tasks/templates/:id/reactivate`]: unit('tasks.setup'),
   [`GET ${U}/tasks/tasks`]: unit('tasks.read'),
   [`POST ${U}/tasks/tasks`]: unit('tasks.write'),
   [`POST ${U}/tasks/faults`]: unit('faults.report'),

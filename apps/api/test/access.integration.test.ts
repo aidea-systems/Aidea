@@ -247,6 +247,7 @@ describe('what each role may call at its venue', () => {
     'housekeeping.mine': ['GET', U(unitId, 'accommodation/housekeeping/mine')],
     'tasks.read': ['GET', U(unitId, 'tasks/tasks')],
     'tasks.write': ['POST', U(unitId, 'tasks/tasks')],
+    'tasks.setup': ['POST', U(unitId, 'tasks/templates')],
     'tasks.mine': ['GET', U(unitId, 'tasks/mine')],
     'faults.report': ['POST', U(unitId, 'tasks/faults')],
     // `handover.all` is asked by no route: it widens what this one reaches (tasks.integration.test.ts).

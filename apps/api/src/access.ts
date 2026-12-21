@@ -194,6 +194,12 @@ export const PERMISSIONS = {
     allows:
       'Add a task, give it to someone, start, finish, reopen and cancel any task of the venue.',
   },
+  // The reception picks from the venue's list and does not change it
+  // (decided with the user, 2026-12-21).
+  'tasks.setup': {
+    data: 'operational',
+    allows: 'Change the venue’s kinds of request: add one, change one, switch one off and back on.',
+  },
   'tasks.mine': {
     data: 'operational',
     allows:
@@ -263,6 +269,7 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'exceptions.read',
   'tasks.read',
   'tasks.write',
+  'tasks.setup',
   'tasks.mine',
   'faults.report',
   'handover.use',

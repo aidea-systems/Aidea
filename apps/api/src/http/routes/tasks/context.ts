@@ -5,8 +5,11 @@ import type {
   AssignTaskError,
   CancelTaskError,
   CreateTaskError,
+  CreateTaskTemplateError,
   TaskStepError,
+  TaskTemplateLifecycleError,
   TasksDeps,
+  UpdateTaskTemplateError,
   WriteHandoverNoteError,
 } from '@bi/tasks';
 import type { FastifyReply, preHandlerAsyncHookHandler } from 'fastify';
@@ -39,7 +42,10 @@ export type TaskRouteError =
   | TaskStepError
   | ResolveAboutError
   | WriteHandoverNoteError
-  | AcknowledgeHandoverNoteError;
+  | AcknowledgeHandoverNoteError
+  | CreateTaskTemplateError
+  | UpdateTaskTemplateError
+  | TaskTemplateLifecycleError;
 
 /**
  * The status each error answers with, and its snake-case code where the
@@ -67,6 +73,7 @@ const ANSWERS: Record<TaskRouteError['kind'], { status: number; error?: string }
   InvalidTaskTitle: { status: 400 },
   InvalidTaskDetail: { status: 400 },
   InvalidDueInMinutes: { status: 400 },
+  InvalidSortOrder: { status: 400 },
   InvalidCancellationReason: { status: 400 },
   InvalidHandoverShift: { status: 400 },
   InvalidHandoverText: { status: 400 },
@@ -78,6 +85,8 @@ const ANSWERS: Record<TaskRouteError['kind'], { status: number; error?: string }
   NotPermitted: { status: 403, error: 'not_permitted' },
 
   TaskTemplateInactive: { status: 409 },
+  TaskTemplateTitleAlreadyExists: { status: 409 },
+  CannotUpdateInactiveTaskTemplate: { status: 409 },
   StaffMemberNotAtVenue: { status: 409 },
   TaskStepNotAllowed: { status: 409 },
   ReservationNotCurrent: { status: 409 },

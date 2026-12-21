@@ -23,6 +23,7 @@ import {
   type TaskContent,
   type TaskPriority,
   type TaskSource,
+  type UpdatableTaskTemplateFields,
 } from '@bi/tasks';
 import { z } from 'zod';
 import { type AboutInput, TASK_SUBJECT_KINDS } from '../../lib/task-subjects.js';
@@ -286,4 +287,71 @@ export function parseCancelTaskBody(raw: unknown): Result<{ reason: string }, In
   const shape = cancelBodySchema.safeParse(raw);
   if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
   return ok({ reason: shape.data.reason });
+}
+
+// -----------------------------------------------------------------------------
+// The venue's templates: GET (query), POST, PATCH .../tasks/templates
+// -----------------------------------------------------------------------------
+
+const listTemplatesQuerySchema = z
+  .object({
+    includeInactive: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => v === 'true'),
+  })
+  .strict();
+
+export function parseListTemplatesQuery(
+  raw: unknown,
+): Result<{ includeInactive: boolean }, InvalidBody> {
+  const shape = listTemplatesQuerySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  return ok({ includeInactive: shape.data.includeInactive });
+}
+
+const templateFields = {
+  title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+  department: z.enum(DEPARTMENTS),
+  priority: z.enum(TASK_PRIORITIES),
+  dueInMinutes: z.number().int().min(1).max(TASK_DUE_IN_MINUTES_MAX),
+  sortOrder: z.number().int().min(0),
+};
+
+const createTemplateBodySchema = z
+  .object({ ...templateFields, sortOrder: templateFields.sortOrder.optional() })
+  .strict();
+
+export type CreateTemplateBody = {
+  title: string;
+  department: Department;
+  priority: TaskPriority;
+  dueInMinutes: number;
+  sortOrder?: number;
+};
+
+/** The venue comes from the path, never from the body: the schema is strict. */
+export function parseCreateTemplateBody(raw: unknown): Result<CreateTemplateBody, InvalidBody> {
+  const shape = createTemplateBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const { sortOrder, ...rest } = shape.data;
+  return ok({ ...rest, ...(sortOrder === undefined ? {} : { sortOrder }) });
+}
+
+const updateTemplateBodySchema = z.object(templateFields).partial().strict();
+
+/** Any of the fields; none is a body that changes nothing (ADR 0013). */
+export function parseUpdateTemplateBody(
+  raw: unknown,
+): Result<Partial<UpdatableTaskTemplateFields>, InvalidBody> {
+  const shape = updateTemplateBodySchema.safeParse(raw ?? {});
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  return ok({
+    ...(b.title === undefined ? {} : { title: b.title }),
+    ...(b.department === undefined ? {} : { department: b.department }),
+    ...(b.priority === undefined ? {} : { priority: b.priority }),
+    ...(b.dueInMinutes === undefined ? {} : { dueInMinutes: b.dueInMinutes }),
+    ...(b.sortOrder === undefined ? {} : { sortOrder: b.sortOrder }),
+  });
 }

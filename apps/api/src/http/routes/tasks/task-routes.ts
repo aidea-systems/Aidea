@@ -12,7 +12,6 @@ import {
   completeTask,
   createTask,
   findTaskDetails,
-  listTaskTemplates,
   listTasks,
   reopenTask,
   startTask,
@@ -34,13 +33,13 @@ import {
   replyWithBadId,
   replyWithTaskError,
 } from './context.js';
-import { serializeTask, serializeTaskTemplate } from './serialize.js';
+import { serializeTask } from './serialize.js';
 
 /**
  * A venue's tasks, for those who hand work out (docs/modules/tasks.md;
- * ADR 0028):
+ * ADR 0028). The kinds of request a task can be made from are in
+ * `templates.ts`:
  *
- *   GET  .../tasks/templates
  *   GET  .../tasks/tasks                      ?aboutKind=&aboutId=&source=
  *   POST .../tasks/tasks
  *   GET  .../tasks/tasks/:id
@@ -79,7 +78,6 @@ import { serializeTask, serializeTaskTemplate } from './serialize.js';
  *         assignee who does not work here; a template no longer
  *         offered; a stay that is over, or that holds another room
  */
-const TEMPLATES = `${TASKS_BASE_PATH}/templates`;
 const TASKS = `${TASKS_BASE_PATH}/tasks`;
 const TASK = `${TASKS}/:id`;
 
@@ -96,12 +94,6 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: TasksRouteContext)
         entry.links,
       ),
     );
-
-  app.get(TEMPLATES, { preHandler }, async (request, reply) => {
-    const unit = guardedBusinessUnit(request);
-    const templates = await withTenantTx(db, (tx) => listTaskTemplates(tx, unit.id));
-    return reply.code(200).send({ templates: templates.map(serializeTaskTemplate) });
-  });
 
   app.get(TASKS, { preHandler }, async (request, reply) => {
     const query = parseListTasksQuery(request.query);

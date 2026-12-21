@@ -9,6 +9,7 @@ import { registerFaultRoutes } from './faults.js';
 import { registerHandoverRoutes } from './handover.js';
 import { registerMyTaskRoutes } from './mine.js';
 import { registerTaskRoutes } from './task-routes.js';
+import { registerTemplateRoutes } from './templates.js';
 
 /**
  * The tasks module's routes. See docs/modules/tasks.md and ADR 0028.
@@ -40,6 +41,7 @@ export const tasksRoutes: FastifyPluginAsync<TasksRoutesOptions> = async (app, o
     modules: opts.modules,
     guard: makeGuard('tasks'),
   };
+  registerTemplateRoutes(app, context);
   registerTaskRoutes(app, context);
   registerFaultRoutes(app, context);
   registerMyTaskRoutes(app, context);
