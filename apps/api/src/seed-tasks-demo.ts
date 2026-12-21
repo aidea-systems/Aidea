@@ -22,15 +22,19 @@ import {
   type TaskPriority,
   type TaskTemplate,
   type TasksDeps,
+  acknowledgeHandoverNote,
   cancelTask,
   completeTask,
   createTask,
   createTaskTemplate,
+  isAcknowledged,
   isOpenTask,
+  listHandoverNotes,
   listTaskTemplates,
   listTasks,
   reportFault,
   startTask,
+  writeHandoverNote,
 } from '@bi/tasks';
 import { ownerOfEverything } from './access.js';
 import { type AboutInput, resolveAbout } from './http/lib/task-subjects.js';
@@ -38,9 +42,10 @@ import { moduleRegistry } from './modules.js';
 
 /**
  * Sample tasks for the demo hotel (docs/modules/tasks.md): the kinds of
- * request its reception picks from, a handful of requests around now
- * and two faults, so that the Tasks and Maintenance screens and the
- * lists of a housekeeper and a technician have something on them.
+ * request its reception picks from, a handful of requests around now,
+ * two faults and three handover notes, so that the Tasks and
+ * Maintenance screens and the lists of a housekeeper and a technician
+ * have something on them.
  *
  * Everything goes through the module's own services, and what a task
  * is about through the same check the route uses.
@@ -99,6 +104,74 @@ const TEMPLATES: readonly TemplateSeed[] = [
 ];
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+
+/**
+ * The seed's handover notes, each written so many minutes before the
+ * last change of shift. They name rooms and never a guest, and say
+ * nothing that depends on the hour. The first is read half an hour
+ * after it was written, so that both states are on the screen.
+ */
+const HANDOVER_NOTES: readonly {
+  department: Department;
+  minutesBefore: number;
+  text: string;
+  read?: true;
+}[] = [
+  {
+    department: 'front-office',
+    minutesBefore: 25,
+    text: 'The card terminal at the desk froze twice and was restarted. It works again; call the bank if it happens a third time.',
+    read: true,
+  },
+  {
+    department: 'front-office',
+    minutesBefore: 10,
+    text: 'Room 305 is waiting for a parcel by courier. When it comes, call the room; do not leave it at the desk.',
+  },
+  {
+    department: 'housekeeping',
+    minutesBefore: 15,
+    text: 'The linen delivery came ten sheets short. Floors 1 and 2 are done; floor 3 waits for the next delivery.',
+  },
+];
+
+/**
+ * When a hotel's shifts change, by the venue's own clock, and which
+ * shift ends then: the three the hotel's screens offer. The night is
+ * the evening shift's. Placeholders, like the kinds of request.
+ */
+const SHIFT_CHANGES: readonly { hour: number; ended: string }[] = [
+  { hour: 6, ended: 'Evening' },
+  { hour: 14, ended: 'Morning' },
+  { hour: 22, ended: 'Afternoon' },
+];
+
+/**
+ * The last change of shift at the venue that is at least half an hour
+ * past, and the shift that ended then: what the seed's notes are dated
+ * by, so that they read as left by the shift before the one now on.
+ * Worked out from the venue's hour and minute; on the two days a year
+ * the clocks change it can be an hour off, which sample data can bear.
+ */
+export function lastShiftChange(now: Date, timeZone: string): { at: Date; ended: string } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    hour: 'numeric',
+    minute: 'numeric',
+    hourCycle: 'h23',
+    timeZone,
+  }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const minutesToday = part('hour') * 60 + part('minute');
+  let last = { ago: Number.POSITIVE_INFINITY, ended: '' };
+  for (const change of SHIFT_CHANGES) {
+    const sinceToday = (minutesToday - change.hour * 60 + 24 * 60) % (24 * 60);
+    // A change of the last half hour is too fresh to have been read: yesterday's counts.
+    const ago = sinceToday < 30 ? sinceToday + 24 * 60 : sinceToday;
+    if (ago < last.ago) last = { ago, ended: change.ended };
+  }
+  return { at: new Date(now.getTime() - last.ago * MINUTE_MS), ended: last.ended };
+}
 
 export async function seedTasksDemo(
   userDb: Database,
@@ -185,10 +258,11 @@ export async function seedTasksDemo(
   );
   let stale = 0;
   let requestsToDo = 0;
-  let faultsToDo = 0;
+  // By title: each of the two sample faults is reported again when it is no longer there.
+  const faultsToDo = new Set<string>();
   for (const { task } of ours) {
     if (localCalendarDateOf(task.dueAt, unit.timeZone).getTime() >= today) {
-      if (task.source === 'maintenance') faultsToDo += 1;
+      if (task.source === 'maintenance') faultsToDo.add(task.title);
       else requestsToDo += 1;
       continue;
     }
@@ -319,10 +393,14 @@ export async function seedTasksDemo(
   }
 
   // 5. Two faults, in rooms with a guest in them: one that waits for
-  //    someone, one the technician is working on. Only while none of
-  //    the seed's own faults is still to do.
-  if (faultsToDo > 0) {
-    console.info(`Seed: ${HOTEL} has sample faults still to do; none added.`);
+  //    someone, one the technician is working on. Each only while the
+  //    seed's own fault of that title is not still to do: a fault is
+  //    due days after it is reported, so on a later day one of the two
+  //    can have gone stale while the other stands.
+  const LAMP = 'Lamp by the bed does not work';
+  const DRAIN = 'Shower drains slowly';
+  if (faultsToDo.has(LAMP) && faultsToDo.has(DRAIN)) {
+    console.info(`Seed: ${HOTEL} has both sample faults still to do; none added.`);
   } else {
     const technician = named(DEMO_TECHNICIAN);
     /** Report a fault in a stay's room as it would have been reported `minutesAgo`. */
@@ -352,19 +430,13 @@ export async function seedTasksDemo(
     };
 
     let reported = 0;
-    if (first !== undefined) {
-      await fault('Lamp by the bed does not work', 'normal', 35, first);
+    if (first !== undefined && !faultsToDo.has(LAMP)) {
+      await fault(LAMP, 'normal', 35, first);
       reported += 1;
     }
-    if (second !== undefined) {
+    if (second !== undefined && !faultsToDo.has(DRAIN)) {
       // Reported three hours ago; the technician has been on it for two.
-      const drain = await fault(
-        'Shower drains slowly',
-        'high',
-        180,
-        second,
-        'Water stands in the tray',
-      );
+      const drain = await fault(DRAIN, 'high', 180, second, 'Water stands in the tray');
       if (technician !== undefined) {
         moment = new Date(now.getTime() - 120 * MINUTE_MS);
         const started = await asSystem(() =>
@@ -381,6 +453,67 @@ export async function seedTasksDemo(
       reported += 1;
     }
     console.info(`Seed: ${reported} sample faults reported at ${HOTEL}.`);
+  }
+
+  // 6. Handover notes. A note cannot be taken back, and one nobody has
+  //    read stays on the list for good: so the seed's own notes of an
+  //    earlier run are marked as read first, and new ones are written
+  //    only while none of its own is waiting to be read. A note someone
+  //    wrote by hand is never touched.
+  moment = now;
+  const ownNotes = (
+    await read((tx) => listHandoverNotes(tx, deps, unitId, { reach: 'all' }))
+  ).filter((note) => note.writtenBy === SYSTEM_ACTOR_ID);
+  let waiting = 0;
+  for (const note of ownNotes) {
+    if (isAcknowledged(note)) continue;
+    if (now.getTime() - note.writtenAt.getTime() < 20 * HOUR_MS) {
+      waiting += 1;
+      continue;
+    }
+    const marked = await asSystem(() =>
+      acknowledgeHandoverNote(userDb, deps, {
+        businessUnitId: unitId,
+        noteId: note.id,
+        reach: 'all',
+      }),
+    );
+    if (!isOk(marked)) {
+      throw new Error(`Seed: marking a sample handover note failed: ${marked.error.kind}`);
+    }
+  }
+  if (waiting > 0) {
+    console.info(`Seed: ${HOTEL} has sample handover notes still to read; none added.`);
+  } else {
+    const change = lastShiftChange(now, unit.timeZone);
+    for (const sample of HANDOVER_NOTES) {
+      moment = new Date(change.at.getTime() - sample.minutesBefore * MINUTE_MS);
+      const made = await asSystem(() =>
+        writeHandoverNote(userDb, deps, {
+          businessUnitId: unitId,
+          clientRequestId: randomUUID(),
+          department: sample.department,
+          shift: change.ended,
+          text: sample.text,
+        }),
+      );
+      // The kind only: an error never carries a note's text, and neither does this line.
+      if (!isOk(made)) throw new Error(`Seed: a sample handover note failed: ${made.error.kind}`);
+      if (sample.read) {
+        moment = new Date(moment.getTime() + 30 * MINUTE_MS);
+        const marked = await asSystem(() =>
+          acknowledgeHandoverNote(userDb, deps, {
+            businessUnitId: unitId,
+            noteId: made.value.note.id,
+            reach: 'all',
+          }),
+        );
+        if (!isOk(marked)) {
+          throw new Error(`Seed: marking a sample handover note failed: ${marked.error.kind}`);
+        }
+      }
+    }
+    console.info(`Seed: ${HANDOVER_NOTES.length} sample handover notes written at ${HOTEL}.`);
   }
   moment = now;
 }
