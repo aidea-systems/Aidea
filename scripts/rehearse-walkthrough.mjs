@@ -1,9 +1,11 @@
 // Rehearses docs/runbooks/demo-walkthrough.md end to end in a headless browser:
-// the owner, the till's tablet, the receptionist and the housekeeper, each in
-// a browser of their own, every numbered step of the runbook.
+// the owner, the till's tablet, the receptionist, the housekeeper and the
+// technician, each in a browser of their own, every numbered step of the
+// runbook (1 to 28, and R1 to R5 of the reception's shift).
 //
-// IT DOES WHAT THE DEMO DOES: it rings up sales, checks guests in and out and
-// takes a payment. Run it on a database made for it, or seed again afterwards
+// IT DOES WHAT THE DEMO DOES: it rings up sales, checks guests in and out,
+// takes a payment, adds a guest's request, reports a fault and writes a
+// handover note. Run it on a database made for it, or seed again afterwards
 // (the runbook's "An hour before"), or the demo's figures will not be those of
 // the script.
 //
@@ -18,7 +20,7 @@
 //   BI_DEV_USER_EMAIL, BI_DEV_USER_PASSWORD, BI_DEV_STAFF_PIN   as the seed used them
 //   REHEARSAL_WEB_URL    the web app, default http://localhost:5173
 //   REHEARSAL_TILL_URL   the till app, default http://localhost:5174
-//   REHEARSAL_PARTS      which parts to run, default all: group,cafe,restaurant,hotel,roles
+//   REHEARSAL_PARTS      which parts to run, default all: group,cafe,restaurant,hotel,reception,roles
 //   REHEARSAL_SHOTS      a folder for a screenshot per step (optional)
 //   PLAYWRIGHT_MODULES   a node_modules folder that holds `playwright` (optional)
 //
@@ -36,7 +38,9 @@ const { chromium } = require('playwright');
 const WEB = process.env.REHEARSAL_WEB_URL ?? 'http://localhost:5173';
 const TILL = process.env.REHEARSAL_TILL_URL ?? 'http://localhost:5174';
 const SHOTS = process.env.REHEARSAL_SHOTS;
-const PARTS = (process.env.REHEARSAL_PARTS ?? 'group,cafe,restaurant,hotel,roles').split(',');
+const PARTS = (process.env.REHEARSAL_PARTS ?? 'group,cafe,restaurant,hotel,reception,roles').split(
+  ',',
+);
 const EMAIL = process.env.BI_DEV_USER_EMAIL;
 const PASSWORD = process.env.BI_DEV_USER_PASSWORD;
 const PIN = process.env.BI_DEV_STAFF_PIN;
@@ -86,6 +90,10 @@ async function part(name, run) {
   } catch (error) {
     if (!(error instanceof StepFailed)) throw error;
     report.push(`     the rest of "${name}" was not run`);
+  } finally {
+    // The windows a part opened are closed with it: six browsers at once
+    // are more than a small machine holds, and a part's people are its own.
+    for (const opened of windows.splice(0)) await opened.close().catch(() => {});
   }
 }
 
@@ -184,10 +192,19 @@ async function receiptShown(page, total) {
 // ---------------------------------------------------------------------------
 
 const browser = await chromium.launch();
-const context = (viewport) => browser.newContext({ viewport });
+/** The windows the running part has opened; `part` closes them when it ends. */
+const windows = [];
+const context = async (viewport) => {
+  const opened = await browser.newContext({ viewport });
+  windows.push(opened);
+  return opened;
+};
 
 try {
-  const owner = await (await context({ width: 1366, height: 1100 })).newPage();
+  // The owner's window stays open through every part.
+  const owner = await (
+    await browser.newContext({ viewport: { width: 1366, height: 1100 } })
+  ).newPage();
   let cafeBefore = '';
   let hotelBefore = '';
 
@@ -754,6 +771,282 @@ try {
     });
   });
 
+  // The reception's shift (R1 to R5): the handover it starts with, a guest's
+  // request said once, a fault from the room to the technician, and the note
+  // it leaves. It signs its own people in, so it can be run alone.
+  await part('reception', async () => {
+    // What this run types, so that a second run on the same database finds its own.
+    const stamp = Date.now() % 100000;
+    const towels = `2, rehearsal ${stamp}`;
+    const fault = `Tap drips, rehearsal ${stamp}`;
+    const note = `Rehearsal ${stamp}: the late arrival for room 104 called, they come after 23:00.`;
+
+    const desk = await (await context({ width: 1366, height: 1000 })).newPage();
+    // The two phones are opened when their turn comes and closed after it:
+    // with the owner and the reception, three windows at most.
+    const phoneWindow = () => browser.newContext({ viewport: { width: 400, height: 850 } });
+    const drawer = (page) => page.locator('[data-slot="record-drawer"]');
+    const taskRow = (page, text) =>
+      page.locator('[data-slot="data-table"]').getByRole('row').filter({ hasText: text });
+    const notes = (page) => page.locator('[data-slot="handover-note"]');
+    const unreadNotes = (page) =>
+      notes(page).filter({ has: page.getByRole('button', { name: 'Mark as read' }) });
+    const handoverLine = (page) => page.locator('[data-slot="handover-line"]');
+    /** A screen of the hotel on a phone, by its address: the bar at the bottom has the same links. */
+    const openOnPhone = async (page, path) => {
+      await page.goto(page.url().replace(/\/unit\/([^/]+)\/.*$/, `/unit/$1/${path}`));
+    };
+    const choose = async (page, scope, label, option) => {
+      await scope.getByRole('combobox', { name: label }).click();
+      await page.getByRole('option', { name: option }).first().click();
+    };
+    let occupied = '';
+    let faulty = '';
+
+    await step(
+      'R1',
+      'the Front desk says a note of the last shift is unread; the receptionist reads it',
+      desk,
+      async () => {
+        await signIn(desk, 'reception', /front-desk/);
+        await handoverLine(desk).waitFor({ timeout: WAIT });
+        const said = ((await handoverLine(desk).textContent()) ?? '').replace(/\s+/g, ' ').trim();
+        expect(/handover notes? from the last shift not read yet/.test(said), `it reads "${said}"`);
+        await handoverLine(desk).click();
+        await desk.waitForURL(/\/tasks\?tab=handover/);
+        await unreadNotes(desk).first().waitFor({ timeout: WAIT });
+        // Housekeeping's note is not the reception's to read.
+        expect(
+          (await notes(desk).filter({ hasText: 'linen delivery' }).count()) === 0,
+          "housekeeping's note is on the reception's list",
+        );
+        while ((await unreadNotes(desk).count()) > 0) {
+          const left = await unreadNotes(desk).count();
+          await unreadNotes(desk).first().getByRole('button', { name: 'Mark as read' }).click();
+          await desk.waitForFunction(
+            (before) =>
+              [...document.querySelectorAll('[data-slot="handover-note"]')].filter((entry) =>
+                entry.textContent?.includes('Mark as read'),
+              ).length < before,
+            left,
+            { timeout: WAIT },
+          );
+        }
+        await notes(desk).filter({ hasText: 'Read by Marta (demo)' }).first().waitFor();
+        await menu(desk, 'Front desk').click();
+        await desk.locator('[data-slot="front-desk"]').waitFor({ timeout: WAIT });
+        await handoverLine(desk).waitFor({ state: 'hidden', timeout: SOON });
+        return said.replace(/Read$/, '').trim();
+      },
+    );
+
+    const housekeeping = await phoneWindow();
+    windows.push(housekeeping);
+    const phone = await housekeeping.newPage();
+    await step(
+      'R2',
+      "a guest asks for towels: said once at the desk, done on the housekeeper's phone",
+      desk,
+      async () => {
+        await menu(desk, 'Rooms').click();
+        const tile = desk.locator('[data-slot="room-tile"][aria-label$=", Occupied"]').first();
+        await tile.waitFor({ timeout: WAIT });
+        occupied = ((await tile.getAttribute('aria-label')) ?? '').match(/Room (\d+)/)?.[1] ?? '';
+        expect(occupied !== '', 'the occupied room names no number');
+        await tile.click();
+        const requests = drawer(desk).locator('[data-slot="requests"]');
+        await requests.getByRole('button', { name: 'Add request' }).click();
+        const form = desk
+          .getByRole('dialog')
+          .filter({ hasText: `Add a request for room ${occupied}` });
+        await choose(desk, form, 'What is asked?', /^Extra towels/);
+        await form.getByLabel('Anything more').fill(towels);
+        await form.getByRole('button', { name: 'Add request' }).click();
+        await form.waitFor({ state: 'hidden', timeout: WAIT });
+        await requests.getByText(`Extra towels: ${towels}`).waitFor({ timeout: WAIT });
+
+        // On the housekeeper's phone, with the room and nothing that leads to the guest.
+        await signIn(phone, 'housekeeping', /housekeeping/);
+        await openOnPhone(phone, 'tasks');
+        await taskRow(phone, towels).waitFor({ timeout: SOON });
+        const row = ((await taskRow(phone, towels).textContent()) ?? '').replace(/\s+/g, ' ');
+        expect(new RegExp(`Room ${occupied}`).test(row), `her row reads "${row}"`);
+        await taskRow(phone, towels).click();
+        expect(
+          (await drawer(phone)
+            .getByRole('link', { name: /reservation/i })
+            .count()) === 0,
+          'the housekeeper is linked to the stay',
+        );
+        await drawer(phone).getByRole('button', { name: 'Start', exact: true }).click();
+        await drawer(phone).getByText('In progress').first().waitFor({ timeout: WAIT });
+        await drawer(phone).getByRole('button', { name: 'Mark as done' }).click();
+        await drawer(phone).getByText('Done').first().waitFor({ timeout: WAIT });
+        await phone.keyboard.press('Escape');
+
+        // And back at the desk, without a reload: who did it.
+        const mine = requests.locator('li').filter({ hasText: towels });
+        await mine.filter({ hasText: /Jasna \(demo\).*done at/ }).waitFor({ timeout: SOON });
+        await desk.keyboard.press('Escape');
+        return `room ${occupied}`;
+      },
+    );
+
+    await step(
+      'R3',
+      "something is broken: from the housekeeper's room to the technician, and the reception sees it",
+      desk,
+      async () => {
+        await openOnPhone(phone, 'housekeeping');
+        await phone.locator('[data-slot="my-rooms"]').first().waitFor({ timeout: WAIT });
+        // A room she still has to clean: "Report an issue" is on the room she is in.
+        const toClean = phone.locator(
+          '[data-slot="my-room"]:is([data-status="pending"], [data-status="in-progress"])',
+        );
+        await toClean
+          .first()
+          .waitFor({ timeout: 5_000 })
+          .catch(() => {});
+        let where = 'from the room she is cleaning';
+        if ((await toClean.count()) > 0) {
+          const room = toClean.first();
+          faulty = ((await room.getAttribute('aria-label')) ?? '').match(/Room (\d+)/)?.[1] ?? '';
+          expect(faulty !== '', 'the room being cleaned names no number');
+          await room.click();
+          await phone.getByRole('button', { name: 'Report an issue' }).click();
+          const form = phone.getByRole('dialog');
+          await form.getByText(`Report an issue in room ${faulty}`).waitFor({ timeout: WAIT });
+          await form.getByLabel('What is wrong').fill(fault);
+          await choose(phone, form, 'How urgent', 'High');
+          await form.getByRole('button', { name: 'Report issue' }).click();
+          await form.waitFor({ state: 'hidden', timeout: WAIT });
+        } else {
+          // Her list is empty: the reception reports it from the room, as the runbook says.
+          where = 'at the reception, the housekeeper having no room to clean';
+          await menu(desk, 'Rooms').click();
+          const tile = desk.locator('[data-slot="room-tile"][aria-label$=", Clean"]').first();
+          await tile.waitFor({ timeout: WAIT });
+          faulty = ((await tile.getAttribute('aria-label')) ?? '').match(/Room (\d+)/)?.[1] ?? '';
+          await tile.click();
+          await drawer(desk).getByRole('button', { name: 'Report a fault' }).click();
+          const form = desk
+            .getByRole('dialog')
+            .filter({ hasText: `Report an issue in room ${faulty}` });
+          await form.getByLabel('What is wrong').fill(fault);
+          await choose(desk, form, 'How urgent', 'High');
+          await form.getByRole('button', { name: 'Report issue' }).click();
+          await form.waitFor({ state: 'hidden', timeout: WAIT });
+          await desk.keyboard.press('Escape');
+        }
+        await housekeeping.close();
+
+        // The technician opens Tasks and nothing else, and has it with its room.
+        const maintenance = await phoneWindow();
+        windows.push(maintenance);
+        const toolbox = await maintenance.newPage();
+        await signIn(toolbox, 'maintenance', /\/tasks/);
+        await taskRow(toolbox, fault).waitFor({ timeout: SOON });
+        const row = ((await taskRow(toolbox, fault).textContent()) ?? '').replace(/\s+/g, ' ');
+        expect(new RegExp(`Room ${faulty}`).test(row), `his row reads "${row}"`);
+        await taskRow(toolbox, fault).click();
+        await drawer(toolbox).getByRole('button', { name: 'Start', exact: true }).click();
+        await drawer(toolbox).getByText('In progress').first().waitFor({ timeout: WAIT });
+        await maintenance.close();
+
+        // The reception finds it on the room.
+        await menu(desk, 'Rooms').click();
+        await desk.locator(`[data-slot="room-tile"][aria-label^="Room ${faulty},"]`).click();
+        await drawer(desk).getByRole('tab', { name: 'Maintenance' }).click();
+        const onRoom = drawer(desk)
+          .locator('[data-slot="room-faults"] li')
+          .filter({ hasText: fault });
+        await onRoom
+          .filter({ hasText: /Stjepan \(demo\)/ })
+          .filter({ hasText: 'In progress' })
+          .waitFor({ timeout: SOON });
+        await desk.keyboard.press('Escape');
+        return `room ${faulty}, high, reported ${where}`;
+      },
+    );
+
+    await step(
+      'R4',
+      "whoever runs the hotel: Maintenance, the fault's room with the reason filled in, and every department's tasks",
+      owner,
+      async () => {
+        if ((await owner.getByRole('button', { name: /Context: Hotel Dunav/ }).count()) === 0) {
+          await switchTo(owner, 'Hotel Dunav');
+        }
+        await menu(owner, 'Maintenance').click();
+        await owner.waitForURL(/\/maintenance/);
+        await taskRow(owner, fault).waitFor({ timeout: WAIT });
+        const order = ((await taskRow(owner, fault).textContent()) ?? '').replace(/\s+/g, ' ');
+        expect(
+          /High/.test(order) && /Stjepan \(demo\)/.test(order) && /In progress/.test(order),
+          `the work order reads "${order}"`,
+        );
+        await taskRow(owner, fault).click();
+        await drawer(owner)
+          .getByRole('link', { name: `Open room ${faulty}` })
+          .click();
+        await owner.waitForURL(/\/rooms\?/);
+        await drawer(owner).getByRole('button', { name: 'Set out of order' }).click();
+        const form = owner
+          .getByRole('dialog')
+          .filter({ hasText: `Set room ${faulty} out of order` });
+        const reason = form.getByLabel('Reason');
+        await reason.waitFor({ timeout: WAIT });
+        expect((await reason.inputValue()) === fault, 'the reason is not the fault');
+        // The room stays in service: the demo shows the form and closes it.
+        await form.getByRole('button', { name: 'Cancel' }).click();
+        await form.waitFor({ state: 'hidden', timeout: WAIT });
+        await owner.keyboard.press('Escape');
+        await drawer(owner).waitFor({ state: 'hidden', timeout: WAIT });
+
+        await menu(owner, 'Tasks').click();
+        await owner.waitForURL(/\/tasks/);
+        await taskRow(owner, towels).filter({ hasText: 'Done' }).waitFor({ timeout: WAIT });
+        await taskRow(owner, fault).filter({ hasText: 'In progress' }).waitFor({ timeout: WAIT });
+        return `${(await kpi(owner, 'Open tasks').textContent()).trim()} open tasks`;
+      },
+    );
+
+    await step(
+      'R5',
+      'the end of the shift: a handover note, which the next shift finds on its Front desk',
+      desk,
+      async () => {
+        await menu(desk, 'Tasks').click();
+        await desk.getByRole('tab', { name: /^Handover/ }).click();
+        await desk.getByRole('button', { name: 'Write a handover note' }).click();
+        const form = desk.getByRole('dialog').filter({ hasText: 'Write a handover note' });
+        // A receptionist writes for the front office: nobody is asked which department.
+        expect(
+          (await form.getByRole('combobox', { name: 'Department' }).count()) === 0,
+          'the receptionist is asked for a department',
+        );
+        await choose(desk, form, 'Shift that is ending', 'Morning');
+        await form.getByLabel('What does the next shift need to know?').fill(note);
+        await form.getByRole('button', { name: 'Save note' }).click();
+        await form.waitFor({ state: 'hidden', timeout: WAIT });
+        const written = notes(desk).filter({ hasText: note });
+        await written
+          .filter({ hasText: /Morning shift.*Marta \(demo\)/ })
+          .waitFor({ timeout: WAIT });
+
+        // Whoever runs the hotel reads every department's, each named.
+        await owner.getByRole('tab', { name: /^Handover/ }).click();
+        await notes(owner)
+          .filter({ hasText: note })
+          .filter({ hasText: /Front office ·/ })
+          .waitFor({ timeout: SOON });
+        // And the next shift starts where this one did.
+        await menu(desk, 'Front desk').click();
+        await handoverLine(desk).waitFor({ timeout: WAIT });
+      },
+    );
+  });
+
   await part('roles', async () => {
     await step('25', 'Users and roles: one person per role, each at a place', owner, async () => {
       await menu(owner, 'Users and roles').click();
@@ -761,6 +1054,7 @@ try {
       for (const role of [
         /Front office at Hotel Dunav/,
         /Housekeeping at Hotel Dunav/,
+        /Maintenance at Hotel Dunav/,
         /Till device at Caffe bar Centar/,
       ]) {
         await owner.getByRole('row').filter({ hasText: role }).first().waitFor({ timeout: WAIT });

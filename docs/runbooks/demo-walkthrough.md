@@ -1,14 +1,16 @@
 # Demo walkthrough: the owner's group, a cafe, a restaurant and a hotel
 
-For whoever presents. About thirty-five minutes; the group and the sale alone take twelve, and the steps marked optional can be dropped. The demo is the three kinds of venue the first version is for: a hotel, a restaurant and a cafe or bar.
+For whoever presents. About forty-five minutes; the group and the sale alone take twelve, and the steps marked optional can be dropped. The demo is the three kinds of venue the first version is for: a hotel, a restaurant and a cafe or bar.
 
-How it was checked: on 2026-12-17 all 28 steps were rehearsed end to end by a headless browser on a database seeded from zero: the owner, the till's tablet, the receptionist and the housekeeper, each in a browser of their own, in the order written here. Every step passed. The script that does it is in the repository, so it can be run again before the meeting; see "Rehearsing it" at the end.
+**For someone from a hotel's reception**, show the hotel alone: step 16, then the shift at the reception as it runs (17, R1, 18, R2, R3, R4, 20, R5). About twenty minutes, with no till and no group. The windows for it are the owner's, the reception's and the two phone-sized ones.
 
-The story: an owner with several venues sees them side by side, with what needs attention; a waiter in the cafe rings up a sale on the tablet and the owner sees it seconds later, and can look back over the weeks; the restaurant shows its services and its open tables; at the hotel the reception checks guests in and out and takes payments, housekeeping cleans the rooms they leave, and the owner reads occupancy and room revenue. Everything shown is real: receipts with numbers, tax and ledger entries, invoices, stays and rooms. Nothing runs on sample data. The figures are eight weeks of history the seed made through the same services a real day uses.
+How it was checked: on 2026-12-17 all 28 steps were rehearsed end to end by a headless browser on a database seeded from zero: the owner, the till's tablet, the receptionist and the housekeeper, each in a browser of their own, in the order written here. Every step passed. On 2026-12-21 the hotel, the reception's shift and the roles were rehearsed again on a database seeded from zero that morning, with the technician as a fifth person: steps 16 to 28 passed on it as seeded, and R1 to R5 passed after the seed had been run on it again, with two things the first tries found put right (the seed now always leaves the front office a note to read and the housekeeper a room to clean). The group, the cafe and the restaurant (1 to 15) were not run again that day. The script that does it is in the repository, so it can be run again before the meeting; see "Rehearsing it" at the end.
+
+The story: an owner with several venues sees them side by side, with what needs attention; a waiter in the cafe rings up a sale on the tablet and the owner sees it seconds later, and can look back over the weeks; the restaurant shows its services and its open tables; at the hotel the reception checks guests in and out and takes payments, housekeeping cleans the rooms they leave, and the owner reads occupancy and room revenue; and through a reception's shift a guest's request is said once and lands on housekeeping's phone, a fault goes from the room to the technician, and one shift leaves the next a note. Everything shown is real: receipts with numbers, tax and ledger entries, invoices, stays and rooms. Nothing runs on sample data. The figures are eight weeks of history the seed made through the same services a real day uses.
 
 ## An hour before
 
-Everything runs on your machine. Four windows: the owner, the reception, a phone-sized window for housekeeping, and the till.
+Everything runs on your machine. Five windows: the owner, the reception, a phone-sized window for housekeeping, another for the technician, and the till.
 
 1. In the root `.env`, have `BI_DEV_USER_EMAIL`, `BI_DEV_USER_PASSWORD` and `BI_DEV_STAFF_PIN` set to values you will type in the room. Keep `BI_DEV_AUTH_BYPASS` empty.
 
@@ -22,10 +24,10 @@ Everything runs on your machine. Four windows: the owner, the reception, a phone
    pnpm build
    pnpm db:migrate
    pnpm db:seed
-   pnpm db:seed:organization     # about twenty-five minutes: 56 days at the cafe, the bar and the restaurant, 60 days at the hotel
+   pnpm db:seed:organization     # about half an hour: 56 days at the cafe, the bar and the restaurant, 60 days at the hotel
    ```
 
-   Read the last lines. They should say "made 56 days of trading" for "Caffe bar Centar", "Lobby bar" and "Restoran Dunav", that it "left 3 tables" at the restaurant with a bill open, "made" about 330 "reservations of the last 60 days" at "Hotel Dunav", that it "entered" about 500 guests, and that the hotel checked out about 300 stays, nearly all "paid at the reception". If it says a register "has receipts already", the database was not clean.
+   Read the last lines. They should say "made 56 days of trading" for "Caffe bar Centar", "Lobby bar" and "Restoran Dunav", that it "left 3 tables" at the restaurant with a bill open, "made" about 330 "reservations of the last 60 days" at "Hotel Dunav", that it "entered" about 500 guests, and that the hotel checked out about 300 stays, nearly all "paid at the reception". If it says a register "has receipts already", the database was not clean. For the reception's shift the lines to find are that sample requests were "added", "2 sample faults reported" and "3 sample handover notes written" at "Hotel Dunav", that the staff member "Stjepan (demo)" was created, and that "Jasna (demo)" was given rooms to clean or that a room "needs one and is" hers.
 
 3. `pnpm dev`, then sign in. Every account has the password from `.env`; the addresses are the one in `.env` with a tag after a plus sign (`name+reception@…` for `name@…`):
 
@@ -34,6 +36,7 @@ Everything runs on your machine. Four windows: the owner, the reception, a phone
    | Owner, http://localhost:5173 | the one in `.env` | owner of the group | Portfolio |
    | Reception, http://localhost:5173 in a private window | `+reception` | front office at Hotel Dunav, linked to the staff member "Marta (demo)" | Front desk |
    | Housekeeping, http://localhost:5173 in another private window, narrowed to a phone | `+housekeeping` | housekeeping at Hotel Dunav, linked to "Jasna (demo)" | My rooms |
+   | The technician, http://localhost:5173 in a window of another browser, narrowed to a phone | `+maintenance` | maintenance at Hotel Dunav, linked to "Stjepan (demo)" | Tasks |
    | Till, http://localhost:5174 | `+till` | the tablet's account at Caffe bar Centar | the list of names |
 
    The till is in Croatian, the web app in English; the till's buttons below are named as they stand on screen. The till asks where the tablet stands: choose "Caffe bar Centar", then the register "Šank", and leave it at the list of names ("Tko je na blagajni?").
@@ -106,9 +109,31 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 
 **24. The hotel's figures** (owner's window). "Revenue" in the hotel's sidebar: occupancy, ADR and RevPAR for the last four weeks against the four before, night by night. The tabs: "Pickup and pace", how full the coming eight weeks are and what was booked in the last seven days; "Channels", where the reservations came from and how many were lost; "Rate plans", the nights stayed on each. "All of it from the reservations and the stays; room revenue is without VAT."
 
+### A shift at the reception (reception, the two phones, owner)
+
+Requests, faults and the handover: what a hotel otherwise keeps in a reception system, a separate staff-task tool and a logbook. About ten minutes. The steps fit between those above: R1 after step 17, R2 to R4 after a check-in, R5 after the check-out.
+
+**R1. The handover** (reception's window). Above the Front desk's tabs: "1 handover note from the last shift not read yet". "The shift starts with what the last one left, in place of the logbook at the desk." Click it: Tasks opens on its "Handover" tab, the newest note first. "Mark as read", and the note says "Read by Marta (demo)". "A note belongs to a department. The reception reads the front office's, housekeeping and the technician their own, and whoever runs the hotel all of them. A receptionist's note can name a guest, and housekeeping never sees it."
+
+**R2. A guest asks for towels** (reception, then the housekeeping phone). "Rooms", click an occupied room. Under "Requests", "Add request": choose "Extra towels · Housekeeping", write "2" under "Anything more", "Add request". "That is the whole entry: said once, and nobody phones." On the phone, "Tasks" in the bar at the bottom: within ten seconds the request is on the list, with the room and no guest's name. Tap it, "Start", then "Mark as done". Back at the reception, the room's request reads "Housekeeping · Jasna (demo) · done at …", without a reload. A reservation's drawer has the same "Requests" section, and a request made there stays with the stay.
+
+**R3. Something is broken** (the housekeeping phone, the technician's phone, reception). On the housekeeping phone, "Housekeeping" in the bar, tap a room, "Report an issue": "Tap drips", "How urgent" High, "Report issue". "She goes on cleaning." On the technician's phone, Tasks is all there is: the fault is on it with its room. Tap it, "Start". At the reception, "Rooms", that room, the "Maintenance" tab: the fault, in progress, with his name. "The reception reports one the same way: 'Report a fault' in any room's drawer."
+
+**R4. Whoever runs the hotel** (owner's window). "Maintenance" in the hotel's sidebar: every fault as a work order, who has it, what is overdue. Click the fault, then "Open room …" in its drawer: the room opens, and "Set out of order" starts with the fault as its reason. "Taking a room off sale is the reception's decision; a broken tap does not do it by itself." Close the form with "Cancel". Then "Tasks": every department's work in one list, the towels done, the fault in progress.
+
+**R5. The end of the shift** (reception's window). "Tasks", the "Handover" tab, "Write a handover note": the shift that is ending, a sentence or two, "Save note". "The next shift finds it on its Front desk, where this one started." In the owner's window the same tab shows it under "Front office".
+
+**What to ask while it is on the screen.** The answers decide what is built next:
+
+- How was a handover confirmed at your hotel: one person signing for the shift, or everyone who came on?
+- What do guests ask for most, and how fast is each expected? The kinds of request and their times here are placeholders.
+- How fast must a fault be dealt with, by how urgent it is? Here: 4 hours, a day, 3 days, a week.
+- How does the reception learn that a repair is done, and who decides that a room goes out of order?
+- Which rooms are cleaned on a day when nobody leaves, and who decides?
+
 ### Who may do what (owner's window)
 
-**25. Users and roles.** Administration > Users and roles: one person per role in the demo, each with a role at a place: the owner at the group, front office and housekeeping at the hotel, the till device at the cafe. "Every screen and every request asks the role. The receptionist cannot see takings; housekeeping cannot see a guest; the tablet can only sell." A role can be handed out or taken back here, and works from the next request.
+**25. Users and roles.** Administration > Users and roles: one person per role in the demo, each with a role at a place: the owner at the group, front office, housekeeping and maintenance at the hotel, the till device at the cafe. "Every screen and every request asks the role. The receptionist cannot see takings; housekeeping cannot see a guest; the tablet can only sell." A role can be handed out or taken back here, and works from the next request.
 
 **26. The staff** (optional). At any venue, "Employees" in the sidebar: the people who tap their name at that venue's till, where each works, and what each may do there. The two switches in a person's drawer, "May cancel receipts" and "May take back cash movements", decide who can do what step 10 did. The owner adds people, sets a PIN and switches these; a manager reads them.
 
@@ -130,6 +155,13 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 - **Where are stock, purchasing and staff rotas?** Not connected yet.
 - **What about the night club?** Its venue exists and can be switched on like the others; its screens are not part of this version.
 - **Can it print? Does it work offline? Is it hosted?** Not yet, to all three.
+- **Does the phone ring when a request comes?** Not yet. A phone with the screen open shows it within ten seconds; nothing reaches a locked phone. Whether that becomes this app installed on the phone or a staff app of its own is the next decision.
+- **Can a guest ask without the reception, from a code in the room?** Not yet. It would make the same request for the same room.
+- **Room service?** Not yet: an order from a room to the restaurant, and its charge on the guest's bill, are not connected.
+- **Can a stay be extended or moved to other dates?** Not yet. A reservation's room and status change; its dates and its guest do not.
+- **Who keeps the list of requests a guest can make?** The hotel will; today the list is sample data, and the screen for it is still to come.
+- **Can a fault carry a photo, a part that is awaited, the equipment it is on?** Not yet. A fault is what is wrong, where, how urgent, and who has it.
+- **Is a handover note read by everyone on the next shift?** By one person, who is named. Whether each should confirm is one of the questions above.
 
 ## If something goes wrong
 
@@ -139,16 +171,19 @@ On the owner's screen the day rises by this sale within ten seconds; from here o
 - **The owner's screen does not move.** It reads every ten seconds while its window is visible; bring the window to the front.
 - **The receptionist is asked for a name and PIN.** The sign-in is not linked to "Marta (demo)": link it in Users and roles ("Link to staff member"), or take the payment with name and PIN.
 - **The payment says the reception's drawer is not counted in.** The seed leaves a shift open at the reception; if someone closed it, open one on the till app at the hotel's register.
-- **My rooms is empty.** Nothing is assigned to Jasna yet: do step 22 first.
+- **My rooms has no room to clean.** The seed gives Jasna one on every run, and step 22 gives her the room a guest just left. If she has cleaned them all, run `pnpm db:seed:organization` again (seconds on a seeded database), or for step R3 report the fault at the reception instead: "Report a fault" in a room's drawer.
+- **The Front desk has no handover line.** Every note of the front office was read. Run `pnpm db:seed:organization` again (seconds on a seeded database): it leaves the front office a new note whenever none of its own is waiting there. Or write one for "Front office" from the owner's window: Tasks, "Handover", "Write a handover note".
+- **The technician is told he is not listed as staff, or housekeeping's Tasks says the same.** The seed ran without `BI_DEV_STAFF_PIN`, so the demo staff were not made. Set it and run the seed again.
+- **A request does not show on the phone.** The list reads again every ten seconds while its window is visible; bring the window to the front.
 - **The restaurant has no open tables.** They were paid, or the seed ran without the staff PIN. Serve a table at the cafe instead (step 11a).
 - **Today already shows sales, or the hotel's numbers differ.** Someone used the system before the demo. It still works; the numbers in this script will differ.
 - **The other waiters**: "Ivan (demo)" at the Lobby bar and "Luka (demo)" at Restoran Dunav, with the same PIN.
 
 ## Rehearsing it
 
-`scripts/rehearse-walkthrough.mjs` goes through every numbered step above in a headless browser, as four people at once, and says for each step whether it passed. It takes about three minutes.
+`scripts/rehearse-walkthrough.mjs` goes through every numbered step above, R1 to R5 among them, in a headless browser, as five people at once, and says for each step whether it passed. It takes about four minutes.
 
-**It does what the demo does**: it rings up sales, checks a guest in and another out, and takes a payment. So run it on the freshly seeded database, and **seed again before the meeting** (step 2 of "An hour before"), or the cafe's Today will not start at €0 and the numbers in this script will not match.
+**It does what the demo does**: it rings up sales, checks a guest in and another out, takes a payment, reads the last shift's handover note, adds a request, reports a fault and writes a note. It opens each part's windows when the part begins and closes them when it ends, so that a small machine holds it. So run it on the freshly seeded database (a second run on the same database fails at step 21, which then finds the first run's charge), and **seed again before the meeting** (step 2 of "An hour before"), or the cafe's Today will not start at €0 and the numbers in this script will not match.
 
 Playwright is not a dependency of the repository. Install it once, anywhere outside the repository, with its browser (about 130 MB):
 
@@ -164,4 +199,4 @@ set -a; source .env; set +a
 PLAYWRIGHT_MODULES=$HOME/.aidea-rehearsal/node_modules node scripts/rehearse-walkthrough.mjs
 ```
 
-It reads the accounts and the staff PIN from the environment and prints none of them, nor a guest's name. `REHEARSAL_PARTS=group,cafe,restaurant,hotel,roles` runs some parts only; `REHEARSAL_SHOTS=<folder>` keeps a screenshot of every step; `REHEARSAL_WEB_URL` and `REHEARSAL_TILL_URL` point it at other addresses than `localhost:5173` and `localhost:5174`. A part stops at its first failed step, because its later steps build on it. The script ends with "Every step passed." or the number that failed.
+It reads the accounts and the staff PIN from the environment and prints none of them, nor a guest's name. `REHEARSAL_PARTS=group,cafe,restaurant,hotel,reception,roles` runs some parts only (`hotel,reception` is the hotel alone, and needs no till); `REHEARSAL_SHOTS=<folder>` keeps a screenshot of every step; `REHEARSAL_WEB_URL` and `REHEARSAL_TILL_URL` point it at other addresses than `localhost:5173` and `localhost:5174`. A part stops at its first failed step, because its later steps build on it. The script ends with "Every step passed." or the number that failed.
