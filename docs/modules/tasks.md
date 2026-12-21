@@ -4,7 +4,7 @@ The prose model for the `tasks` module. Code implements this document; when they
 
 `tasks` is a switchable module (ADR 0018): it is on or off per business unit. It depends on `org` (where, and who works there) and on nothing else.
 
-**Status.** Written 2026-12-18, before the code. Built: request types (made by the seed, read by a route), tasks with their steps, what a task is about, a person's own tasks, and (the same day) faults. What is not built is under "Deferred".
+**Status.** Written 2026-12-18, before the code. Built: request types (made by the seed, read by a route), tasks with their steps, what a task is about, a person's own tasks, and (the same day) faults and handover notes. What is not built is under "Deferred".
 
 ## Purpose
 
@@ -19,8 +19,9 @@ It is a capability, not a kind of business. A hotel uses it for requests to hous
 - **TaskTemplate** - a kind of request a venue gets often ("Extra towels"), with the department it goes to and how long it may take. The screens call it a request type.
 - **Task** - one piece of work.
 - **TaskLink** - one thing a task is about, owned by another module: a room, a stay.
+- **HandoverNote** - what a department's next shift needs to know, written once and marked as read once.
 
-`Task` follows the frontend's record of the same name. Templates and links are not in the frontend.
+`Task` and `HandoverNote` follow the frontend's records of the same names. Templates and links are not in the frontend.
 
 ## Decisions that shape the model (2026-12-18)
 
@@ -132,6 +133,49 @@ The frontend's Maintenance screen calls a fault a work order. Of the frontend's 
 
 `reportFault(db, deps, { businessUnitId, clientRequestId, title, detail?, priority, links? })` is `createTask` with those rules. `listTasks` takes `source`, for the list of a venue's faults.
 
+## HandoverNote
+
+**Purpose.** What the shift that is ending tells the one that takes over: the guest in 204 is waiting for a taxi at six, the card terminal was restarted twice, the linen delivery did not come. It replaces the paper logbook at the desk and the note left on the trolley.
+
+A handover note is not a task. Nothing is to be done with it but to read it; a note that needs something done is followed by a task.
+
+**Fields.**
+
+- `id`, `tenant_id`.
+- `business_unit_id` - the venue. Create-only, like everything but the two fields that say it was read.
+- `department` - whose handover it is: one of the departments. **A note belongs to a department**, and that decides who reads it (below).
+- `shift` - the shift that is ending, as the screen names it ("Morning", "Evening"). A label: stored trimmed, 1 to 40 characters, and not checked against a list, because each application names its own shifts and they are words on a screen, not something a rule depends on.
+- `text` - stored trimmed, 1 to 800 characters (the frontend's bound). Free text. The column is `body`.
+- `written_at` - by the server's clock - and `written_by`, the signed-in user.
+- `acknowledged_at`, `acknowledged_by` - when it was marked as read and by which signed-in user. Both or neither.
+- `client_request_id` - makes writing a note safe to repeat.
+- `created_at`.
+
+No `is_active` and no `updated_at`: a note is never deactivated, and the one change it ever sees is being marked as read, which has its own moment.
+
+**Invariants.**
+
+- **A note is never changed and never deleted.** The application may insert a note and write the two fields that say it was read, nothing else. A wrong note is answered by another note.
+- **It is marked as read once, by one person.** The frontend's rule: the note then says who read it. Marking a note that is already read changes nothing and answers the note as it is, so two people who press at once get one reader. The database refuses a second change to the two fields for anyone.
+- A client request id is used once in a business unit.
+
+**Who reads what.** A reader has a **reach**: every department of the venue, or a list of departments.
+
+- Someone who runs the venue reads every department's notes, writes a note for any department, and may mark any as read.
+- Everyone else reads the notes of the departments they work in, writes a note for one of those, and may mark those as read. A note of another department is not found to them.
+
+The reason is the text. A receptionist's note will name guests ("Mr Horvat in 204 pays tomorrow"), and a housekeeper must not read one. The module does not know roles: the caller says the reach, as it says the departments for "A person's own tasks".
+
+Anyone who may read a note may mark it as read, the person who wrote it included. The frontend's rule, kept: a desk that shares one sign-in could otherwise never clear a note.
+
+**Operations.**
+
+- `writeHandoverNote(db, deps, { businessUnitId, clientRequestId, department, shift, text })`: an active business unit; the shift and the text within their lengths. Safe to repeat: a `clientRequestId` the venue has seen returns the note it made, with `repeated: true`. Whether the writer may write for that department is the caller's question, asked before this runs.
+- `acknowledgeHandoverNote(db, deps, { businessUnitId, noteId, reach })`: locks the note's row. Out of the reader's reach, or of another venue: `HandoverNoteNotFound`. Already read: the note as it is. Otherwise the reader and the moment are written.
+- `listHandoverNotes(tx, deps, businessUnitId, { reach })`: within the reach, every note not read yet, whatever its age, and those written in the last seven days; the newest first. Not paged.
+
+**The text is personal data when it names someone.** It is never logged, and an error never repeats it.
+
 ## A person's own tasks
 
 Someone who does the work, and does not manage it, sees:
@@ -182,6 +226,9 @@ Under `/v1/business-units/:unitId/tasks/`, behind the module guard for `tasks`.
 | `POST tasks/:id/cancel` `{ reason }` | `tasks.write` |
 | `GET mine` | `tasks.mine` |
 | `POST mine/:id/start`, `/complete` | `tasks.mine` |
+| `GET handover` | `handover.use` |
+| `POST handover` `{ clientRequestId, shift, text, department? }` | `handover.use` |
+| `POST handover/:id/acknowledge` | `handover.use` |
 
 `POST tasks` takes `clientRequestId`, then either `templateId` or all of `title`, `department`, `priority` and `dueInMinutes`; optionally `detail`, `assigneeStaffMemberId` and `about` (a list of `{ kind, id }`). 201 for a new task, 200 for a repeat.
 
@@ -193,22 +240,28 @@ Status codes, after the guard's own: 400 for a malformed body, query or id, `inv
 
 A task's links in an answer are the ones the reader may see: a stay only for someone who may read reservations, and never on `mine`.
 
+**The three handover routes ask one permission and are cut by the caller's reach**, which `apps/api` works out (`handoverReach` in `apps/api/src/access.ts`): every department for a caller who also holds `handover.all` at the venue, otherwise the departments of the roles they hold there. `GET handover` answers `{ departments, notes }`: the departments the caller may write for (`"all"` or a list), and the notes within reach, each with the names of who wrote it and who read it (from `org`'s user profiles; `null` for the seed). `POST handover` may leave `department` out when the caller works in exactly one; 400 `department_required` otherwise, 409 `no_department` for a caller who works in none and does not read the whole venue, and 403 `not_permitted` (naming `handover.all`) for a department that is not the caller's. 201 for a new note, 200 for a repeat. `acknowledge` answers the note, 200 whether this call marked it or it was read already; 404 `handover_note_not_found` for a note out of reach.
+
 ## Permissions
 
-All three expose operational data (ADR 0026).
+All but the last expose operational data (ADR 0026).
 
 - `tasks.read` - every task and template of the venue.
 - `tasks.write` - add, give, start, finish, open again, cancel.
 - `tasks.mine` - a person's own tasks, as above.
 - `faults.report` - report a fault.
+- `handover.use` - read the handover notes of one's own departments, write one, mark one as read.
+- `handover.all` - the same for every department of the venue. It exposes guests' personal data, because the reception's notes are among them and name guests. No route asks it by itself: it widens what `handover.use` reaches.
 
-The owner, the managers and the front office hold all four. Housekeeping holds `tasks.mine` and `faults.report`, and so does `maintenance`, the role of a technician. That role is not one of the frontend's (ADR 0026, amendment of 2026-12-18).
+The owner, the managers and the front office hold the first four. Housekeeping holds `tasks.mine` and `faults.report`, and so does `maintenance`, the role of a technician. That role is not one of the frontend's (ADR 0026, amendment of 2026-12-18).
+
+Everyone with a screen for tasks holds `handover.use`: the front office, housekeeping, maintenance, the managers and the owner. Only the managers and the owner hold `handover.all`. So a receptionist reads the front office's notes and nobody else's, and a housekeeper never reads the reception's.
 
 A user's departments, for `mine`, are those of the roles they hold at the venue (`departmentsAtUnit` in `apps/api/src/access.ts`): `housekeeping` works in housekeeping, `front-office` in the front office, `maintenance` in maintenance. A manager's role works in none: a manager reads every task and takes one by being given it.
 
 ## The demo data
 
-`pnpm db:seed:organization` gives Hotel Dunav eleven kinds of request (each only if none of that title is there) and, while none of its own sample requests is still to do, a handful around now: for guests in the house, for an arrival of today, one for the reception, and two faults. Sample requests of an earlier day that nobody did are cancelled first. With the staff PIN set it also makes a technician, "Stjepan (demo)", whose sign-in is the seed's `+maintenance` account. **The kinds of request and their times are placeholders.**
+`pnpm db:seed:organization` gives Hotel Dunav eleven kinds of request (each only if none of that title is there) and, while none of its own sample requests is still to do, a handful around now: for guests in the house, for an arrival of today, one for the reception, and two faults. Sample requests of an earlier day that nobody did are cancelled first. With the staff PIN set it also makes a technician, "Stjepan (demo)", whose sign-in is the seed's `+maintenance` account. Each of the two sample faults is reported again whenever the seed's own fault of that title is no longer to do. While none of the seed's own handover notes is waiting to be read the hotel gets three, dated just before the last change of shift at the hotel (06:00, 14:00 and 22:00 by its own clock, placeholders): two of the front office's (one read, one not) and one of housekeeping's. A note cannot be taken back, so the seed's unread notes of an earlier run are marked as read first. **The kinds of request and their times are placeholders.**
 
 ## Deferred
 
@@ -220,4 +273,5 @@ A user's departments, for `mine`, are those of the roles they hold at the venue 
 - Telling the guest that their request is done.
 - A fault put on hold while a part is awaited; a work order's number; equipment, service plans and costs (a `maintenance` module).
 - Tasks made by a checklist, an incident or a handover note; tasks made by a guest directly.
+- A handover note that names a room or a stay and opens it; a note read by each person of the next shift and not by one; a note for more than one department.
 - A restaurant's and a cafe's Tasks screen: the module would serve them as it is, and nobody has looked at it there.

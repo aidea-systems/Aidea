@@ -96,3 +96,18 @@ What is given up until then: a work order has no number of its own, cannot wait 
 
 **A fault does nothing to a room.** The user's picture includes a broken room going out of order. That stays the reception's step, taken on the room, with the fault as the reason: nothing in `tasks` knows what a room is, and a room that cannot be sold is a decision, not a consequence. The fault's screen links to the room; the room's screen lists its faults.
 
+## Handover notes (amendment, 2026-12-18)
+
+The third piece: what the shift that is ending tells the next one. The frontend has it as a tab of Tasks: a note with the shift, the text, who wrote it and when, and "Mark as read", after which the note says who read it. The reception systems this is measured against have a log book or nothing; the staff-task tool has none.
+
+**Decided: a handover note is a record of the `tasks` module, and not a task.** It lives where the frontend shows it and is read by the same people, by department. It has no steps and nothing is due: it is written once and marked as read once. So it gets a small table of its own, insert-only but for the two fields that say it was read, which the database lets be written once.
+
+**A note belongs to a department, which the frontend's does not** (decided with the user). The frontend shows every note of a venue to everyone who has Tasks. Here that would put the reception's notes, which name guests, in front of housekeeping, whose role may see no guest data (ADR 0026). So the front office, housekeeping and maintenance each read, write and acknowledge their own department's notes, and whoever runs the venue reads all of them. The cost: a manager who writes a note chooses the department.
+
+**Two permissions, one of them asked by no route.** `handover.use` (operational data) is what the three routes ask. `handover.all` (guests' personal data) widens what a caller reaches, and is looked up by the handler, the way a task's stay is shown only to a caller who also holds `reception.read`. The alternative, a second set of routes for those who read everything, would have doubled the routes and the screen's code for no gain. A role that may see no guest data cannot hold `handover.all`: the check that runs when the roles load refuses it.
+
+**Read by one person, as the frontend has it** (decided with the user, as a first version). Whether a note should be read by each person of the next shift is a question for a hotel; the head of reception is asked on 2026-12-21. Anyone who may read a note may mark it, the writer included, because a desk that shares one sign-in could otherwise never clear one.
+
+**Not the frontend's, on the Front desk** (decided with the user): a line that says how many of the front office's notes are not read yet and opens them, because the Front desk is where a receptionist starts a shift and Tasks is a click away from where they look.
+
+Left out: a note that names a room or a stay (the next thing worth having, with the links a task already has), and turning a note into a task.
