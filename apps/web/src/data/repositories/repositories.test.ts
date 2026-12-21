@@ -244,6 +244,7 @@ describe('a tourist tax line of a bill', () => {
     checkedInAt: null,
     checkedOutAt: null,
     history: [],
+    changes: [],
   }
   const lineOf = (touristTax: GuestBillResponse['lines'][number]['touristTax']) =>
     guestBillViewOf({
@@ -592,7 +593,29 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     checkedInAt: null,
     checkedOutAt: null,
     history: [{ status: 'confirmed', at: '2026-12-10T09:00:00.000Z', by: 'user-1', note: null }],
+    changes: [],
   }
+
+  it('says how a stay was changed: its dates with the rooms, and what of the guest was corrected, never the values', () => {
+    const view = reservationViewOf({
+      ...reservation,
+      changes: [
+        { kind: 'dates', at: '2026-12-11T08:00:00.000Z', by: 'user-1', from: { arrival: '2026-12-12', departure: '2026-12-14', room: '101' }, to: { arrival: '2026-12-13', departure: '2026-12-16', room: '102' } },
+        { kind: 'guest', at: '2026-12-11T08:05:00.000Z', by: 'user-2', fields: ['guestName', 'guestPhone', 'adults'] },
+      ],
+    })
+    expect(view.changes).toEqual([
+      {
+        kind: 'dates',
+        at: new Date('2026-12-11T08:00:00.000Z'),
+        by: 'user-1',
+        from: { arrival: new Date(2026, 11, 12), departure: new Date(2026, 11, 14), room: '101' },
+        to: { arrival: new Date(2026, 11, 13), departure: new Date(2026, 11, 16), room: '102' },
+      },
+      { kind: 'guest', at: new Date('2026-12-11T08:05:00.000Z'), by: 'user-2', fields: ['name', 'phone', 'adults'] },
+    ])
+    expect(reservationViewOf(reservation).changes).toEqual([])
+  })
 
   it('turns a reservation\'s price into whole currency units and its dates into local days', () => {
     const view = reservationViewOf(reservation)

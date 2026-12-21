@@ -293,7 +293,21 @@ export interface ReservationResponse {
   checkedOutAt: string | null
   /** Every status it had. `by` is a user's id. */
   history: { status: ReservationStatusResponse; at: string; by: string; note: string | null }[]
+  /** Every change of its dates and every correction of its guest, oldest first. */
+  changes: ReservationChangeResponse[]
 }
+/** A stay's dates and room as a line of history keeps them: YYYY-MM-DD and the room's number. */
+export interface StayOnRecordResponse {
+  arrival: string
+  departure: string
+  room: string
+}
+/** A correction names the fields that changed, never their values. `by` is a user's id. */
+export type ReservationChangeResponse =
+  | { kind: 'dates'; at: string; by: string; from: StayOnRecordResponse; to: StayOnRecordResponse }
+  | { kind: 'guest'; at: string; by: string; fields: ('guestName' | 'guestEmail' | 'guestPhone' | 'adults' | 'children')[] }
+/** POST .../reservations/:id/dates: the reservation, and the number of the room it held before when it now holds another. */
+export type ReservationWithNewDatesResponse = ReservationResponse & { movedFromRoom: string | null }
 export type ReservationStatusResponse = 'booked' | 'confirmed' | 'in-house' | 'checked-out' | 'cancelled' | 'no-show'
 export interface ReservationsResponse {
   reservations: ReservationResponse[]

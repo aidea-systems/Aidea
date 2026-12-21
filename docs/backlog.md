@@ -1035,15 +1035,15 @@ adapter.
 
 ---
 
-### Accommodation: the dates, the room type and the guest of a reservation cannot be changed
+### Accommodation: a longer stay costs the same, and a full house stops an extension
 
-**Why it's here.** Decided for the first slice on 2026-12-10 (ADR 0024). After it is made a reservation changes only its status and its room; the database grants an update of nothing else. A guest who moves a stay by a day is cancelled and booked again, with a new code.
+**Why it's here.** Left out of changing a stay on 2026-12-21 (ADR 0024, "Changing a stay"; decided with the user). A reservation has one price per night, so a guest who extends pays for the added nights what they paid for the first, whatever the hotel charges that weekend. A guest in the house whose room is held for an added night is refused, and the receptionist moves the other reservation or the guest by hand with "Change room": nothing offers the rooms that are free for the whole longer stay. The room type and the rate plan of a reservation still cannot be changed, and a stay cannot be split across two rooms.
 
-**What it'd take.** A `changeReservationDates` operation under the venue's booking lock (the same search for a free room as a new reservation, the price worked out again, and a rule for what happens to the old price), and a correction of the guest's name or contact as a separate, smaller one. Both with their own grants and their line in the history.
+**What it'd take.** For the price: a price per night on the stay (a table of nights, or a list on the reservation), which the bill, the invoice lines and the revenue figures would then read; strict work. For the rooms: a read of the rooms of the type that are free for given dates, and an optional room on the change of dates; about half a day. A change of room type is a new price and so comes after the first.
 
-**Cost of not fixing.** Extra steps at the desk and two codes for one stay. Since check-in exists (2026-12-10) it is sharper: **a guest in the house cannot extend the stay**. They either overstay, which the system tolerates and shows as "was due", or a second reservation is made for the extra nights. Once reservations carry a bill (the third slice), neither is acceptable: charges would have to move.
+**Cost of not fixing.** A hotel that prices by the night loses the difference on every extension, or re-books the guest under a second number. On a busy night an extension takes two steps where one would do.
 
-**Trigger.** The guest's bill; or the first day a real reception uses it.
+**Trigger.** Prices by season or by day of the week; or the first hotel that says how it prices an extension.
 
 ---
 
@@ -1553,6 +1553,8 @@ adapter.
 ---
 
 ## Recently closed
+
+- `Accommodation: the dates, the room type and the guest of a reservation cannot be changed` — closed 2026-12-21 by changing a stay (ADR 0024, "Changing a stay"; accommodation migration 0008). `changeReservationDates` lets a guest in the house stay longer or leave earlier and moves a reservation that has not arrived, under the venue's booking lock; `updateReservation` corrects the guest's name, contact and the number of adults and children. Each change has its line in `metadata.change_history`. What remains (the price of added nights, offering other rooms, the room type and the rate plan) is under "Accommodation: a longer stay costs the same, and a full house stops an extension".
 
 - `Accommodation: a guest is checked in without being registered` and `Accommodation: the tourist tax is charged for adults only, and nobody is exempt` — closed 2026-12-14 by ADR 0027 (accommodation migrations 0006 and 0007): a stay's guests with the particulars the eVisitor rulebook lists, the tourist tax worked out per person with the basis of each exemption on the invoice, and the reports through a port with a simulator. What is left is in the entries "guests are reported to a simulator", "a pending report is sent again only when someone asks", "three rules of the tourist tax are ours", "a guest joins and leaves with the stay".
 

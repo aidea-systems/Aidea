@@ -13,6 +13,7 @@ import type {
   MyHousekeepingResponse,
   PriceResponse,
   ReservationResponse,
+  ReservationWithNewDatesResponse,
   ReservationsResponse,
   RoomBoardEntryResponse,
   RoomBoardResponse,
@@ -78,6 +79,15 @@ const REFUSALS = {
   TooManyGuests: (answer: Record<string, unknown>) => `A room of this type sleeps ${String(answer.capacity)}.`,
   ArrivalInThePast: 'The arrival cannot be in the past.',
   InvalidDates: 'The departure must be after the arrival, and a stay is at most a year.',
+  DepartureInThePast: 'The departure cannot be in the past. A guest in the house leaves today at the earliest.',
+  ArrivalFixedAfterCheckIn: 'The guest is in the house: the day they arrived cannot be changed.',
+  ReservationNotChangeable: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')} and cannot be changed.`,
+  StayRoomTaken: (answer: Record<string, unknown>) => {
+    const codes = Array.isArray(answer.inTheWay) ? answer.inTheWay.map((entry: { code?: unknown }) => String(entry.code)) : []
+    return `Nothing was changed. Room ${String(answer.number)} is held for one of those nights by ${codes.length === 1 ? `reservation ${codes[0]}` : `reservations ${codes.join(', ')}`}. Move ${codes.length === 1 ? 'it' : 'them'} to another room first, or move this guest.`
+  },
+  FewerThanGuestsEntered: (answer: Record<string, unknown>) => `${String(answer.entered)} guests are entered on this stay already. Take one off the stay first.`,
+  InvalidGuests: 'A stay has at least one adult.',
   StatusChangeNotAllowed: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')} and cannot be changed.`,
   TooEarlyForNoShow: 'A guest can be marked as a no-show from the day of arrival.',
   ReservationHoldsNoRoom: 'This reservation no longer holds a room.',
@@ -163,7 +173,22 @@ export interface HotelReservationView {
   checkedOutAt?: Date
   /** `by` is a user's id. */
   history: { status: HotelReservationStatus; at: Date; by: string; note?: string }[]
+  /** Every change of its dates and every correction of its guest, oldest first. `by` is a user's id. */
+  changes: StayChangeView[]
 }
+
+/** A stay's dates and room, before or after a change. */
+export interface StayOnRecordView {
+  arrival: Date
+  departure: Date
+  room: string
+}
+
+/** One change of a reservation after it was made. A correction of the guest says what was corrected, in the screens' words, never the values. */
+export type StayChangeView = { kind: 'dates'; at: Date; by: string; from: StayOnRecordView; to: StayOnRecordView } | { kind: 'guest'; at: Date; by: string; fields: string[] }
+
+const GUEST_FIELD: Readonly<Record<string, string>> = { guestName: 'name', guestEmail: 'email', guestPhone: 'phone', adults: 'adults', children: 'children' }
+const stayOnRecordOf = (stay: { arrival: string; departure: string; room: string }): StayOnRecordView => ({ arrival: fromWire(stay.arrival), departure: fromWire(stay.departure), room: stay.room })
 
 /** From the API's reservation to the view the screens read. Exported for its test. */
 export function reservationViewOf(reservation: ReservationResponse): HotelReservationView {
@@ -197,6 +222,11 @@ export function reservationViewOf(reservation: ReservationResponse): HotelReserv
       by: event.by,
       ...(event.note === null ? {} : { note: event.note }),
     })),
+    changes: reservation.changes.map((change) =>
+      change.kind === 'dates'
+        ? { kind: 'dates', at: new Date(change.at), by: change.by, from: stayOnRecordOf(change.from), to: stayOnRecordOf(change.to) }
+        : { kind: 'guest', at: new Date(change.at), by: change.by, fields: change.fields.map((field) => GUEST_FIELD[field] ?? field) },
+    ),
   }
 }
 
@@ -439,6 +469,45 @@ export async function setHotelReservationStatus(
 }
 
 /** Moves a reservation to another room of its type that is free for the whole stay. */
+/**
+ * Changes a reservation's dates: a guest in the house stays longer or leaves
+ * earlier (only the departure moves), a reservation that has not arrived
+ * moves to other nights. A date left out stays as it is. The price of a
+ * night stays the reservation's own. `movedFromRoom` is the number of the
+ * room it held before, when the new nights took it to another of its type.
+ */
+export async function changeHotelReservationDates(unitId: string, reservationId: string, dates: { arrival?: Date; departure?: Date }): Promise<{ reservation: HotelReservationView; movedFromRoom?: string }> {
+  const answer = await withSentences(
+    () =>
+      apiPost<ReservationWithNewDatesResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/dates`, {
+        ...(dates.arrival === undefined ? {} : { arrival: toWire(dates.arrival) }),
+        ...(dates.departure === undefined ? {} : { departure: toWire(dates.departure) }),
+      }),
+    REFUSALS,
+  )
+  return { reservation: reservationViewOf(answer), ...(answer.movedFromRoom === null ? {} : { movedFromRoom: answer.movedFromRoom }) }
+}
+
+/**
+ * Corrects the guest of a reservation: only what is given. An empty e-mail or
+ * phone clears it. The number of adults and children is what the tourist tax
+ * of anyone not yet entered as a guest is worked out from.
+ */
+export async function correctHotelReservationGuest(
+  unitId: string,
+  reservationId: string,
+  fields: { guestName?: string; guestEmail?: string; guestPhone?: string; adults?: number; children?: number },
+): Promise<HotelReservationView> {
+  const body = {
+    ...(fields.guestName === undefined ? {} : { guestName: fields.guestName }),
+    ...(fields.guestEmail === undefined ? {} : { guestEmail: fields.guestEmail === '' ? null : fields.guestEmail }),
+    ...(fields.guestPhone === undefined ? {} : { guestPhone: fields.guestPhone === '' ? null : fields.guestPhone }),
+    ...(fields.adults === undefined ? {} : { adults: fields.adults }),
+    ...(fields.children === undefined ? {} : { children: fields.children }),
+  }
+  return reservationViewOf(await withSentences(() => apiPatch<ReservationResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}`, body), REFUSALS))
+}
+
 export const changeReservationRoom = async (unitId: string, reservationId: string, roomId: string): Promise<HotelReservationView> =>
   reservationViewOf(
     await withSentences(() => apiPost<ReservationResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/room`, { roomId }), REFUSALS),
