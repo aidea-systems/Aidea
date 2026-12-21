@@ -59,7 +59,17 @@ The list lives in `@bi/org-api` (`DEPARTMENTS`), because who works in which depa
 
 - A title is used once in a business unit, ignoring letter case and counting deactivated templates.
 
-**Operations.** `createTaskTemplate` and `listTaskTemplates` (active ones, by `sort_order`, then title). Changing and deactivating a template are not built: the seed makes a venue's templates.
+- A template that is deactivated is offered to nobody and makes no task (`TaskTemplateInactive`). The tasks made from it stay as they are.
+- Nothing is deleted (ADR 0009).
+
+**Operations.** A venue keeps its own list (2026-12-21; before that only the seed could make one).
+
+- `createTaskTemplate` - a template without a `sortOrder` goes after the venue's last, counting deactivated ones, so a kind added on the screen is offered at the end and not before the others.
+- `updateTaskTemplate(db, deps, { businessUnitId, id, fields })` - a partial change over `UpdatableTaskTemplateFields`: `title`, `department`, `priority`, `dueInMinutes`, `sortOrder` (ADR 0013). The venue is create-only. **It changes no task**: a task copied its words when it was made. A deactivated template is not changed (`CannotUpdateInactiveTaskTemplate`): reactivate it first. A title another template of the venue has is refused (`TaskTemplateTitleAlreadyExists`), also when that other one is deactivated. No fields given answers the template as it is.
+- `deactivateTaskTemplate`, `reactivateTaskTemplate` - asked again they change nothing. An optional reason is recorded in `metadata.lifecycle_history` with the moment, from the injected clock.
+- `listTaskTemplates(tx, businessUnitId, { includeInactive? })` - the active ones, by `sort_order`, then title; with `includeInactive`, all of them in the same order.
+
+Every write needs an active business unit and takes the template's row, so two changes at once are applied one after the other.
 
 ## Task
 
@@ -216,7 +226,10 @@ Under `/v1/business-units/:unitId/tasks/`, behind the module guard for `tasks`.
 
 | Route | Asks |
 |---|---|
-| `GET templates` | `tasks.read` |
+| `GET templates`, `GET templates?includeInactive=true` | `tasks.read` |
+| `POST templates` `{ title, department, priority, dueInMinutes, sortOrder? }` | `tasks.setup` |
+| `PATCH templates/:id` (any of the same fields) | `tasks.setup` |
+| `POST templates/:id/deactivate`, `/reactivate` `{ reason? }` | `tasks.setup` |
 | `GET tasks`, `GET tasks?aboutKind=&aboutId=`, `GET tasks?source=` | `tasks.read` |
 | `GET tasks/:id` | `tasks.read` |
 | `POST tasks` | `tasks.write` |
@@ -231,6 +244,8 @@ Under `/v1/business-units/:unitId/tasks/`, behind the module guard for `tasks`.
 | `POST handover/:id/acknowledge` | `handover.use` |
 
 `POST tasks` takes `clientRequestId`, then either `templateId` or all of `title`, `department`, `priority` and `dueInMinutes`; optionally `detail`, `assigneeStaffMemberId` and `about` (a list of `{ kind, id }`). 201 for a new task, 200 for a repeat.
+
+The template routes: `POST` answers 201 with the template; `PATCH` with an empty body answers it as it is; both bodies are strict and the title is trimmed. 409 `TaskTemplateTitleAlreadyExists` and `CannotUpdateInactiveTaskTemplate`; 404 `task_template_not_found`, also for a template of another venue.
 
 `POST faults` takes `clientRequestId`, `title`, `priority`, optionally `detail` and `about` (a room only). 201 for a new fault, 200 for a repeat. It answers with the task as a person doing the work sees it.
 
@@ -248,12 +263,13 @@ All but the last expose operational data (ADR 0026).
 
 - `tasks.read` - every task and template of the venue.
 - `tasks.write` - add, give, start, finish, open again, cancel.
+- `tasks.setup` - change the venue's list of templates: add one, change one, deactivate and reactivate one.
 - `tasks.mine` - a person's own tasks, as above.
 - `faults.report` - report a fault.
 - `handover.use` - read the handover notes of one's own departments, write one, mark one as read.
 - `handover.all` - the same for every department of the venue. It exposes guests' personal data, because the reception's notes are among them and name guests. No route asks it by itself: it widens what `handover.use` reaches.
 
-The owner, the managers and the front office hold the first four. Housekeeping holds `tasks.mine` and `faults.report`, and so does `maintenance`, the role of a technician. That role is not one of the frontend's (ADR 0026, amendment of 2026-12-18).
+The owner, the managers and the front office hold `tasks.read`, `tasks.write`, `tasks.mine` and `faults.report`. **Only the owner and the managers hold `tasks.setup`** (decided with the user, 2026-12-21): the reception picks from the list and does not change it. Housekeeping holds `tasks.mine` and `faults.report`, and so does `maintenance`, the role of a technician. That role is not one of the frontend's (ADR 0026, amendment of 2026-12-18).
 
 Everyone with a screen for tasks holds `handover.use`: the front office, housekeeping, maintenance, the managers and the owner. Only the managers and the owner hold `handover.all`. So a receptionist reads the front office's notes and nobody else's, and a housekeeper never reads the reception's.
 
@@ -265,7 +281,7 @@ A user's departments, for `mine`, are those of the roles they hold at the venue 
 
 ## Deferred
 
-- A screen for a venue's templates; changing and deactivating one.
+- For templates: the order of the list set on a screen (a new one goes last, and `sortOrder` can be sent); copying a list to another venue; a quantity or a default person per template; titles in more than one language.
 - A department on the staff record, in place of the role's.
 - A notification that reaches a locked phone or a closed app. (The web app's bell tells whoever has the app open, with a sound: `apps/web/README.md`. It is the web app's, made from what this module's routes already answer; nothing here was added for it.)
 - Tasks that repeat; photos; comments.

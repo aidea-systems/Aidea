@@ -76,7 +76,7 @@ Decided with the user: "Add request" on a room and on a reservation, a "Requests
 - A guest-facing request (a code in the room) can make the same task: the root resolves the room, finds the stay in it, and calls the same service.
 - Nothing notifies anybody yet. A phone that has the screen open sees a new task within ten seconds, because the screen reads again. That is no better than a reception system's on-screen broadcast, and it is the next thing to decide. (Since 2026-12-21 the web app has a bell that tells whoever has the app open, with a count, a sound and a small notice; it reads what these routes already answer and stores nothing. Reaching a locked phone is still to decide.)
 - The hotel's preset gains `tasks`. A hotel created before does not gain it by itself.
-- Request types have no screen: a venue's list is made by the seed until one is built.
+- Request types have no screen: a venue's list is made by the seed until one is built. (Since 2026-12-21 a venue keeps its own list on a tab of Tasks, for whoever runs it; changing the list asks a permission of its own, `tasks.setup`. See docs/modules/tasks.md, "TaskTemplate".)
 
 ## Faults (amendment, 2026-12-18)
 
