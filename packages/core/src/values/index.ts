@@ -138,6 +138,8 @@ export { parseAccessGrantId, unsafeAccessGrantId } from './access-grant-id.js';
 export type { AccessGrantId } from './access-grant-id.js';
 export { parseStayGuestId, unsafeStayGuestId } from './stay-guest-id.js';
 export type { StayGuestId } from './stay-guest-id.js';
+export { parseHandoverNoteId, unsafeHandoverNoteId } from './handover-note-id.js';
+export type { HandoverNoteId } from './handover-note-id.js';
 export { parseTaskId, unsafeTaskId } from './task-id.js';
 export type { TaskId } from './task-id.js';
 export { parseTaskTemplateId, unsafeTaskTemplateId } from './task-template-id.js';
