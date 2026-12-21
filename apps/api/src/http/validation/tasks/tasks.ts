@@ -10,8 +10,10 @@ import {
   parseStaffMemberId,
   parseTaskTemplateId,
 } from '@bi/core';
-import { DEPARTMENTS } from '@bi/org';
+import { DEPARTMENTS, type Department } from '@bi/org';
 import {
+  HANDOVER_SHIFT_MAX_LENGTH,
+  HANDOVER_TEXT_MAX_LENGTH,
   TASK_CANCELLATION_REASON_MAX_LENGTH,
   TASK_DETAIL_MAX_LENGTH,
   TASK_DUE_IN_MINUTES_MAX,
@@ -209,6 +211,44 @@ export function parseReportFaultBody(
     ...(b.detail === undefined ? {} : { detail: b.detail }),
     priority: b.priority,
     about: b.about ?? [],
+  });
+}
+
+// -----------------------------------------------------------------------------
+// POST .../tasks/handover
+// -----------------------------------------------------------------------------
+
+// `department` may be left out by someone who works in exactly one: the
+// route fills it in. The issues of a refused body name a field and
+// never repeat the text, which can name a guest.
+const handoverBodySchema = z
+  .object({
+    clientRequestId: z.string(),
+    department: z.enum(DEPARTMENTS).optional(),
+    shift: z.string().trim().min(1).max(HANDOVER_SHIFT_MAX_LENGTH),
+    text: z.string().trim().min(1).max(HANDOVER_TEXT_MAX_LENGTH),
+  })
+  .strict();
+
+export type WriteHandoverBody = {
+  clientRequestId: string;
+  department?: Department;
+  shift: string;
+  text: string;
+};
+
+export function parseWriteHandoverBody(
+  raw: unknown,
+): Result<WriteHandoverBody, InvalidBody | { kind: 'InvalidClientRequestId' }> {
+  const shape = handoverBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  if (!isValidUuid(b.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
+  return ok({
+    clientRequestId: b.clientRequestId,
+    ...(b.department === undefined ? {} : { department: b.department }),
+    shift: b.shift,
+    text: b.text,
   });
 }
 

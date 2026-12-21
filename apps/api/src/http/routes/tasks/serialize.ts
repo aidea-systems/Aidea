@@ -1,4 +1,4 @@
-import type { MyTasks, TaskLink, TaskTemplate, TaskWithDetails } from '@bi/tasks';
+import type { HandoverNote, MyTasks, TaskLink, TaskTemplate, TaskWithDetails } from '@bi/tasks';
 
 /**
  * How tasks go out on the wire. Moments are ISO strings; the server
@@ -78,5 +78,29 @@ export function serializeMyTasks(
     staffMember: mine.staffMember,
     departments,
     tasks: mine.tasks.map((entry) => serializeTask(entry, linksOf(entry.links))),
+  };
+}
+
+/**
+ * A handover note, with the names of who wrote it and who read it.
+ * `nameOf` gives a user's name, or `null` when nobody has given one
+ * (the seed writes as the system, which has no profile).
+ */
+export function serializeHandoverNote(
+  note: HandoverNote,
+  nameOf: (userId: string) => string | null,
+): Record<string, unknown> {
+  return {
+    id: note.id,
+    businessUnitId: note.businessUnitId,
+    department: note.department,
+    shift: note.shift,
+    text: note.text,
+    writtenAt: note.writtenAt.toISOString(),
+    writtenBy: note.writtenBy,
+    writtenByName: nameOf(note.writtenBy),
+    acknowledgedAt: iso(note.acknowledgedAt),
+    acknowledgedBy: note.acknowledgedBy,
+    acknowledgedByName: note.acknowledgedBy === null ? null : nameOf(note.acknowledgedBy),
   };
 }

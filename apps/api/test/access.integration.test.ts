@@ -249,6 +249,8 @@ describe('what each role may call at its venue', () => {
     'tasks.write': ['POST', U(unitId, 'tasks/tasks')],
     'tasks.mine': ['GET', U(unitId, 'tasks/mine')],
     'faults.report': ['POST', U(unitId, 'tasks/faults')],
+    // `handover.all` is asked by no route: it widens what this one reaches (tasks.integration.test.ts).
+    'handover.use': ['GET', U(unitId, 'tasks/handover')],
   });
 
   /** The permissions among the probes that the access check let this user through for. */
@@ -274,7 +276,7 @@ describe('what each role may call at its venue', () => {
     expect(await letThrough(MANAGER, hotel)).toEqual(EVERYTHING_AT_A_HOTEL);
   });
 
-  it('lets the front office work the reception and take a payment, and nothing else', async () => {
+  it('lets the front office work the reception, its tasks and its handover, and take a payment, and nothing else', async () => {
     expect(await letThrough(RECEPTION, hotel)).toEqual([
       'unit.open',
       'staff.names',
@@ -287,23 +289,26 @@ describe('what each role may call at its venue', () => {
       'tasks.write',
       'tasks.mine',
       'faults.report',
+      'handover.use',
     ]);
   });
 
-  it('lets housekeeping work its own rooms and tasks and report a fault, and not the board or anything with a guest on it', async () => {
+  it('lets housekeeping work its own rooms, tasks and handover and report a fault, and not the board or anything with a guest on it', async () => {
     expect(await letThrough(HOUSEKEEPER, hotel)).toEqual([
       'unit.open',
       'housekeeping.mine',
       'tasks.mine',
       'faults.report',
+      'handover.use',
     ]);
   });
 
-  it('lets a technician do their own tasks and report a fault, and nothing else', async () => {
+  it('lets a technician do their own tasks and handover and report a fault, and nothing else', async () => {
     expect(await letThrough(TECHNICIAN, hotel)).toEqual([
       'unit.open',
       'tasks.mine',
       'faults.report',
+      'handover.use',
     ]);
     expect(await letThrough(TECHNICIAN, cafe)).toEqual([]);
   });

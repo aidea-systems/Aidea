@@ -1,11 +1,13 @@
 import type { ModuleRegistry } from '@bi/core';
 import type { Database } from '@bi/db';
 import type {
+  AcknowledgeHandoverNoteError,
   AssignTaskError,
   CancelTaskError,
   CreateTaskError,
   TaskStepError,
   TasksDeps,
+  WriteHandoverNoteError,
 } from '@bi/tasks';
 import type { FastifyReply, preHandlerAsyncHookHandler } from 'fastify';
 import type { ResolveAboutError } from '../../lib/task-subjects.js';
@@ -35,7 +37,9 @@ export type TaskRouteError =
   | AssignTaskError
   | CancelTaskError
   | TaskStepError
-  | ResolveAboutError;
+  | ResolveAboutError
+  | WriteHandoverNoteError
+  | AcknowledgeHandoverNoteError;
 
 /**
  * The status each error answers with, and its snake-case code where the
@@ -55,6 +59,7 @@ const ANSWERS: Record<TaskRouteError['kind'], { status: number; error?: string }
   BusinessUnitInactive: { status: 409 },
 
   TaskNotFound: { status: 404, error: 'task_not_found' },
+  HandoverNoteNotFound: { status: 404, error: 'handover_note_not_found' },
   TaskTemplateNotFound: { status: 404, error: 'task_template_not_found' },
   AboutNotFound: { status: 404, error: 'about_not_found' },
 
@@ -63,6 +68,8 @@ const ANSWERS: Record<TaskRouteError['kind'], { status: number; error?: string }
   InvalidTaskDetail: { status: 400 },
   InvalidDueInMinutes: { status: 400 },
   InvalidCancellationReason: { status: 400 },
+  InvalidHandoverShift: { status: 400 },
+  InvalidHandoverText: { status: 400 },
   DuplicateAboutKind: { status: 400 },
   InvalidAboutId: { status: 400, error: 'invalid_about_id' },
 

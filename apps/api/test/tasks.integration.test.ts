@@ -32,8 +32,9 @@ const JASNA = '00000000-0000-0000-0000-0000000c70a3';
 const MIRA = '00000000-0000-0000-0000-0000000c70a4';
 const UNLINKED = '00000000-0000-0000-0000-0000000c70a5';
 const IVAN = '00000000-0000-0000-0000-0000000c70a6';
+const MANAGER = '00000000-0000-0000-0000-0000000c70a7';
 const OUTSIDER = '00000000-0000-0000-0000-0000000c70b1';
-const STAFF_USERS = [RECEPTION, JASNA, MIRA, UNLINKED, IVAN];
+const STAFF_USERS = [RECEPTION, JASNA, MIRA, UNLINKED, IVAN, MANAGER];
 
 const OIB_COMPANY = '18683136487';
 const MISSING_UUID = '00000000-0000-0000-0000-0000000000aa';
@@ -63,6 +64,7 @@ let ivan: string;
 async function cleanupTestData(db: Database): Promise<void> {
   await db.transaction(async (tx) => {
     for (const table of [
+      'handover_notes',
       'task_links',
       'tasks',
       'task_templates',
@@ -287,6 +289,7 @@ beforeEach(async () => {
   await give(MIRA, 'housekeeping', hotel);
   await give(UNLINKED, 'housekeeping', hotel);
   await give(IVAN, 'maintenance', hotel);
+  await give(MANAGER, 'general-manager', hotel);
 });
 
 describe('tasks behind their switch', () => {
@@ -652,6 +655,139 @@ describe('a fault', () => {
       dueInMinutes: 20,
     });
     expect([res.status, res.body.priority]).toEqual([201, 'urgent']);
+  });
+});
+
+describe('handover notes', () => {
+  const handoverUrl = (rest = '') => tasksUrl(`handover${rest}`);
+  const TEXT = 'Ana Anić in 101 pays tomorrow morning.';
+  const note = (overrides: Json = {}): Json => ({
+    clientRequestId: randomUUID(),
+    shift: 'Evening',
+    text: TEXT,
+    ...overrides,
+  });
+  const write = (userId: string, overrides: Json = {}) =>
+    call(userId, 'POST', handoverUrl(), note(overrides));
+  const read = async (userId: string) => (await call(userId, 'GET', handoverUrl())).body;
+  const idsOf = (body: Json) => (body.notes as Json[]).map((entry) => entry.id);
+
+  it('of the reception are read by the reception and by whoever runs the hotel, never by housekeeping', async () => {
+    // A name to show: the receptionist has a profile, the manager none.
+    await serviceDb.execute(sql`
+      insert into app.user_profiles (tenant_id, user_id, display_name)
+      values (${TENANT_A}::uuid, ${RECEPTION}::uuid, 'Marta')
+    `);
+    const written = await write(RECEPTION);
+    expect(written.status).toBe(201);
+    expect(written.body).toMatchObject({
+      department: 'front-office',
+      shift: 'Evening',
+      text: TEXT,
+      writtenAt: NOW.toISOString(),
+      writtenBy: RECEPTION,
+      writtenByName: 'Marta',
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+      acknowledgedByName: null,
+    });
+    const id = String(written.body.id);
+
+    expect(await read(RECEPTION)).toMatchObject({ departments: ['front-office'] });
+    expect(idsOf(await read(RECEPTION))).toEqual([id]);
+    expect(await read(MANAGER)).toMatchObject({ departments: 'all' });
+    expect(idsOf(await read(MANAGER))).toEqual([id]);
+    expect(idsOf(await read(OWNER))).toEqual([id]);
+
+    // Housekeeping and maintenance read their own department's, which has none: nothing of the guest reaches them.
+    for (const userId of [JASNA, IVAN]) {
+      const theirs = await call(userId, 'GET', handoverUrl());
+      expect(theirs.status).toBe(200);
+      expect(theirs.body.notes).toEqual([]);
+      expect(JSON.stringify(theirs.body)).not.toContain('Anić');
+      expect(answer(await call(userId, 'POST', handoverUrl(`/${id}/acknowledge`)))).toEqual([
+        404,
+        'handover_note_not_found',
+      ]);
+    }
+    expect(await read(JASNA)).toMatchObject({ departments: ['housekeeping'] });
+    expect(await read(IVAN)).toMatchObject({ departments: ['maintenance'] });
+
+    // Marked as read once: the manager first, and the receptionist's own press changes nothing.
+    const marked = await call(MANAGER, 'POST', handoverUrl(`/${id}/acknowledge`));
+    expect(marked.status).toBe(200);
+    expect(marked.body).toMatchObject({
+      id,
+      acknowledgedAt: NOW.toISOString(),
+      acknowledgedBy: MANAGER,
+      acknowledgedByName: null,
+    });
+    const again = await call(RECEPTION, 'POST', handoverUrl(`/${id}/acknowledge`));
+    expect([again.status, again.body.acknowledgedBy]).toEqual([200, MANAGER]);
+    expect((await read(RECEPTION)).notes).toEqual([
+      expect.objectContaining({ id, acknowledgedBy: MANAGER }),
+    ]);
+  });
+
+  it('are for the writer’s own department, or the one chosen by someone who reads the whole hotel', async () => {
+    const rooms = await write(JASNA, { text: 'Trolley 2 has a loose wheel.' });
+    expect([rooms.status, rooms.body.department]).toEqual([201, 'housekeeping']);
+    // Naming one's own department is as good as leaving it out; another's is refused.
+    expect((await write(JASNA, { department: 'housekeeping' })).status).toBe(201);
+    const reaching = await write(JASNA, { department: 'front-office' });
+    expect([reaching.status, reaching.body.error, reaching.body.permission]).toEqual([
+      403,
+      'not_permitted',
+      'handover.all',
+    ]);
+
+    // Whoever runs the hotel works in no department and has to say whose note it is.
+    expect(answer(await write(MANAGER))).toEqual([400, 'department_required']);
+    const forRooms = await write(MANAGER, { department: 'housekeeping', text: 'Deep clean on 3.' });
+    expect([forRooms.status, forRooms.body.department]).toEqual([201, 'housekeeping']);
+
+    expect(idsOf(await read(JASNA))).toHaveLength(3);
+    expect(idsOf(await read(MIRA))).toEqual(idsOf(await read(JASNA)));
+    expect(idsOf(await read(RECEPTION))).toEqual([]);
+    // A colleague of the same department may mark it.
+    const marked = await call(MIRA, 'POST', handoverUrl(`/${String(rooms.body.id)}/acknowledge`));
+    expect([marked.status, marked.body.acknowledgedBy]).toEqual([200, MIRA]);
+  });
+
+  it('are made once however often the form is sent', async () => {
+    const clientRequestId = randomUUID();
+    const first = await write(RECEPTION, { clientRequestId });
+    const second = await write(RECEPTION, { clientRequestId, text: 'Something else.' });
+    expect([first.status, second.status]).toEqual([201, 200]);
+    expect(second.body.id).toBe(first.body.id);
+    expect(second.body.text).toBe(TEXT);
+    expect(idsOf(await read(RECEPTION))).toHaveLength(1);
+  });
+
+  it('refuse what is malformed without repeating the text, and answer for a hotel that has tasks on', async () => {
+    const tooLong = await write(RECEPTION, { text: `Ana Anić ${'x'.repeat(800)}` });
+    expect(answer(tooLong)).toEqual([400, 'invalid_body']);
+    expect(JSON.stringify(tooLong.body)).not.toContain('Anić');
+    expect(answer(await write(RECEPTION, { text: '   ' }))).toEqual([400, 'invalid_body']);
+    expect(answer(await write(RECEPTION, { shift: '' }))).toEqual([400, 'invalid_body']);
+    expect(answer(await write(RECEPTION, { department: 'garden' }))).toEqual([400, 'invalid_body']);
+    expect(answer(await write(RECEPTION, { writtenBy: OWNER }))).toEqual([400, 'invalid_body']);
+    expect(answer(await write(RECEPTION, { clientRequestId: 'nope' }))).toEqual([
+      400,
+      'invalid_client_request_id',
+    ]);
+    expect(answer(await call(RECEPTION, 'POST', handoverUrl('/nope/acknowledge')))).toEqual([
+      400,
+      'invalid_handover_note_id',
+    ]);
+    expect(
+      answer(await call(RECEPTION, 'POST', handoverUrl(`/${MISSING_UUID}/acknowledge`))),
+    ).toEqual([404, 'handover_note_not_found']);
+    expect(idsOf(await read(OWNER))).toEqual([]);
+
+    const off = await call(OWNER, 'GET', U(cafe, 'tasks/handover'));
+    expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
+    expect((await call(OUTSIDER, 'GET', handoverUrl())).status).toBe(404);
   });
 });
 

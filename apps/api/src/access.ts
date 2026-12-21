@@ -205,6 +205,22 @@ export const PERMISSIONS = {
     data: 'operational',
     allows: 'Say that something is broken: a task for the maintenance department.',
   },
+
+  // Handover notes (ADR 0028, "Handover notes"). A note belongs to a
+  // department. The three routes ask `handover.use`; how far the caller
+  // reads is `handoverReach` below.
+  'handover.use': {
+    data: 'operational',
+    allows:
+      'Read the handover notes of the departments one works in, write one for them, and mark one as read.',
+  },
+  // Asked by no route: it widens what `handover.use` reaches. The
+  // reception's notes are among every department's, and they name
+  // guests, so a role that may see no guest data cannot hold it.
+  'handover.all': {
+    data: 'guest-personal',
+    allows: 'The same for every department of the venue.',
+  },
 } as const satisfies Record<string, PermissionDefinition>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -249,6 +265,8 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'tasks.write',
   'tasks.mine',
   'faults.report',
+  'handover.use',
+  'handover.all',
 ];
 
 const manager: RoleDefinition = { data: '*', permissions: [...RUNS_A_VENUE, 'users.names'] };
@@ -306,6 +324,8 @@ export const ROLES = {
       'tasks.write',
       'tasks.mine',
       'faults.report',
+      // The front office's own handover, and nobody else's.
+      'handover.use',
     ],
   },
 
@@ -317,7 +337,7 @@ export const ROLES = {
   // they may report one.
   housekeeping: {
     data: ['operational'],
-    permissions: ['unit.open', 'housekeeping.mine', 'tasks.mine', 'faults.report'],
+    permissions: ['unit.open', 'housekeeping.mine', 'tasks.mine', 'faults.report', 'handover.use'],
   },
 
   // A technician: their own tasks and the maintenance department's
@@ -325,7 +345,7 @@ export const ROLES = {
   // frontend does not have (ADR 0026, amendment of 2026-12-18).
   maintenance: {
     data: ['operational'],
-    permissions: ['unit.open', 'tasks.mine', 'faults.report'],
+    permissions: ['unit.open', 'tasks.mine', 'faults.report', 'handover.use'],
   },
 
   // The account a till's tablet is signed in with: what the tablet app
@@ -479,6 +499,18 @@ export function departmentsAtUnit(access: CallerAccess, unit: UnitPlace): Depart
 /** At this venue: some grant holds the permission and reaches the venue. */
 export function mayAtUnit(access: CallerAccess, permission: Permission, unit: UnitPlace): boolean {
   return holdersOf(access, permission).some((grant) => grantReachesUnit(grant.place, unit));
+}
+
+/**
+ * How far the caller's handover notes go at this venue (ADR 0028,
+ * "Handover notes"): every department for someone who holds
+ * `handover.all` there, otherwise the departments they work in. A note
+ * belongs to a department because the reception's name guests.
+ *
+ * The routes ask `handover.use` first; this says what that reaches.
+ */
+export function handoverReach(access: CallerAccess, unit: UnitPlace): 'all' | Department[] {
+  return mayAtUnit(access, 'handover.all', unit) ? 'all' : departmentsAtUnit(access, unit);
 }
 
 /**

@@ -6,6 +6,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { registerModuleGuard } from '../../lib/module-guard.js';
 import type { TasksRouteContext } from './context.js';
 import { registerFaultRoutes } from './faults.js';
+import { registerHandoverRoutes } from './handover.js';
 import { registerMyTaskRoutes } from './mine.js';
 import { registerTaskRoutes } from './task-routes.js';
 
@@ -42,4 +43,5 @@ export const tasksRoutes: FastifyPluginAsync<TasksRoutesOptions> = async (app, o
   registerTaskRoutes(app, context);
   registerFaultRoutes(app, context);
   registerMyTaskRoutes(app, context);
+  registerHandoverRoutes(app, context);
 };

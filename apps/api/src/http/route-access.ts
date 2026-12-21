@@ -298,4 +298,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/tasks/mine`]: unit('tasks.mine'),
   [`POST ${U}/tasks/mine/:id/complete`]: unit('tasks.mine'),
   [`POST ${U}/tasks/mine/:id/start`]: unit('tasks.mine'),
+  // Cut by the caller's reach: their departments, or every department
+  // with `handover.all` (`handoverReach` in access.ts).
+  [`GET ${U}/tasks/handover`]: unit('handover.use'),
+  [`POST ${U}/tasks/handover`]: unit('handover.use'),
+  [`POST ${U}/tasks/handover/:id/acknowledge`]: unit('handover.use'),
 };

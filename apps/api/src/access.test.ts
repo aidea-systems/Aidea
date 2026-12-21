@@ -10,6 +10,7 @@ import {
   ROLES,
   type RoleId,
   accessRoles,
+  handoverReach,
   mayAnywhere,
   mayAtCompany,
   mayAtGroup,
@@ -51,10 +52,11 @@ describe('the roles as they are', () => {
     }
   });
 
-  it("keep guests' data from housekeeping, finance and a till's tablet", () => {
+  it("keep guests' data from housekeeping, maintenance, finance and a till's tablet", () => {
     const guestData = exposing('guest-personal');
-    expect(guestData).toEqual(['reception.read', 'reception.write']);
-    for (const roleId of ['housekeeping', 'finance', 'till-device']) {
+    // Every department's handover notes are guests' data: the reception's name guests.
+    expect(guestData).toEqual(['reception.read', 'reception.write', 'handover.all']);
+    for (const roleId of ['housekeeping', 'maintenance', 'finance', 'till-device']) {
       expect([roleId, held(roleId).filter((p) => guestData.includes(p))]).toEqual([roleId, []]);
     }
   });
@@ -200,6 +202,25 @@ describe('what a caller may do', () => {
     expect(mayAtCompany(holding(['general-manager', at(hotel)]), 'figures.read', COMPANY)).toBe(
       false,
     );
+  });
+
+  it('reads the handover notes of one’s own departments, and of every department only with the wider permission', () => {
+    // A note belongs to a department (ADR 0028, "Handover notes").
+    expect(handoverReach(holding(['front-office', at(hotel)]), hotel)).toEqual(['front-office']);
+    expect(handoverReach(holding(['housekeeping', at(hotel)]), hotel)).toEqual(['housekeeping']);
+    expect(handoverReach(holding(['maintenance', at(hotel)]), hotel)).toEqual(['maintenance']);
+    expect(
+      handoverReach(holding(['housekeeping', at(hotel)], ['maintenance', at(hotel)]), hotel),
+    ).toEqual(['housekeeping', 'maintenance']);
+    expect(handoverReach(holding(['general-manager', at(hotel)]), hotel)).toBe('all');
+    expect(handoverReach(holding(['owner', { kind: 'group' }]), hotel)).toBe('all');
+    // A manager of the cafe who cleans at the hotel reads housekeeping's there, and no more.
+    expect(
+      handoverReach(holding(['venue-manager', at(cafe)], ['housekeeping', at(hotel)]), hotel),
+    ).toEqual(['housekeeping']);
+    // The front office holds guests' data and still reads only its own department's.
+    expect(roleHolds('front-office', 'handover.all')).toBe(false);
+    expect(handoverReach(holding(['finance', at(hotel)]), hotel)).toEqual([]);
   });
 
   it('answers "anywhere" for a permission held at any place', () => {
