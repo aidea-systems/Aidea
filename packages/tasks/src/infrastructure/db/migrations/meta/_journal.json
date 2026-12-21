@@ -15,6 +15,13 @@
       "when": 1797620400000,
       "tag": "0001_urgent_priority_and_fault_source",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797631200000,
+      "tag": "0002_handover_notes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,10 @@
-import type { BusinessUnitId, StaffMemberId, TaskId, TaskTemplateId } from '@bi/core';
+import type {
+  BusinessUnitId,
+  HandoverNoteId,
+  StaffMemberId,
+  TaskId,
+  TaskTemplateId,
+} from '@bi/core';
 import { brandedIdColumn } from '@bi/db';
 
 /**
@@ -10,5 +16,6 @@ import { brandedIdColumn } from '@bi/db';
  */
 export const taskIdColumn = brandedIdColumn<TaskId>();
 export const taskTemplateIdColumn = brandedIdColumn<TaskTemplateId>();
+export const handoverNoteIdColumn = brandedIdColumn<HandoverNoteId>();
 export const businessUnitIdColumn = brandedIdColumn<BusinessUnitId>();
 export const staffMemberIdColumn = brandedIdColumn<StaffMemberId>();

@@ -9,9 +9,10 @@
  * carry one. Until it does, the modules that route work by department
  * are told a person's departments by their caller.
  *
- * Read by the `tasks` module, whose database checks a task's and a
- * template's department against the same list (tasks migration 0000,
- * `tasks_department_check` and `task_templates_department_check`):
+ * Read by the `tasks` module, whose database checks a task's, a
+ * template's and a handover note's department against the same list
+ * (tasks migrations 0000 and 0002: `tasks_department_check`,
+ * `task_templates_department_check`, `handover_notes_department_check`):
  * adding one is a change here and a migration that recreates those
  * CHECKs.
  */

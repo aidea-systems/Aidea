@@ -30,6 +30,14 @@ export {
 } from './domain/task.js';
 export type { TaskTemplate } from './domain/task-template.js';
 export {
+  HANDOVER_SHIFT_MAX_LENGTH,
+  HANDOVER_TEXT_MAX_LENGTH,
+  type HandoverNote,
+  type HandoverReach,
+  isAcknowledged,
+  reachCovers,
+} from './domain/handover-note.js';
+export {
   TASK_LINK_KIND_MAX_LENGTH,
   TASK_LINK_KIND_PATTERN,
   TASK_LINK_LABEL_MAX_LENGTH,
@@ -54,6 +62,16 @@ export {
   createTask,
 } from './services/create-task.js';
 export { type ReportFaultInput, reportFault } from './services/report-fault.js';
+export {
+  type AcknowledgeHandoverNoteError,
+  type AcknowledgeHandoverNoteInput,
+  type WriteHandoverNoteError,
+  type WriteHandoverNoteInput,
+  type WrittenHandoverNote,
+  acknowledgeHandoverNote,
+  listHandoverNotes,
+  writeHandoverNote,
+} from './services/handover-notes.js';
 export {
   type AssignTaskError,
   type CancelTaskError,

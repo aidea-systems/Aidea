@@ -9,6 +9,8 @@ export const TASKS_TENANT_B = '00000000-0000-0000-0000-00000007ad02';
 // Sentinel actor IDs. They need not exist in any table.
 export const TASKS_USER_A = '00000000-0000-0000-0000-00000007adb1';
 export const TASKS_USER_B = '00000000-0000-0000-0000-00000007adb2';
+// A second user of tenant A: the colleague who reads what the first wrote.
+export const TASKS_USER_A2 = '00000000-0000-0000-0000-00000007adb3';
 
 export async function ensureTestTenants(serviceDb: Database): Promise<void> {
   await serviceDb
@@ -24,7 +26,8 @@ export async function ensureTestTenants(serviceDb: Database): Promise<void> {
  * Removes every row the tasks test tenants own. Runs as the superuser
  * because the application roles have no DELETE (ADR 0009).
  *
- * Children first: links name tasks, tasks name templates and staff.
+ * Children first: links name tasks, tasks name templates and staff;
+ * handover notes name only the venue.
  * Then org's staff and units and the financial fixtures, in the order
  * packages/table-service uses. One transaction, so deferred foreign
  * keys validate once at COMMIT against the emptied tables.
@@ -33,6 +36,7 @@ export async function cleanupTasksTestData(superuserDb: Database): Promise<void>
   const tenantList = `('${TASKS_TENANT_A}', '${TASKS_TENANT_B}')`;
   await superuserDb.transaction(async (tx) => {
     for (const table of [
+      'handover_notes',
       'task_links',
       'tasks',
       'task_templates',

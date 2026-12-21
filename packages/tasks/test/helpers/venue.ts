@@ -18,7 +18,13 @@ import {
   staffDirectory,
 } from '@bi/org';
 import { type TasksDeps, tasksModule } from '../../src/index.js';
-import { TASKS_TENANT_A, TASKS_TENANT_B, TASKS_USER_A, TASKS_USER_B } from './test-tenants.js';
+import {
+  TASKS_TENANT_A,
+  TASKS_TENANT_B,
+  TASKS_USER_A,
+  TASKS_USER_A2,
+  TASKS_USER_B,
+} from './test-tenants.js';
 
 /**
  * Fixtures for the tasks integration tests: `financial` and `org` wired
@@ -32,6 +38,9 @@ export const UNKNOWN_ID = '00000000-0000-0000-0000-000000099999';
 export type As = <T>(fn: () => Promise<T>) => Promise<T>;
 export const asA: As = (fn) =>
   runWithTenantContext({ tenantId: TASKS_TENANT_A, userId: TASKS_USER_A, roles: [] }, fn);
+/** A colleague of `asA` in the same tenant. */
+export const asA2: As = (fn) =>
+  runWithTenantContext({ tenantId: TASKS_TENANT_A, userId: TASKS_USER_A2, roles: [] }, fn);
 export const asB: As = (fn) =>
   runWithTenantContext({ tenantId: TASKS_TENANT_B, userId: TASKS_USER_B, roles: [] }, fn);
 
