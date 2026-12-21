@@ -26,6 +26,7 @@ import {
   listRooms,
   payStayBill,
   readHousekeepingBoard,
+  readRoomBoard,
   setBillSettings,
   setRoomHousekeepingStatus,
   stayCharges,
@@ -536,7 +537,10 @@ const DEMO_HOUSEKEEPER = 'Jasna (demo)';
  * member "Jasna (demo)" at the hotel, made only with the staff PIN like
  * every demo staff member, holding no staff permission (she cleans; she
  * issues no receipt). On every run she is given the rooms still to
- * clean that nobody has, so her list is not empty after the walk.
+ * clean that nobody has. On a day when nobody has left a room dirty she
+ * would have none, and "Start cleaning" and "Report an issue" need one:
+ * so while she has no room to clean, one free room that is ready and
+ * that nobody is due into today is said to need a clean, and is hers.
  */
 async function seedHousekeeper(world: SeedWorld, staffPin: string | undefined): Promise<void> {
   const { userDb, unitId, deps, asSystem, read } = world;
@@ -586,6 +590,53 @@ async function seedHousekeeper(world: SeedWorld, staffPin: string | undefined): 
   }
   console.info(
     `Seed: gave "${DEMO_HOUSEKEEPER}" ${unassigned.length} rooms to clean that nobody had.`,
+  );
+
+  const toDo = (entry: { task: { status: string } }) =>
+    entry.task.status === 'pending' || entry.task.status === 'in-progress';
+  const hasOne =
+    unassigned.length > 0 ||
+    (board?.tasks ?? []).some(
+      (entry) => entry.task.assigneeStaffMemberId === attendant && toDo(entry),
+    );
+  if (hasOne) return;
+  // From the top floor down, so that the rooms the reception sells first stay ready.
+  const rooms = (await read((tx) => readRoomBoard(tx, deps, unitId)))?.rooms ?? [];
+  const spare = [...rooms]
+    .reverse()
+    .find(
+      (entry) =>
+        (entry.status === 'clean' || entry.status === 'inspected') &&
+        entry.guest === null &&
+        (entry.next === null || entry.next.arrival.getTime() > world.today.getTime()),
+    );
+  if (spare === undefined) return;
+  must(
+    `room ${spare.room.number} to clean`,
+    await asSystem(() =>
+      setRoomHousekeepingStatus(userDb, deps, {
+        businessUnitId: unitId,
+        roomId: spare.room.id,
+        status: 'dirty',
+      }),
+    ),
+  );
+  const task = (await read((tx) => readHousekeepingBoard(tx, deps, unitId)))?.tasks.find(
+    (entry) => entry.task.roomId === spare.room.id && toDo(entry),
+  );
+  if (task === undefined) throw new Error(`Seed: room ${spare.room.number} got no cleaning task.`);
+  must(
+    `room ${spare.room.number} for "${DEMO_HOUSEKEEPER}"`,
+    await asSystem(() =>
+      assignHousekeepingTask(userDb, deps, {
+        businessUnitId: unitId,
+        taskId: task.task.id,
+        staffMemberId: attendant,
+      }),
+    ),
+  );
+  console.info(
+    `Seed: nobody had left a room to clean, so room ${spare.room.number} needs one and is "${DEMO_HOUSEKEEPER}"'s.`,
   );
 }
 

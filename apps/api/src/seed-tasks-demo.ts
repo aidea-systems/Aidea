@@ -107,32 +107,44 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 
 /**
- * The seed's handover notes, each written so many minutes before the
- * last change of shift. They name rooms and never a guest, and say
- * nothing that depends on the hour. The first is read half an hour
- * after it was written, so that both states are on the screen.
+ * The seed's handover notes. They name rooms and never a guest, and say
+ * nothing that depends on the hour. Each is dated so many minutes
+ * before the last change of shift.
+ *
+ * One was read when the shift began, so that both states are on the
+ * screen. The others wait to be read, one per department: the seed
+ * writes a department's next one whenever none of its own is waiting
+ * there, so that the Front desk has a note to show again after someone
+ * has read the last (a rehearsal does), and so does housekeeping.
  */
-const HANDOVER_NOTES: readonly {
+const READ_HANDOVER_NOTE = {
+  department: 'front-office',
+  minutesBefore: 25,
+  text: 'The card terminal at the desk froze twice and was restarted. It works again; call the bank if it happens a third time.',
+} as const satisfies { department: Department; minutesBefore: number; text: string };
+
+const UNREAD_HANDOVER_NOTES: readonly {
   department: Department;
   minutesBefore: number;
-  text: string;
-  read?: true;
+  /** In the order they are used: the first that is not on the list yet. */
+  texts: readonly [string, ...string[]];
 }[] = [
   {
     department: 'front-office',
-    minutesBefore: 25,
-    text: 'The card terminal at the desk froze twice and was restarted. It works again; call the bank if it happens a third time.',
-    read: true,
-  },
-  {
-    department: 'front-office',
     minutesBefore: 10,
-    text: 'Room 305 is waiting for a parcel by courier. When it comes, call the room; do not leave it at the desk.',
+    texts: [
+      'Room 305 is waiting for a parcel by courier. When it comes, call the room; do not leave it at the desk.',
+      'Room 210 asked for a quieter room if one comes free. Nothing was promised; look again after the departures.',
+      'The airport transfer company has a new phone number. It is on the board behind the desk.',
+    ],
   },
   {
     department: 'housekeeping',
     minutesBefore: 15,
-    text: 'The linen delivery came ten sheets short. Floors 1 and 2 are done; floor 3 waits for the next delivery.',
+    texts: [
+      'The linen delivery came ten sheets short. Floors 1 and 2 are done; floor 3 waits for the next delivery.',
+      'Trolley 2 has a loose wheel and stands by the lift on floor 2. Use trolley 4 until it is fixed.',
+    ],
   },
 ];
 
@@ -456,19 +468,19 @@ export async function seedTasksDemo(
   }
 
   // 6. Handover notes. A note cannot be taken back, and one nobody has
-  //    read stays on the list for good: so the seed's own notes of an
-  //    earlier run are marked as read first, and new ones are written
-  //    only while none of its own is waiting to be read. A note someone
-  //    wrote by hand is never touched.
+  //    read stays on the list for good: so the seed's own unread notes
+  //    of an earlier run are marked as read first. Then each department
+  //    gets a note to read while none of the seed's own is waiting
+  //    there. A note someone wrote by hand is never touched.
   moment = now;
   const ownNotes = (
     await read((tx) => listHandoverNotes(tx, deps, unitId, { reach: 'all' }))
   ).filter((note) => note.writtenBy === SYSTEM_ACTOR_ID);
-  let waiting = 0;
+  const waitingIn = new Set<Department>();
   for (const note of ownNotes) {
     if (isAcknowledged(note)) continue;
     if (now.getTime() - note.writtenAt.getTime() < 20 * HOUR_MS) {
-      waiting += 1;
+      waitingIn.add(note.department);
       continue;
     }
     const marked = await asSystem(() =>
@@ -482,38 +494,57 @@ export async function seedTasksDemo(
       throw new Error(`Seed: marking a sample handover note failed: ${marked.error.kind}`);
     }
   }
-  if (waiting > 0) {
-    console.info(`Seed: ${HOTEL} has sample handover notes still to read; none added.`);
-  } else {
-    const change = lastShiftChange(now, unit.timeZone);
-    for (const sample of HANDOVER_NOTES) {
-      moment = new Date(change.at.getTime() - sample.minutesBefore * MINUTE_MS);
-      const made = await asSystem(() =>
-        writeHandoverNote(userDb, deps, {
-          businessUnitId: unitId,
-          clientRequestId: randomUUID(),
-          department: sample.department,
-          shift: change.ended,
-          text: sample.text,
-        }),
-      );
-      // The kind only: an error never carries a note's text, and neither does this line.
-      if (!isOk(made)) throw new Error(`Seed: a sample handover note failed: ${made.error.kind}`);
-      if (sample.read) {
-        moment = new Date(moment.getTime() + 30 * MINUTE_MS);
-        const marked = await asSystem(() =>
-          acknowledgeHandoverNote(userDb, deps, {
-            businessUnitId: unitId,
-            noteId: made.value.note.id,
-            reach: 'all',
-          }),
-        );
-        if (!isOk(marked)) {
-          throw new Error(`Seed: marking a sample handover note failed: ${marked.error.kind}`);
-        }
-      }
+
+  const change = lastShiftChange(now, unit.timeZone);
+  /** Write one of the seed's notes as the shift that ended would have, so long before it ended. */
+  const leave = async (department: Department, minutesBefore: number, text: string) => {
+    moment = new Date(change.at.getTime() - minutesBefore * MINUTE_MS);
+    const made = await asSystem(() =>
+      writeHandoverNote(userDb, deps, {
+        businessUnitId: unitId,
+        clientRequestId: randomUUID(),
+        department,
+        shift: change.ended,
+        text,
+      }),
+    );
+    // The kind only: an error never carries a note's text, and neither does this line.
+    if (!isOk(made)) throw new Error(`Seed: a sample handover note failed: ${made.error.kind}`);
+    return made.value.note;
+  };
+  // What is on the list already: unread, or of the last seven days.
+  const listed = new Set(ownNotes.map((note) => note.text));
+  let left = 0;
+  if (!listed.has(READ_HANDOVER_NOTE.text)) {
+    const note = await leave(
+      READ_HANDOVER_NOTE.department,
+      READ_HANDOVER_NOTE.minutesBefore,
+      READ_HANDOVER_NOTE.text,
+    );
+    // Read half an hour later, by the shift that came on.
+    moment = new Date(note.writtenAt.getTime() + 30 * MINUTE_MS);
+    const marked = await asSystem(() =>
+      acknowledgeHandoverNote(userDb, deps, {
+        businessUnitId: unitId,
+        noteId: note.id,
+        reach: 'all',
+      }),
+    );
+    if (!isOk(marked)) {
+      throw new Error(`Seed: marking a sample handover note failed: ${marked.error.kind}`);
     }
-    console.info(`Seed: ${HANDOVER_NOTES.length} sample handover notes written at ${HOTEL}.`);
+    left += 1;
   }
+  for (const samples of UNREAD_HANDOVER_NOTES) {
+    if (waitingIn.has(samples.department)) continue;
+    const text = samples.texts.find((candidate) => !listed.has(candidate)) ?? samples.texts[0];
+    await leave(samples.department, samples.minutesBefore, text);
+    left += 1;
+  }
+  console.info(
+    left === 0
+      ? `Seed: ${HOTEL} has a sample handover note to read in each department; none added.`
+      : `Seed: ${left} sample handover notes written at ${HOTEL}.`,
+  );
   moment = now;
 }
