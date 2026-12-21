@@ -1,12 +1,13 @@
 // Rehearses docs/runbooks/demo-walkthrough.md end to end in a headless browser:
 // the owner, the till's tablet, the receptionist, the housekeeper and the
 // technician, each in a browser of their own, every numbered step of the
-// runbook (1 to 28, and R1 to R5 with R2a of the reception's shift).
+// runbook (1 to 28, and R1 to R5 with R2a and R2b of the reception's shift).
 //
 // IT DOES WHAT THE DEMO DOES: it rings up sales, checks guests in and out,
-// takes a payment, adds a guest's request, extends a stay, reports a fault
-// and writes a handover note. Run it on a database made for it, or seed again afterwards
-// (the runbook's "An hour before"), or the demo's figures will not be those of
+// takes a payment, adds a guest's request, extends a stay, adds a request
+// type (and switches it off again), reports a fault and writes a handover
+// note. Run it on a database made for it, or seed again afterwards (the
+// runbook's "An hour before"), or the demo's figures will not be those of
 // the script.
 //
 // How to run it is in the runbook, under "Rehearsing it". In short: the stack
@@ -779,6 +780,7 @@ try {
     const stamp = Date.now() % 100000;
     const towels = `2, rehearsal ${stamp}`;
     const fault = `Tap drips, rehearsal ${stamp}`;
+    const kind = `Hair dryer, rehearsal ${stamp}`;
     const note = `Rehearsal ${stamp}: the late arrival for room 104 called, they come after 23:00.`;
 
     const desk = await (await context({ width: 1366, height: 1000 })).newPage();
@@ -999,6 +1001,68 @@ try {
         await drawer(desk).locator('[data-slot="stay-changes"]').waitFor({ timeout: WAIT });
         await desk.keyboard.press('Escape');
         return 'a night longer';
+      },
+    );
+
+    await step(
+      'R2b',
+      'the hotel adds its own kind of request, and the reception is offered it at once',
+      owner,
+      async () => {
+        if ((await owner.getByRole('button', { name: /Context: Hotel Dunav/ }).count()) === 0) {
+          await switchTo(owner, 'Hotel Dunav');
+        }
+        await menu(owner, 'Tasks').click();
+        await owner.getByRole('tab', { name: /^Request types/ }).click();
+        const offered = owner.locator('[data-slot="request-type"][data-active="true"]');
+        await offered.first().waitFor({ timeout: WAIT });
+        const before = await offered.count();
+        await owner.getByRole('button', { name: 'Add request type' }).click();
+        const form = owner.getByRole('dialog').filter({ hasText: 'Add request type' });
+        await form.getByLabel('What do guests ask for?').fill(kind);
+        await choose(owner, form, 'Department', 'Housekeeping');
+        await choose(owner, form, 'Due within', '20 min');
+        await form.getByRole('button', { name: 'Add request type' }).click();
+        await form.waitFor({ state: 'hidden', timeout: WAIT });
+        const added = owner.locator('[data-slot="request-type"]').filter({ hasText: kind });
+        await added.waitFor({ timeout: WAIT });
+        expect((await offered.count()) === before + 1, 'the list did not grow by one');
+        const last = ((await offered.last().textContent()) ?? '').replace(/\s+/g, ' ');
+        expect(
+          last.includes(kind) && last.includes('Housekeeping · Normal · due within 20 min'),
+          `the last request type reads "${last}"`,
+        );
+
+        // At the reception, a room's form offers it at once, at the end of its list.
+        await menu(desk, 'Rooms').click();
+        const tile = desk.locator('[data-slot="room-tile"][aria-label$=", Occupied"]').first();
+        await tile.waitFor({ timeout: WAIT });
+        await tile.click();
+        const requests = drawer(desk).locator('[data-slot="requests"]');
+        await requests.getByRole('button', { name: 'Add request' }).click();
+        const request = desk.getByRole('dialog').filter({ hasText: 'Add a request for room' });
+        await request.getByRole('combobox', { name: 'What is asked?' }).click();
+        await desk
+          .getByRole('option', { name: `${kind} · Housekeeping` })
+          .waitFor({ timeout: WAIT });
+        const options = await desk.getByRole('option').allTextContents();
+        expect(
+          (options.at(-1) ?? '').includes(kind),
+          `the last request on offer is "${options.at(-1)}"`,
+        );
+        await desk.keyboard.press('Escape');
+        await request.getByRole('button', { name: 'Cancel' }).click();
+        await request.waitFor({ state: 'hidden', timeout: WAIT });
+        await desk.keyboard.press('Escape');
+
+        // Nothing is deleted, so the rehearsal's kind is switched off again: the list offers what it did.
+        await added.getByRole('button', { name: 'Switch off' }).click();
+        await owner
+          .locator('[data-slot="request-type"][data-active="false"]')
+          .filter({ hasText: kind })
+          .waitFor({ timeout: WAIT });
+        expect((await offered.count()) === before, 'the list is not back to what it offered');
+        return `${before} kinds on offer, one added and switched off again`;
       },
     );
 
