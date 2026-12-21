@@ -267,7 +267,7 @@ A user's departments, for `mine`, are those of the roles they hold at the venue 
 
 - A screen for a venue's templates; changing and deactivating one.
 - A department on the staff record, in place of the role's.
-- A sound, and a notification that reaches a locked phone.
+- A notification that reaches a locked phone or a closed app. (The web app's bell tells whoever has the app open, with a sound: `apps/web/README.md`. It is the web app's, made from what this module's routes already answer; nothing here was added for it.)
 - Tasks that repeat; photos; comments.
 - Overdue tasks among the group's exceptions.
 - Telling the guest that their request is done.

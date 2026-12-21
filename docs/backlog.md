@@ -1374,15 +1374,17 @@ adapter.
 
 ---
 
-### Tasks: nobody is told; a phone has to have the screen open
+### Tasks: a locked phone or a closed app is told nothing
 
-**Why it's here.** Built on 2026-12-18 (ADR 0028, "Consequences"). A task added at the reception is on a housekeeper's list within ten seconds, because the Tasks screen reads again every ten seconds. Nothing rings, nothing reaches a phone that is locked or on another screen. That is what a reception system's on-screen broadcast does, and it is what hotels buy a staff-task tool to get away from.
+**Why it's here.** Tasks were built on 2026-12-18 with nothing that tells anybody (ADR 0028, "Consequences"). Since 2026-12-21 the web app has a bell (CLAUDE.md, twenty-seventh piece): whoever has the app open is told within ten seconds of new work on their list, of a handover note for their department, and that a task they added is done, with the count in the tab's title, a sound and a small notice; an urgent task sounds again every twenty seconds until someone looks. It is made in the browser from what the routes already answer. So a phone with the app open in front rings. A locked phone, a closed browser, or a phone on another app is told nothing, and a browser slows a hidden tab down to a check a minute. That last step is what hotels buy a staff-task tool for.
 
-**What it'd take.** A decision first: the web app installed on the phone with web push (a service worker, keys, and on an iPhone "Add to Home Screen"), or a separate staff app like the till's; and in which language. Then the first thing in the codebase that delivers something outside a request. A sound on an open screen is a small step short of that; an urgent task that rings until someone looks is the behaviour to copy.
+**What it'd take.** A decision first: the web app installed on the phone with web push (a service worker, keys, and on an iPhone "Add to Home Screen"), or a separate staff app like the till's; and in which language. Then the first thing in the codebase that delivers something outside a request: something on the server has to know that a task was added and to whom it matters, which today only the browser works out. The bell's rules (`apps/web/src/modules/shared/notifications.ts`) say who is told what and can be moved to the server as they stand.
 
-**Cost of not fixing.** A request waits until someone looks at a phone. The receptionist still phones for anything urgent.
+Smaller things the bell leaves open, none decided: it keeps nothing, so there is no list of what one was told earlier and no "read"; "done" is told only to the person who added the task and only for half an hour; a cancelled request is told to nobody; an owner is not told who caused an exception, so a room they took out of order themselves is on their own bell; nothing says on screen that the browser has not allowed sound yet (it does after the first touch, which signing in is).
 
-**Trigger.** The user's decision on the staff's phones, expected after the meeting of 2026-12-21.
+**Cost of not fixing.** A request waits until someone looks at a phone that is locked. The receptionist still phones for anything urgent when the phone is in a pocket.
+
+**Trigger.** The user's decision on the staff's phones, expected after the meeting of 2026-12-23.
 
 ---
 

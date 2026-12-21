@@ -49,6 +49,8 @@ export interface TaskView {
   assigneeId?: string
   /** Assigned to the reader. */
   mine: boolean
+  /** The user who added it. */
+  addedBy: string
   createdAt: Date
   dueAt: Date
   status: 'open' | 'in-progress' | 'done' | 'cancelled'
@@ -56,6 +58,8 @@ export interface TaskView {
   /** `guest-request` is a task someone added because a guest asked; `maintenance` is a fault someone reported. */
   source: string
   completedAt?: Date
+  /** The user who marked it as done. */
+  completedBy?: string
   cancelledAt?: Date
   cancellationReason?: string
   overdue: boolean
@@ -80,12 +84,14 @@ export function taskViewOf(task: TaskResponse, asOf: Date, myStaffMemberId: stri
     ...(task.assigneeName === null ? {} : { assigneeName: task.assigneeName }),
     ...(task.assigneeStaffMemberId === null ? {} : { assigneeId: task.assigneeStaffMemberId }),
     mine: myStaffMemberId !== null && task.assigneeStaffMemberId === myStaffMemberId,
+    addedBy: task.createdBy,
     createdAt: new Date(task.createdAt),
     dueAt,
     status: task.status,
     priority: task.priority,
     source: task.source,
     ...(task.completedAt === null ? {} : { completedAt: new Date(task.completedAt) }),
+    ...(task.completedBy === null ? {} : { completedBy: task.completedBy }),
     ...(task.cancelledAt === null ? {} : { cancelledAt: new Date(task.cancelledAt) }),
     ...(task.cancellationReason === null ? {} : { cancellationReason: task.cancellationReason }),
     overdue: toDo && dueAt.getTime() < asOf.getTime(),
@@ -284,6 +290,8 @@ export interface HandoverView {
   id: string
   at: Date
   by: string
+  /** The user who wrote it. */
+  writtenBy: string
   /** Whose handover it is, as the screens name the department. */
   department: string
   shift: string
@@ -303,6 +311,7 @@ const handoverViewOf = (note: HandoverNoteResponse): HandoverView => ({
   id: note.id,
   at: new Date(note.writtenAt),
   by: nameOfWriter(note.writtenBy, note.writtenByName),
+  writtenBy: note.writtenBy,
   department: departmentLabel(note.department),
   shift: note.shift,
   text: note.text,
