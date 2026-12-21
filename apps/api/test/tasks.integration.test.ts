@@ -309,8 +309,8 @@ describe('tasks behind their switch', () => {
   it('offer the venue’s kinds of request', async () => {
     const res = await call(RECEPTION, 'GET', tasksUrl('templates'));
     expect(res.status).toBe(200);
+    // In the order they were added: a kind given no order goes last.
     expect(res.body.templates).toEqual([
-      expect.objectContaining({ id: taxi, title: 'Call a taxi', department: 'front-office' }),
       expect.objectContaining({
         id: towels,
         title: 'Extra towels',
@@ -318,6 +318,7 @@ describe('tasks behind their switch', () => {
         priority: 'normal',
         dueInMinutes: 15,
       }),
+      expect.objectContaining({ id: taxi, title: 'Call a taxi', department: 'front-office' }),
     ]);
   });
 });

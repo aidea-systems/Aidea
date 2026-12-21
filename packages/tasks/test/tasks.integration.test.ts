@@ -23,13 +23,16 @@ import {
   completeTask,
   createTask,
   createTaskTemplate,
+  deactivateTaskTemplate,
   findTaskDetails,
   listTaskTemplates,
   listTasks,
+  reactivateTaskTemplate,
   readMyTasks,
   reopenTask,
   reportFault,
   startTask,
+  updateTaskTemplate,
 } from '../src/index.js';
 import { getTestDbClients } from './helpers/db-clients.js';
 import { TASKS_USER_A, cleanupTasksTestData, ensureTestTenants } from './helpers/test-tenants.js';
@@ -189,6 +192,204 @@ describe('task templates', () => {
     expect(await create({ sortOrder: -1 })).toMatchObject({ error: { kind: 'InvalidSortOrder' } });
     expect(await create({ businessUnitId: UNKNOWN_ID })).toMatchObject({
       error: { kind: 'BusinessUnitNotFound' },
+    });
+  });
+
+  const template = (title: string, extra: { sortOrder?: number } = {}) =>
+    asA(() =>
+      createTaskTemplate(userDb, deps(), {
+        businessUnitId: hotel,
+        title,
+        department: 'housekeeping',
+        priority: 'normal',
+        dueInMinutes: 20,
+        ...extra,
+      }),
+    );
+  const change = (id: TaskTemplateId, fields: Parameters<typeof updateTaskTemplate>[2]['fields']) =>
+    asA(() => updateTaskTemplate(userDb, deps(), { businessUnitId: hotel, id, fields }));
+  const switchOff = (id: TaskTemplateId, reason?: string) =>
+    asA(() =>
+      deactivateTaskTemplate(userDb, deps(), {
+        businessUnitId: hotel,
+        id,
+        ...(reason === undefined ? {} : { reason }),
+      }),
+    );
+  const switchOn = (id: TaskTemplateId, reason?: string) =>
+    asA(() =>
+      reactivateTaskTemplate(userDb, deps(), {
+        businessUnitId: hotel,
+        id,
+        ...(reason === undefined ? {} : { reason }),
+      }),
+    );
+  const titles = async (options: { includeInactive?: boolean } = {}) =>
+    (await read((tx) => listTaskTemplates(tx, hotel, options))).map((t) => t.title);
+
+  it('puts a template added without an order after the venue’s last, counting the deactivated', async () => {
+    // The towels of every test came first, with no order given: 0.
+    const cot = must('cot', await template('Baby cot', { sortOrder: 5 }));
+    must('off', await switchOff(cot.id));
+    const iron = must('iron', await template('Iron'));
+    expect(iron.sortOrder).toBe(6);
+
+    expect(await titles()).toEqual(['Extra towels', 'Iron']);
+    expect(await titles({ includeInactive: true })).toEqual(['Extra towels', 'Baby cot', 'Iron']);
+  });
+
+  it('changes a template and no task made from it', async () => {
+    const before = await added({ detail: '2' });
+    const stamped = (await read((tx) => listTaskTemplates(tx, hotel)))[0]?.updatedAt;
+
+    // Nothing to change: the template as it is, and no write.
+    const same = must('same', await change(towels, {}));
+    expect(same.title).toBe('Extra towels');
+    expect(same.updatedAt).toEqual(stamped);
+
+    const changed = must(
+      'changed',
+      await change(towels, {
+        title: 'Fresh towels',
+        department: 'front-office',
+        priority: 'high',
+        dueInMinutes: 45,
+        sortOrder: 3,
+      }),
+    );
+    expect(changed).toMatchObject({
+      id: towels,
+      title: 'Fresh towels',
+      department: 'front-office',
+      priority: 'high',
+      dueInMinutes: 45,
+      sortOrder: 3,
+      isActive: true,
+    });
+
+    // The task made earlier keeps its words; the next one copies the new ones.
+    const earlier = await read((tx) => findTaskDetails(tx, deps(), hotel, before.task.id));
+    expect(earlier?.task).toMatchObject({
+      title: 'Extra towels',
+      department: 'housekeeping',
+      priority: 'normal',
+    });
+    const later = await added();
+    expect(later.task).toMatchObject({
+      title: 'Fresh towels',
+      department: 'front-office',
+      priority: 'high',
+    });
+    expect(later.task.dueAt.getTime() - clock.now.getTime()).toBe(45 * 60_000);
+
+    // Its own title in other letters is not "taken".
+    expect(must('recased', await change(towels, { title: 'FRESH towels' })).title).toBe(
+      'FRESH towels',
+    );
+  });
+
+  it('refuses a change that is out of bounds, a title another template has, and a template that is not the venue’s', async () => {
+    const cot = must('cot', await template('Baby cot'));
+    must('off', await switchOff(cot.id));
+
+    expect(await change(towels, { title: ' Towels' })).toMatchObject({
+      error: { kind: 'InvalidTaskTitle' },
+    });
+    expect(await change(towels, { dueInMinutes: 10081 })).toMatchObject({
+      error: { kind: 'InvalidDueInMinutes' },
+    });
+    expect(await change(towels, { sortOrder: 1.5 })).toMatchObject({
+      error: { kind: 'InvalidSortOrder' },
+    });
+    // Also the title of a template that is switched off.
+    expect(await change(towels, { title: 'baby COT' })).toMatchObject({
+      kind: 'err',
+      error: { kind: 'TaskTemplateTitleAlreadyExists', title: 'baby COT' },
+    });
+    expect((await titles())[0]).toBe('Extra towels');
+
+    const other = await venue(userDb, asA, OIB_A2, 'Hotel Drugi');
+    expect(
+      await asA(() =>
+        updateTaskTemplate(userDb, deps(), {
+          businessUnitId: other,
+          id: towels,
+          fields: { title: 'Theirs' },
+        }),
+      ),
+    ).toMatchObject({ error: { kind: 'TaskTemplateNotFound' } });
+    expect(await change(unsafeTaskTemplateId(UNKNOWN_ID), { title: 'None' })).toMatchObject({
+      error: { kind: 'TaskTemplateNotFound' },
+    });
+    // Another tenant does not even find the venue.
+    expect(
+      await asB(() =>
+        updateTaskTemplate(userDb, deps(), {
+          businessUnitId: hotel,
+          id: towels,
+          fields: { title: 'Theirs' },
+        }),
+      ),
+    ).toMatchObject({ error: { kind: 'BusinessUnitNotFound' } });
+    expect(
+      await asB(() =>
+        deactivateTaskTemplate(userDb, deps(), { businessUnitId: hotel, id: towels }),
+      ),
+    ).toMatchObject({ error: { kind: 'BusinessUnitNotFound' } });
+    expect((await titles())[0]).toBe('Extra towels');
+  });
+
+  it('is switched off and on: off, it is offered to nobody, makes no task and is not changed', async () => {
+    const made = await added();
+
+    const off = must('off', await switchOff(towels));
+    expect(off.isActive).toBe(false);
+    expect(off.deactivatedAt).not.toBeNull();
+    expect(off.metadata).toMatchObject({
+      lifecycle_history: [
+        { event: 'deactivate', reason: null, occurredAt: clock.now.toISOString() },
+      ],
+    });
+
+    // Asked again: nothing moves, and without a reason nothing is written.
+    minutes(5);
+    const again = must('again', await switchOff(towels));
+    expect(again.deactivatedAt).toEqual(off.deactivatedAt);
+    expect(again.updatedAt).toEqual(off.updatedAt);
+    // With a reason it is recorded, and the moment it was switched off stays.
+    const noted = must('noted', await switchOff(towels, 'Guests bring their own'));
+    expect(noted.deactivatedAt).toEqual(off.deactivatedAt);
+    expect(noted.metadata).toMatchObject({
+      lifecycle_history: [
+        { event: 'deactivate', reason: null },
+        {
+          event: 'deactivate',
+          reason: 'Guests bring their own',
+          occurredAt: clock.now.toISOString(),
+        },
+      ],
+    });
+
+    expect(await titles()).toEqual([]);
+    expect(await titles({ includeInactive: true })).toEqual(['Extra towels']);
+    expect(await add()).toMatchObject({ error: { kind: 'TaskTemplateInactive' } });
+    expect(await change(towels, { title: 'Towels' })).toMatchObject({
+      error: { kind: 'CannotUpdateInactiveTaskTemplate' },
+    });
+    // The task made from it is still there, as it was.
+    const still = await read((tx) => findTaskDetails(tx, deps(), hotel, made.task.id));
+    expect(still?.task).toMatchObject({ title: 'Extra towels', status: 'open' });
+
+    const on = must('on', await switchOn(towels));
+    expect(on.isActive).toBe(true);
+    expect(on.deactivatedAt).toBeNull();
+    expect(must('on again', await switchOn(towels)).updatedAt).toEqual(on.updatedAt);
+    expect(await titles()).toEqual(['Extra towels']);
+    expect(isOk(await add())).toBe(true);
+    expect(must('renamed', await change(towels, { title: 'Towels' })).title).toBe('Towels');
+
+    expect(await switchOff(unsafeTaskTemplateId(UNKNOWN_ID))).toMatchObject({
+      error: { kind: 'TaskTemplateNotFound' },
     });
   });
 });

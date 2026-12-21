@@ -26,6 +26,20 @@ export type TaskTemplate = {
   readonly updatedAt: Date;
 };
 
+/**
+ * What can be changed on a template after it is made (ADR 0013). The
+ * venue is create-only. Changing a template changes no task: a task
+ * copied these when it was made.
+ */
+export type UpdatableTaskTemplateFields = {
+  /** Already trimmed. */
+  title: string;
+  department: Department;
+  priority: TaskPriority;
+  dueInMinutes: number;
+  sortOrder: number;
+};
+
 export function rowToTaskTemplate(row: typeof taskTemplates.$inferSelect): TaskTemplate {
   const priority = TASK_PRIORITIES.find((p) => p === row.priority);
   if (!isDepartment(row.department) || priority === undefined) {

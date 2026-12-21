@@ -28,7 +28,7 @@ export {
   isOverdue,
   stepOutcome,
 } from './domain/task.js';
-export type { TaskTemplate } from './domain/task-template.js';
+export type { TaskTemplate, UpdatableTaskTemplateFields } from './domain/task-template.js';
 export {
   HANDOVER_SHIFT_MAX_LENGTH,
   HANDOVER_TEXT_MAX_LENGTH,
@@ -51,8 +51,16 @@ export type { BusinessUnitGateError } from './services/require-active-business-u
 export {
   type CreateTaskTemplateError,
   type CreateTaskTemplateInput,
+  type TaskTemplateLifecycleError,
+  type TaskTemplateLifecycleInput,
+  type TaskTemplateNotFoundError,
+  type UpdateTaskTemplateError,
+  type UpdateTaskTemplateInput,
   createTaskTemplate,
+  deactivateTaskTemplate,
   listTaskTemplates,
+  reactivateTaskTemplate,
+  updateTaskTemplate,
 } from './services/task-templates.js';
 export {
   type CreateTaskError,
