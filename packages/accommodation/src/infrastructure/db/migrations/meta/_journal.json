@@ -57,6 +57,13 @@
       "when": 1797250500723,
       "tag": "0007_guest_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797852000000,
+      "tag": "0008_reservation_changes",
+      "breakpoints": true
     }
   ]
 }

@@ -68,9 +68,13 @@ export {
   RESERVATION_REQUESTS_MAX_LENGTH,
   RESERVATION_STATUSES,
   type Reservation,
+  type ReservationChangeEvent,
   type ReservationStatus,
   type ReservationStatusChange,
   type ReservationStatusEvent,
+  type StayOnRecord,
+  UPDATABLE_RESERVATION_FIELDS,
+  type UpdatableReservationFields,
   LEFT_UNPAID_KEY,
   type LeftUnpaid,
   UNPAID_REASON_MAX_LENGTH,
@@ -209,6 +213,14 @@ export {
   changeReservationRoom,
   changeReservationStatus,
 } from './services/change-reservation.js';
+export {
+  type ChangeReservationDatesError,
+  type ReservationInTheWay,
+  type ReservationNotChangeableError,
+  type ReservationWithNewDates,
+  changeReservationDates,
+} from './services/change-reservation-dates.js';
+export { type UpdateReservationError, updateReservation } from './services/update-reservation.js';
 export {
   type CheckInError,
   type CheckOutError,

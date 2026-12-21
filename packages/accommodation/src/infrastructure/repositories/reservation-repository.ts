@@ -31,6 +31,7 @@ import {
   LEFT_UNPAID_KEY,
   type Reservation,
   type ReservationStatus,
+  type UpdatableReservationFields,
   parseReservationStatus,
   rowToReservation,
 } from '../../domain/reservation.js';
@@ -217,6 +218,40 @@ export async function writeReservationRoom(
   await tx
     .update(roomReservations)
     .set({ roomId, updatedAt: sql`now()` })
+    .where(eq(roomReservations.id, id));
+}
+
+/**
+ * Change a reservation's dates, and its room where the new nights take
+ * it to another. **The caller holds the venue's booking lock and has
+ * found the room free.** Throws on the exclusion constraint if it is
+ * not, and on the trigger of migration 0008 for a stay that is over or
+ * an arrival moved after check-in.
+ */
+export async function writeReservationDates(
+  tx: TenantTx,
+  id: RoomReservationId,
+  data: { arrival: Date; departure: Date; roomId: RoomId; metadata: Record<string, unknown> },
+): Promise<void> {
+  await tx
+    .update(roomReservations)
+    .set({ ...data, updatedAt: sql`now()` })
+    .where(eq(roomReservations.id, id));
+}
+
+/**
+ * Correct the guest of a reservation: only the fields given.
+ * **The caller holds the reservation's row.**
+ */
+export async function writeReservationGuest(
+  tx: TenantTx,
+  id: RoomReservationId,
+  fields: Partial<UpdatableReservationFields>,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await tx
+    .update(roomReservations)
+    .set({ ...fields, metadata, updatedAt: sql`now()` })
     .where(eq(roomReservations.id, id));
 }
 

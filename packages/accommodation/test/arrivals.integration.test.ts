@@ -765,11 +765,16 @@ describe('what the database itself refuses', () => {
     ).toBe('rooms_housekeeping_status_check');
   });
 
-  it('still lets nobody rewrite the guest or the dates of a reservation', async () => {
+  it('still lets nobody rewrite the price or the type of a reservation', async () => {
+    // The dates and the guest can be written since migration 0008
+    // (changing-a-stay.integration.test.ts); what was agreed cannot.
     const ana = await booked('Ana Anić');
     await expect(
+      rawUpdate(sql`update app.room_reservations set rate_amount = 1 where id = ${ana.id}`),
+    ).rejects.toMatchObject({ code: '42501' });
+    await expect(
       rawUpdate(
-        sql`update app.room_reservations set departure = '2026-12-20' where id = ${ana.id}`,
+        sql`update app.room_reservations set room_type_id = ${h.family} where id = ${ana.id}`,
       ),
     ).rejects.toMatchObject({ code: '42501' });
   });

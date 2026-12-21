@@ -310,7 +310,7 @@ describe('no room is held twice for one night', () => {
     expect(outcomes.filter((o) => !isOk(o) && o.error.kind === 'NoRoomFree')).toHaveLength(3);
   });
 
-  it('is held by the database itself, and so are the guest, the dates and the price', async () => {
+  it('is held by the database itself, and so are the price and the number', async () => {
     const first = await booked();
     const refusal = async (statement: ReturnType<typeof sql>) => {
       try {
@@ -344,17 +344,14 @@ describe('no room is held twice for one night', () => {
     expect(await refusal(copy('cancelled', '2026-12-12', '2026-12-14', 2))).toBeNull();
     expect(await refusal(copy('booked', '2026-12-14', '2026-12-15', 3))).toBeNull();
 
+    // The dates and the guest can be written since migration 0008
+    // (changing-a-stay.integration.test.ts); what was agreed cannot.
     const id = first.reservation.id;
-    expect(
-      await refusal(sql`update app.room_reservations set guest_name = 'X' where id = ${id}`),
-    ).toMatchObject({ code: '42501' });
     expect(
       await refusal(sql`update app.room_reservations set rate_amount = 1 where id = ${id}`),
     ).toMatchObject({ code: '42501' });
     expect(
-      await refusal(
-        sql`update app.room_reservations set departure = '2026-12-20' where id = ${id}`,
-      ),
+      await refusal(sql`update app.room_reservations set number = 99 where id = ${id}`),
     ).toMatchObject({ code: '42501' });
     expect(await refusal(sql`delete from app.room_reservations where id = ${id}`)).toMatchObject({
       code: '42501',

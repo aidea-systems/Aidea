@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type ReservationChangeEvent,
   blocksStay,
+  calendarDateText,
+  changeHistoryOf,
   checkCheckIn,
+  checkDateChange,
   checkStatusChange,
   formatReservationCode,
   heldUntil,
   holdsRoom,
   isCalendarDate,
   isExpected,
+  metadataWithChangeEvent,
   metadataWithStatusEvent,
   nightsOf,
   parseReservationStatus,
@@ -199,6 +204,175 @@ describe('a reservation’s history of statuses', () => {
     expect(() => statusHistoryOf({ status_history: [{ status: 'booked' }] })).toThrow(/malformed/);
     expect(() => statusHistoryOf({ status_history: [{ ...made, status: 'gone' }] })).toThrow(
       /unknown/,
+    );
+  });
+});
+
+describe('changing a reservation’s dates', () => {
+  // Booked from the 22nd to the 24th; today is the 21st unless said otherwise.
+  const stay = { arrival: day('2026-12-22'), departure: day('2026-12-24') };
+  const today = day('2026-12-21');
+  const booked = { status: 'confirmed' as const, ...stay };
+  // In the house since the 19th, due out on the 22nd.
+  const inHouse = {
+    status: 'in-house' as const,
+    arrival: day('2026-12-19'),
+    departure: day('2026-12-22'),
+  };
+
+  it('moves a reservation that has not arrived, either date or both', () => {
+    expect(checkDateChange(booked, { departure: day('2026-12-26') }, today)).toEqual({
+      kind: 'ok',
+      arrival: stay.arrival,
+      departure: day('2026-12-26'),
+    });
+    expect(
+      checkDateChange(booked, { arrival: day('2026-12-28'), departure: day('2026-12-30') }, today),
+    ).toEqual({ kind: 'ok', arrival: day('2026-12-28'), departure: day('2026-12-30') });
+    // To today itself: a guest who comes a day early.
+    expect(checkDateChange(booked, { arrival: today }, today).kind).toBe('ok');
+  });
+
+  it('does nothing for the dates it already has', () => {
+    expect(checkDateChange(booked, {}, today)).toEqual({ kind: 'same' });
+    expect(checkDateChange(booked, { ...stay }, today)).toEqual({ kind: 'same' });
+    expect(checkDateChange(inHouse, { departure: inHouse.departure }, today)).toEqual({
+      kind: 'same',
+    });
+  });
+
+  it('keeps a stay at one night at least and a year at most', () => {
+    expect(checkDateChange(booked, { departure: stay.arrival }, today)).toEqual({
+      kind: 'invalid_dates',
+      reason: 'departure_not_after_arrival',
+    });
+    expect(checkDateChange(booked, { arrival: day('2026-12-25') }, today)).toEqual({
+      kind: 'invalid_dates',
+      reason: 'departure_not_after_arrival',
+    });
+    expect(checkDateChange(booked, { departure: day('2027-12-23') }, today)).toEqual({
+      kind: 'invalid_dates',
+      reason: 'too_long',
+    });
+    expect(checkDateChange(booked, { departure: day('2027-12-22') }, today).kind).toBe('ok');
+    expect(
+      checkDateChange(booked, { departure: new Date('2026-12-26T10:00:00.000Z') }, today),
+    ).toEqual({ kind: 'invalid_dates', reason: 'not_calendar_dates' });
+  });
+
+  it('takes no new arrival in the past, and leaves a passed one where it is', () => {
+    expect(checkDateChange(booked, { arrival: day('2026-12-20') }, today)).toEqual({
+      kind: 'arrival_in_the_past',
+    });
+    // A guest who was due on the 19th and has not come: the arrival stays, the departure may move.
+    const late = {
+      status: 'booked' as const,
+      arrival: day('2026-12-19'),
+      departure: day('2026-12-22'),
+    };
+    expect(checkDateChange(late, { departure: day('2026-12-23') }, today).kind).toBe('ok');
+    // But a night must be left to stay.
+    expect(checkDateChange(late, { departure: today }, today)).toEqual({
+      kind: 'departure_in_the_past',
+    });
+    expect(checkDateChange(late, { departure: day('2026-12-20') }, today)).toEqual({
+      kind: 'departure_in_the_past',
+    });
+  });
+
+  it('lets a guest in the house stay longer or leave earlier, today at the earliest', () => {
+    expect(checkDateChange(inHouse, { departure: day('2026-12-25') }, today).kind).toBe('ok');
+    // Leaving today, a day early.
+    expect(checkDateChange(inHouse, { departure: today }, today)).toEqual({
+      kind: 'ok',
+      arrival: inHouse.arrival,
+      departure: today,
+    });
+    expect(checkDateChange(inHouse, { departure: day('2026-12-20') }, today)).toEqual({
+      kind: 'departure_in_the_past',
+    });
+    // A guest past the departure date is brought up to date.
+    expect(checkDateChange(inHouse, { departure: day('2026-12-24') }, day('2026-12-23')).kind).toBe(
+      'ok',
+    );
+    // Checked in today: one night at least.
+    const arrivedToday = {
+      status: 'in-house' as const,
+      arrival: today,
+      departure: day('2026-12-23'),
+    };
+    expect(checkDateChange(arrivedToday, { departure: today }, today)).toEqual({
+      kind: 'invalid_dates',
+      reason: 'departure_not_after_arrival',
+    });
+  });
+
+  it('never moves the arrival of a guest in the house', () => {
+    expect(checkDateChange(inHouse, { arrival: day('2026-12-20') }, today)).toEqual({
+      kind: 'arrival_fixed',
+    });
+    expect(
+      checkDateChange(inHouse, { arrival: day('2026-12-22'), departure: day('2026-12-25') }, today),
+    ).toEqual({ kind: 'arrival_fixed' });
+    // Naming the arrival it has is not a change.
+    expect(
+      checkDateChange(inHouse, { arrival: inHouse.arrival, departure: day('2026-12-25') }, today)
+        .kind,
+    ).toBe('ok');
+  });
+
+  it('changes nothing of a stay that is over, cancelled or never came', () => {
+    for (const status of ['checked-out', 'cancelled', 'no-show'] as const) {
+      expect(checkDateChange({ status, ...stay }, { departure: day('2026-12-26') }, today)).toEqual(
+        {
+          kind: 'not_changeable',
+        },
+      );
+    }
+  });
+
+  it('writes a calendar date as the wire carries it', () => {
+    expect(calendarDateText(day('2026-12-05'))).toBe('2026-12-05');
+  });
+});
+
+describe('a reservation’s history of changes', () => {
+  const moved: ReservationChangeEvent = {
+    kind: 'dates',
+    at: '2026-12-21T09:00:00.000Z',
+    by: 'user-1',
+    from: { arrival: '2026-12-19', departure: '2026-12-22', room: '204' },
+    to: { arrival: '2026-12-19', departure: '2026-12-24', room: '204' },
+  };
+  const corrected: ReservationChangeEvent = {
+    kind: 'guest',
+    at: '2026-12-21T09:05:00.000Z',
+    by: 'user-2',
+    fields: ['guestName', 'adults'],
+  };
+
+  it('is empty when nothing was written, grows by one event, and leaves the statuses alone', () => {
+    expect(changeHistoryOf({})).toEqual([]);
+    const first = metadataWithChangeEvent({ status_history: [], other: 1 }, moved);
+    expect(first).toEqual({ status_history: [], other: 1, change_history: [moved] });
+    const second = metadataWithChangeEvent(first, corrected);
+    expect(changeHistoryOf(second)).toEqual([moved, corrected]);
+    // The input is not changed.
+    expect(changeHistoryOf(first)).toHaveLength(1);
+  });
+
+  it('throws on anything the services did not write', () => {
+    expect(() => changeHistoryOf({ change_history: 'x' })).toThrow(/not a list/);
+    expect(() => changeHistoryOf({ change_history: [null] })).toThrow(/not an object/);
+    expect(() => changeHistoryOf({ change_history: [{ kind: 'dates' }] })).toThrow(/malformed/);
+    expect(() =>
+      changeHistoryOf({ change_history: [{ ...moved, to: { arrival: '2026-12-19' } }] }),
+    ).toThrow(/malformed/);
+    expect(() =>
+      changeHistoryOf({ change_history: [{ ...corrected, fields: ['guestName', 'rate'] }] }),
+    ).toThrow(/malformed/);
+    expect(() => changeHistoryOf({ change_history: [{ ...moved, kind: 'price' }] })).toThrow(
+      /malformed/,
     );
   });
 });

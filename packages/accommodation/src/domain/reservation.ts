@@ -88,6 +88,60 @@ export type ReservationStatusEvent = {
   readonly note: string | null;
 };
 
+/** A stay's dates and room as a line of history keeps them: `YYYY-MM-DD` and the room's number as printed. */
+export type StayOnRecord = {
+  readonly arrival: string;
+  readonly departure: string;
+  readonly room: string;
+};
+
+/**
+ * What of a reservation's guest can be corrected after it is made
+ * (ADR 0013; docs/modules/accommodation.md, "Correcting the guest").
+ * Everything else of a reservation is fixed, or has an operation of
+ * its own.
+ */
+export type UpdatableReservationFields = {
+  guestName: string;
+  guestEmail: string | null;
+  guestPhone: string | null;
+  adults: number;
+  children: number;
+};
+
+export const UPDATABLE_RESERVATION_FIELDS = [
+  'guestName',
+  'guestEmail',
+  'guestPhone',
+  'adults',
+  'children',
+] as const satisfies readonly (keyof UpdatableReservationFields)[];
+
+/**
+ * One change of a reservation after it was made, other than a change
+ * of status: its dates, or a correction of its guest.
+ *
+ * **A correction names the fields that changed and never their
+ * values**: a name or a phone number is personal data and is kept in
+ * one place, the reservation itself.
+ */
+export type ReservationChangeEvent =
+  | {
+      readonly kind: 'dates';
+      /** ISO 8601. */
+      readonly at: string;
+      /** The signed-in user, or `SYSTEM_ACTOR_ID`. */
+      readonly by: string;
+      readonly from: StayOnRecord;
+      readonly to: StayOnRecord;
+    }
+  | {
+      readonly kind: 'guest';
+      readonly at: string;
+      readonly by: string;
+      readonly fields: readonly (keyof UpdatableReservationFields)[];
+    };
+
 /**
  * Domain shape of a Reservation row: a room held for a guest for some
  * nights. See docs/modules/accommodation.md, "Reservation".
@@ -126,6 +180,8 @@ export type Reservation = {
   readonly clientRequestId: string;
   readonly createdBy: string;
   readonly statusHistory: readonly ReservationStatusEvent[];
+  /** Every change of its dates and every correction of its guest, oldest first. */
+  readonly changeHistory: readonly ReservationChangeEvent[];
   readonly metadata: Record<string, unknown>;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -214,6 +270,54 @@ export function metadataWithLeftUnpaid(
   return mark === null ? rest : { ...rest, [LEFT_UNPAID_KEY]: mark };
 }
 
+const isStayOnRecord = (raw: unknown): raw is StayOnRecord => {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const r = raw as Record<string, unknown>;
+  return (
+    typeof r.arrival === 'string' && typeof r.departure === 'string' && typeof r.room === 'string'
+  );
+};
+
+/**
+ * The change history kept under `metadata.change_history`, parsed
+ * structurally. The services are the only writers, so anything else
+ * there is an invariant violation and throws.
+ */
+export function changeHistoryOf(metadata: Record<string, unknown>): ReservationChangeEvent[] {
+  const raw = metadata.change_history;
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error('reservation: metadata.change_history is not a list');
+  }
+  return raw.map((entry: unknown): ReservationChangeEvent => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new Error('reservation: a change_history entry is not an object');
+    }
+    const e = entry as Record<string, unknown>;
+    if (typeof e.at !== 'string' || typeof e.by !== 'string') {
+      throw new Error('reservation: a change_history entry is malformed');
+    }
+    if (e.kind === 'dates' && isStayOnRecord(e.from) && isStayOnRecord(e.to)) {
+      return { kind: 'dates', at: e.at, by: e.by, from: e.from, to: e.to };
+    }
+    if (e.kind === 'guest' && Array.isArray(e.fields)) {
+      const fields = UPDATABLE_RESERVATION_FIELDS.filter((field) =>
+        (e.fields as unknown[]).includes(field),
+      );
+      if (fields.length === e.fields.length) return { kind: 'guest', at: e.at, by: e.by, fields };
+    }
+    throw new Error('reservation: a change_history entry is malformed');
+  });
+}
+
+/** A new `metadata` with one more change event. Pure; the input is not changed. */
+export function metadataWithChangeEvent(
+  metadata: Record<string, unknown>,
+  event: ReservationChangeEvent,
+): Record<string, unknown> {
+  return { ...metadata, change_history: [...changeHistoryOf(metadata), event] };
+}
+
 /** A new `metadata` with one more status event. Pure; the input is not changed. */
 export function metadataWithStatusEvent(
   metadata: Record<string, unknown>,
@@ -250,6 +354,7 @@ export function rowToReservation(row: typeof roomReservations.$inferSelect): Res
     clientRequestId: row.clientRequestId,
     createdBy: row.createdBy,
     statusHistory: statusHistoryOf(row.metadata),
+    changeHistory: changeHistoryOf(row.metadata),
     metadata: row.metadata,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -327,6 +432,64 @@ export function checkCheckIn(
   if (today.getTime() >= reservation.departure.getTime()) return 'stay_ended';
   return 'ok';
 }
+
+/** What `checkDateChange` makes of a change of a reservation's dates. */
+export type DateChangeVerdict =
+  | { readonly kind: 'ok'; readonly arrival: Date; readonly departure: Date }
+  | { readonly kind: 'same' }
+  | { readonly kind: 'not_changeable' }
+  | { readonly kind: 'arrival_fixed' }
+  | {
+      readonly kind: 'invalid_dates';
+      readonly reason: 'not_calendar_dates' | 'departure_not_after_arrival' | 'too_long';
+    }
+  | { readonly kind: 'arrival_in_the_past' }
+  | { readonly kind: 'departure_in_the_past' };
+
+/**
+ * May a reservation's dates become these (docs/modules/
+ * accommodation.md, "Changing the dates")? A date that is left out
+ * stays as it is. `today` is the venue's calendar date. Pure; whether
+ * a room is free for the new nights is asked elsewhere.
+ *
+ *   - `same`: they are the dates it has; nothing to do.
+ *   - `not_changeable`: the stay is over, cancelled, or never came.
+ *   - `arrival_fixed`: the guest is in the house; they arrived when
+ *     they arrived.
+ *   - `arrival_in_the_past`: a *new* arrival before today. An arrival
+ *     that has already passed may stay as it is.
+ *   - `departure_in_the_past`: a guest in the house leaves today at the
+ *     earliest; a reservation that has not arrived needs a night still
+ *     to stay, so its departure is after today.
+ */
+export function checkDateChange(
+  reservation: Pick<Reservation, 'status' | 'arrival' | 'departure'>,
+  change: { readonly arrival?: Date; readonly departure?: Date },
+  today: Date,
+): DateChangeVerdict {
+  if (!holdsRoom(reservation.status)) return { kind: 'not_changeable' };
+  const arrival = change.arrival ?? reservation.arrival;
+  const departure = change.departure ?? reservation.departure;
+  if (!isCalendarDate(arrival) || !isCalendarDate(departure)) {
+    return { kind: 'invalid_dates', reason: 'not_calendar_dates' };
+  }
+  const arrivalMoves = arrival.getTime() !== reservation.arrival.getTime();
+  const inHouse = reservation.status === 'in-house';
+  if (inHouse && arrivalMoves) return { kind: 'arrival_fixed' };
+  if (!arrivalMoves && departure.getTime() === reservation.departure.getTime()) {
+    return { kind: 'same' };
+  }
+  const nights = nightsOf(arrival, departure);
+  if (nights < 1) return { kind: 'invalid_dates', reason: 'departure_not_after_arrival' };
+  if (nights > RESERVATION_NIGHTS_MAX) return { kind: 'invalid_dates', reason: 'too_long' };
+  if (arrivalMoves && arrival.getTime() < today.getTime()) return { kind: 'arrival_in_the_past' };
+  const earliestDeparture = inHouse ? today.getTime() : today.getTime() + DAY_MS;
+  if (departure.getTime() < earliestDeparture) return { kind: 'departure_in_the_past' };
+  return { kind: 'ok', arrival, departure };
+}
+
+/** A calendar date as a line of history and the wire carry it: `YYYY-MM-DD`. */
+export const calendarDateText = (date: Date): string => date.toISOString().slice(0, 10);
 
 /**
  * The date from which a reservation no longer keeps its room from
