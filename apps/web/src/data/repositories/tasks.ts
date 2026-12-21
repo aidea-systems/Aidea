@@ -1,5 +1,5 @@
 import { apiGet, apiPost } from '../api/http'
-import type { MyTasksResponse, TaskResponse, TaskTemplatesResponse, TasksResponse } from '../api/types'
+import type { HandoverNoteResponse, HandoverNotesResponse, MyTasksResponse, TaskResponse, TaskTemplatesResponse, TasksResponse } from '../api/types'
 
 import { getMyStaffMember } from './desk'
 import { withSentences } from './errors'
@@ -266,3 +266,94 @@ export async function listMaintenanceRooms(unitId: string): Promise<{ id: string
   return rooms.map((room) => ({ id: room.id, number: room.number, floor: room.floor })).sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))
 }
 
+/**
+ * The shift handover (apps/api, ADR 0028, "Handover notes"): what the shift
+ * that is ending tells the next one. A note is written once and marked as
+ * read once, by one person.
+ *
+ * A note belongs to a department, which the original's does not: a reader
+ * gets the notes of the departments they work in, and whoever runs the
+ * venue gets all of them. The server makes that cut; nothing here does.
+ */
+
+/** Who the seed writes as (`SYSTEM_ACTOR_ID` in packages/core). */
+const SYSTEM_USER = '00000000-0000-0000-0000-000000000001'
+const nameOfWriter = (id: string, name: string | null): string => name ?? (id === SYSTEM_USER ? 'Sample data' : 'A colleague')
+
+export interface HandoverView {
+  id: string
+  at: Date
+  by: string
+  /** Whose handover it is, as the screens name the department. */
+  department: string
+  shift: string
+  text: string
+  acknowledgedBy?: string
+  acknowledgedAt?: Date
+}
+
+export interface HandoverListView {
+  /** Newest first. */
+  notes: HandoverView[]
+  /** The departments the reader may write a note for, as the screens name them; `all` for any. */
+  writesFor: 'all' | string[]
+}
+
+const handoverViewOf = (note: HandoverNoteResponse): HandoverView => ({
+  id: note.id,
+  at: new Date(note.writtenAt),
+  by: nameOfWriter(note.writtenBy, note.writtenByName),
+  department: departmentLabel(note.department),
+  shift: note.shift,
+  text: note.text,
+  ...(note.acknowledgedBy === null ? {} : { acknowledgedBy: nameOfWriter(note.acknowledgedBy, note.acknowledgedByName) }),
+  ...(note.acknowledgedAt === null ? {} : { acknowledgedAt: new Date(note.acknowledgedAt) }),
+})
+
+const HANDOVER_REFUSALS = {
+  handover_note_not_found: 'This note is no longer on your list.',
+  department_required: 'Choose the department the note is for.',
+  no_department: 'Your role works in no department here, so there is no handover to write for.',
+  not_permitted: 'You can write a handover note only for your own department.',
+  module_not_enabled: 'Tasks are switched off for this property.',
+  BusinessUnitInactive: 'This property is closed.',
+} as const
+
+/** Of a reader's notes, those of one department (named as the server names it) that nobody has read yet. */
+export const unreadHandoversOf = (list: HandoverListView, department: string): HandoverView[] => list.notes.filter((note) => !note.acknowledgedBy && note.department === departmentLabel(department))
+
+/** The server's answer as the Handover tab reads it. */
+export const handoverListViewOf = (answer: HandoverNotesResponse): HandoverListView => ({
+  notes: answer.notes.map(handoverViewOf),
+  writesFor: answer.departments === 'all' ? 'all' : answer.departments.map(departmentLabel),
+})
+
+/** The handover notes the reader may see: those nobody has read yet, and those of the last seven days. */
+export async function listHandovers(unitId: string): Promise<HandoverListView> {
+  return handoverListViewOf(await apiGet<HandoverNotesResponse>(`${base(unitId)}/handover`))
+}
+
+/**
+ * Writes a handover note for the next shift. `department` is a label the
+ * screen offered, and is left out by a reader who works in one department.
+ * `clientRequestId` is made once per opened form.
+ */
+export async function addHandover(input: { unitId: string; clientRequestId: string; shift: string; text: string; department?: string }): Promise<HandoverView> {
+  const department = input.department === undefined ? undefined : departmentKey(input.department)
+  const note = await withSentences(
+    () =>
+      apiPost<HandoverNoteResponse>(`${base(input.unitId)}/handover`, {
+        clientRequestId: input.clientRequestId,
+        shift: input.shift,
+        text: input.text,
+        ...(department === undefined ? {} : { department }),
+      }),
+    HANDOVER_REFUSALS,
+  )
+  return handoverViewOf(note)
+}
+
+/** Marks a handover note as read. A note someone read already comes back as it is, with that reader. */
+export async function acknowledgeHandover(unitId: string, noteId: string): Promise<HandoverView> {
+  return handoverViewOf(await withSentences(() => apiPost<HandoverNoteResponse>(`${base(unitId)}/handover/${encodeURIComponent(noteId)}/acknowledge`, {}), HANDOVER_REFUSALS))
+}

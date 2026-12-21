@@ -673,6 +673,28 @@ export interface MyTasksResponse {
   tasks: TaskResponse[]
 }
 
+/** A handover note: what a department's shift that is ending tells the next one. */
+export interface HandoverNoteResponse {
+  id: string
+  businessUnitId: string
+  department: string
+  shift: string
+  text: string
+  writtenAt: string
+  writtenBy: string
+  /** `null` when the writer has no name on record (the seed writes as the system). */
+  writtenByName: string | null
+  acknowledgedAt: string | null
+  acknowledgedBy: string | null
+  acknowledgedByName: string | null
+}
+
+/** GET .../tasks/handover: the notes within the reader's reach, the newest first, and the departments they may write for. */
+export interface HandoverNotesResponse {
+  departments: 'all' | string[]
+  notes: HandoverNoteResponse[]
+}
+
 /** GET .../tasks/templates: the kinds of request a venue offers. */
 export interface TaskTemplatesResponse {
   templates: { id: string; title: string; department: string; priority: 'low' | 'normal' | 'high' | 'urgent'; dueInMinutes: number; sortOrder: number }[]

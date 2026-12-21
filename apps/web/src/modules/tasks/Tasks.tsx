@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { MessageSquarePlus, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -11,11 +11,12 @@ import { demoNow, formatAge, formatDateTime } from '@/core/format'
 import { DataTable, EmptyState, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Input } from '@/design/ui/input'
-import { addTask, listTasks, type TaskListView, type TaskView } from '@/data/repositories'
+import { addTask, listHandovers, listTasks, type TaskListView, type TaskView } from '@/data/repositories'
 
-import { Field, FormDialog, SelectField, TASK_PRIORITY, TASK_STATUS, TaskDrawer, countOf, define, isTaskToDo, loadError, statusOf, taskWhere, useRecordParam, useUnit, type TaskPlace } from '../shared'
+import { Field, FormDialog, ModuleTabs, SelectField, TASK_PRIORITY, TASK_STATUS, TaskDrawer, countOf, define, isTaskToDo, loadError, statusOf, taskWhere, useRecordParam, useUnit, type TaskPlace } from '../shared'
+import { Handover, HandoverDialog } from './Handover'
 
-const SOURCE = 'Tasks entered here'
+const SOURCE = 'Tasks and handover notes entered here'
 /** How often the list is read again, so that a task someone added is on the screen without a reload. */
 const REFRESH_MS = 10_000
 type TasksQuery = { data?: TaskListView; isPending: boolean; isError: boolean; refetch: () => unknown }
@@ -24,8 +25,12 @@ type TasksQuery = { data?: TaskListView; isPending: boolean; isError: boolean; r
  * Tasks (spec 8.3), on the tasks of the server (ADR 0028).
  *
  * The original has four tabs: tasks, checklists, incidents and the shift
- * handover. Only tasks have a backend, so only they are here, and the cards
- * for checklists and incidents are left out with their tabs.
+ * handover. Tasks and the handover have a backend, so those two are here,
+ * and the cards for checklists and incidents are left out with their tabs.
+ *
+ * A handover note belongs to a department (`./Handover`): a reader gets
+ * their own department's, and whoever runs the unit all of them. Anyone
+ * who has this screen may write one and mark one as read.
  *
  * Who reads what follows the role. Someone who may add a task hands work
  * out and sees every task of the unit. Everyone else does the work and sees
@@ -39,13 +44,15 @@ type TasksQuery = { data?: TaskListView; isPending: boolean; isError: boolean; r
  * application a task can go to; the original offered those some task
  * already had. The drawer is shared with Maintenance (`../shared/TaskDrawer`).
  */
-export function Tasks({ departments, place }: { config: TasksConfig; departments: readonly string[]; place?: TaskPlace }) {
+export function Tasks({ config, departments, place }: { config: TasksConfig; departments: readonly string[]; place?: TaskPlace }) {
   const { unitId, unitName, labelOf, may } = useUnit()
   const [recordId, setRecord] = useRecordParam()
-  const [adding, setAdding] = useState(false)
+  const [dialog, setDialog] = useState<'task' | 'handover' | null>(null)
   const canAdd = may('create', 'tasks')
+  const canWrite = may('edit', 'tasks')
 
   const tasks = useQuery({ queryKey: ['unit', unitId, 'tasks', canAdd], queryFn: () => listTasks(unitId, { all: canAdd }), refetchInterval: REFRESH_MS })
+  const handovers = useQuery({ queryKey: ['unit', unitId, 'handovers'], queryFn: () => listHandovers(unitId), refetchInterval: REFRESH_MS })
 
   const rows = tasks.data?.tasks ?? []
   const now = demoNow()
@@ -53,6 +60,11 @@ export function Tasks({ departments, place }: { config: TasksConfig; departments
   const mine = open.filter((task) => task.mine)
   const overdue = open.filter((task) => task.overdue)
   const offered = [...new Set([...departments, ...rows.map((task) => task.department)])].sort()
+  const unread = (handovers.data?.notes ?? []).filter((note) => !note.acknowledgedBy)
+  // The departments a note can be for: the reader's own, or the application's for someone who runs the unit.
+  const writesFor = handovers.data ? (handovers.data.writesFor === 'all' ? departments : handovers.data.writesFor) : undefined
+  // Only once the notes are here: who the reader may write for comes with them.
+  const write = canWrite && writesFor && writesFor.length > 0 ? () => setDialog('handover') : undefined
 
   return (
     <div data-slot="tasks" className="space-y-6">
@@ -61,12 +73,13 @@ export function Tasks({ departments, place }: { config: TasksConfig; departments
         context={unitName}
         primaryAction={
           canAdd ? (
-            <Button onClick={() => setAdding(true)} className="max-md:h-11">
+            <Button onClick={() => setDialog('task')} className="max-md:h-11">
               <Plus aria-hidden />
               Add task
             </Button>
           ) : undefined
         }
+        menu={canAdd && write ? [{ label: 'Write a handover note', icon: MessageSquarePlus, onSelect: write }] : undefined}
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -84,19 +97,39 @@ export function Tasks({ departments, place }: { config: TasksConfig; departments
           footer={tasks.data ? <p className="text-sm text-muted-foreground">{mine.length === 0 ? 'None assigned to you' : `${mine.length} assigned to you`}</p> : undefined}
         />
         <KpiCard label="Overdue" value={tasks.data ? String(overdue.length) : undefined} status={statusOf(tasks)} error={loadError('The tasks', tasks)} definition={define('Open tasks whose due time has passed.', SOURCE, now, 'Open and in-progress tasks.')} />
+        <KpiCard
+          label="Handover notes unread"
+          value={handovers.data ? String(unread.length) : undefined}
+          status={statusOf(handovers)}
+          error={loadError('The handover notes', handovers)}
+          definition={define('Handover notes the shift that took over has not marked as read.', SOURCE, now, handovers.data?.writesFor === 'all' ? 'Every department of this unit.' : 'Your own department.')}
+        />
       </div>
 
-      {tasks.data && !tasks.data.linked ? (
-        <EmptyState
-          title="You are not listed as staff here"
-          description="Your sign-in is not linked to a staff member of this unit, so no task can be given to you or taken by you. Ask an owner to link it under Users and roles."
-        />
-      ) : (
-        <TaskList tasks={tasks} departments={offered} place={place} canAdd={canAdd} onOpen={setRecord} selected={recordId} />
-      )}
+      <ModuleTabs
+        label="Task views"
+        tabs={[
+          {
+            id: 'tasks',
+            label: 'Tasks',
+            count: mine.length,
+            content:
+              tasks.data && !tasks.data.linked ? (
+                <EmptyState
+                  title="You are not listed as staff here"
+                  description="Your sign-in is not linked to a staff member of this unit, so no task can be given to you or taken by you. Ask an owner to link it under Users and roles."
+                />
+              ) : (
+                <TaskList tasks={tasks} departments={offered} place={place} canAdd={canAdd} onOpen={setRecord} selected={recordId} />
+              ),
+          },
+          { id: 'handover', label: 'Handover', count: unread.length, content: <Handover notes={handovers} onWrite={write} /> },
+        ]}
+      />
 
       <TaskDrawer key={recordId ?? 'none'} task={rows.find((task) => task.id === recordId)} open={recordId !== null} loading={tasks.isPending} place={place} module="tasks" onClose={() => setRecord(null)} />
-      {canAdd ? <AddTask open={adding} departments={departments} onOpenChange={setAdding} /> : null}
+      {canAdd ? <AddTask open={dialog === 'task'} departments={departments} onOpenChange={(next) => setDialog(next ? 'task' : null)} /> : null}
+      {write && writesFor ? <HandoverDialog key={writesFor.join('|')} open={dialog === 'handover'} shifts={config.handoverShifts} departments={writesFor} onOpenChange={(next) => setDialog(next ? 'handover' : null)} /> : null}
     </div>
   )
 }

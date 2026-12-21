@@ -1470,15 +1470,39 @@ adapter.
 
 ---
 
-### Web app: Tasks is the hotel's only, and three of its four tabs are missing
+### Tasks: a handover note is read by one person, and can be read by its writer
 
-**Why it's here.** Moved on 2026-12-18 trimmed. The original's Tasks has tabs for checklists, incidents and the shift handover, and cards for two of them; none has a backend. The screen is connected for the hotel alone, and the `tasks` switch is offered only there, because nobody has looked at it with a cafe's or a restaurant's configuration. The guest is not told that a request is done; the reception sees it and says so.
+**Why it's here.** Kept as the frontend has it on 2026-12-18 (ADR 0028, "Handover notes"; decided with the user as a first version). "Mark as read" is pressed once, by one person, and the note then says who. A desk with three people on the next shift has one reader and two who may never have looked. And the person who wrote a note may mark it, because a desk that shares one sign-in could otherwise never clear one; so "read" can be said by the one person who did not need to read it.
 
-**What it'd take.** Handover notes are small (a note, a shift, who read it) and are the next piece. Incidents and checklists are each a model of their own. A cafe's Tasks needs only a look and two lines.
+**What it'd take.** A table of readers in place of the two columns (one row per note and user), "read by 2 of 3" on the note, and somebody to say who the three are: the staff on the next shift, which needs the rota. Refusing the writer is one line in `acknowledgeHandoverNote`, once every person at a desk signs in as themselves.
 
-**Cost of not fixing.** A reception's handover stays on paper.
+**Cost of not fixing.** A note counts as handed over when one person saw it.
 
-**Trigger.** Agreed as the next pieces before the meeting of 2026-12-21: faults (maintenance; done 2026-12-18, see the two entries below), then handover notes.
+**Trigger.** What the head of reception says on 2026-12-21 about how a handover was confirmed at their hotel; or the staff rota.
+
+---
+
+### Tasks: a handover note names no room and no stay, and is kept for good
+
+**Why it's here.** Left out on 2026-12-18. A note is free text: "the guest in 204 waits for a taxi" does not open room 204 or the stay, and a note that needs something done is not turned into a task, it is followed by one. The text will name guests, and nothing says how long notes are kept: a note leaves the list seven days after it is read and stays in the database. Only the note's department limits who reads it.
+
+**What it'd take.** For the room and the stay: the links a task already has, resolved by the same `task-subjects.ts`, on a second link table or a shared one, and a note's row on the stay's drawer. For "make a task of this": a button that opens "Add task" with the note's text. For retention: a rule from the hotel and a job that erases the text of notes older than it (the first scheduled job in the codebase).
+
+**Cost of not fixing.** The next shift reads a room number and types it into the search. Guests' names accumulate in notes with no end date.
+
+**Trigger.** The first hotel's data-protection review; or the head of reception asking for the note to open the stay.
+
+---
+
+### Web app: Tasks is the hotel's only, and two of its four tabs are missing
+
+**Why it's here.** Moved on 2026-12-18 trimmed; the shift handover followed the same day. The original's Tasks also has tabs for checklists and incidents, and a card for each; neither has a backend. The screen is connected for the hotel alone, and the `tasks` switch is offered only there, because nobody has looked at it with a cafe's or a restaurant's configuration. The guest is not told that a request is done; the reception sees it and says so.
+
+**What it'd take.** Incidents and checklists are each a model of their own. A cafe's Tasks needs only a look and two lines.
+
+**Cost of not fixing.** A hotel's daily checklists and its incident log stay on paper.
+
+**Trigger.** A hotel that asks for either; or a cafe or restaurant that wants Tasks.
 
 ---
 

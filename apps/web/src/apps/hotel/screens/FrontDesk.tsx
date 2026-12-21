@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { UserPlus } from 'lucide-react'
+import { MessageSquareText, UserPlus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney, formatNumber, formatPercent } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
-import { getFrontDesk, listStaysToRegister, listUnpaidStays, type HotelReservationView, type StayToRegisterView, type UnpaidStayView } from '@/data/repositories'
+import { getFrontDesk, listHandovers, listStaysToRegister, listUnpaidStays, unreadHandoversOf, type HotelReservationView, type StayToRegisterView, type UnpaidStayView } from '@/data/repositories'
 import { ModuleTabs, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
@@ -15,6 +15,8 @@ import { RESERVATION_STATUS, guestsOf } from '../lib/labels'
 
 const SOURCE = 'Reservations, check-ins and check-outs entered here'
 const ROOMS_SOURCE = 'Room status kept by the front desk'
+/** How often the handover line is read again, so that a note a colleague wrote shows without a reload. */
+const HANDOVER_REFRESH_MS = 10_000
 
 /**
  * Front desk (spec 8.4): who arrives, who is in the house and who leaves today.
@@ -35,6 +37,11 @@ const ROOMS_SOURCE = 'Room status kept by the front desk'
  * A guest who was due on an earlier day and has not come stays among the
  * arrivals, and one who has stayed past the departure date stays among the
  * departures, until someone at the desk says otherwise.
+ *
+ * Added, and not the original's (ADR 0028, "Handover notes"): a line that
+ * says how many of the front office's handover notes nobody has read yet,
+ * and opens them. A shift starts here, and Tasks is a click away from where
+ * a receptionist looks.
  */
 export function FrontDesk() {
   const { unitId, unitName, labelOf, linkTo, may } = useUnit()
@@ -44,6 +51,10 @@ export function FrontDesk() {
   const desk = useQuery({ queryKey: ['unit', unitId, 'front-desk'], queryFn: () => getFrontDesk(unitId) })
   const unpaid = useQuery({ queryKey: ['unit', unitId, 'unpaid-stays'], queryFn: () => listUnpaidStays(unitId) })
   const toRegister = useQuery({ queryKey: ['unit', unitId, 'stays-to-register'], queryFn: () => listStaysToRegister(unitId) })
+  // Only for a reader who has Tasks, where the notes are, and only where tasks are switched on.
+  const handoverHref = linkTo('tasks', { tab: 'handover' })
+  const handovers = useQuery({ queryKey: ['unit', unitId, 'handovers'], queryFn: () => listHandovers(unitId), enabled: handoverHref !== null, refetchInterval: HANDOVER_REFRESH_MS })
+  const unreadHandovers = handovers.data ? unreadHandoversOf(handovers.data, 'front-office').length : 0
   const view = desk.data
   const now = demoNow()
   const canEdit = may('edit', 'front-desk')
@@ -267,6 +278,16 @@ export function FrontDesk() {
           footer={view && view.rooms.outOfOrder > 0 ? <p className="text-sm text-muted-foreground">{`${countOf(view.rooms.outOfOrder, 'room')} out of order`}</p> : undefined}
         />
       </div>
+
+      {handoverHref && unreadHandovers > 0 ? (
+        <Link to={handoverHref} data-slot="handover-line" className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-base text-foreground hover:bg-surface-muted max-md:min-h-11">
+          <span className="flex min-w-0 items-center gap-2">
+            <MessageSquareText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <span>{`${countOf(unreadHandovers, 'handover note')} from the last shift not read yet`}</span>
+          </span>
+          <span className="shrink-0 font-medium underline underline-offset-4">Read</span>
+        </Link>
+      ) : null}
 
       <ModuleTabs
         label="Front desk views"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { ApiError } from '../api/http'
-import type { GuestBillResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, SalesResponse, StayGuestResponse, TaskResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
+import type { GuestBillResponse, HandoverNoteResponse, MeResponse, ModuleStatesResponse, OrganizationResponse, OverviewResponse, ReservationResponse, RoomBoardEntryResponse, SalesResponse, StayGuestResponse, TaskResponse, TradingDayResponse, UserGrantResponse, UserResponse } from '../api/types'
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
@@ -11,7 +11,7 @@ import { businessDayOf, organizationDetailOf, organizationViewOf } from './organ
 import { floorPlanViewOf, rowsLayout, tableBillViewOf } from './restaurant'
 import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, servicePeriodsOfDay, tradingDayViewOf } from './sales'
 import { describeFailure } from './session'
-import { taskDepartmentsOf, taskViewOf } from './tasks'
+import { handoverListViewOf, taskDepartmentsOf, taskViewOf, unreadHandoversOf } from './tasks'
 import { personaOf, userAccountViewOf, usersViewOf } from './users'
 
 /**
@@ -1211,5 +1211,51 @@ describe('a task as the Tasks screen reads it', () => {
   it('offers of an application\'s departments those a task can go to', () => {
     expect(taskDepartmentsOf(['Management', 'Front office', 'Housekeeping', 'Maintenance', 'Sales', 'Finance', 'Security'])).toHaveLength(7)
     expect(taskDepartmentsOf(['Housekeeping', 'Gardening'])).toEqual(['Housekeeping'])
+  })
+})
+
+describe('handover notes as the Handover tab reads them', () => {
+  const SEED = '00000000-0000-0000-0000-000000000001'
+  const note = (change: Partial<HandoverNoteResponse> = {}): HandoverNoteResponse => ({
+    id: 'note-1',
+    businessUnitId: 'hotel',
+    department: 'front-office',
+    shift: 'Evening',
+    text: 'The taxi for 305 is confirmed.',
+    writtenAt: '2026-12-18T05:40:00.000Z',
+    writtenBy: 'user-marta',
+    writtenByName: 'Marta',
+    acknowledgedAt: null,
+    acknowledgedBy: null,
+    acknowledgedByName: null,
+    ...change,
+  })
+
+  it('name the department as the screens do, and who wrote and read each', () => {
+    const view = handoverListViewOf({
+      departments: 'all',
+      notes: [
+        note({ acknowledgedAt: '2026-12-18T06:10:00.000Z', acknowledgedBy: 'user-ana', acknowledgedByName: 'Ana' }),
+        note({ id: 'note-2', department: 'housekeeping', writtenBy: SEED, writtenByName: null }),
+        note({ id: 'note-3', writtenBy: 'user-new', writtenByName: null, acknowledgedAt: '2026-12-18T06:10:00.000Z', acknowledgedBy: SEED, acknowledgedByName: null }),
+      ],
+    })
+    expect(view.writesFor).toBe('all')
+    expect(view.notes[0]).toMatchObject({ department: 'Front office', shift: 'Evening', by: 'Marta', acknowledgedBy: 'Ana', at: new Date('2026-12-18T05:40:00.000Z') })
+    // The seed writes as the system; a user nobody named yet is still a colleague.
+    expect(view.notes[1]).toMatchObject({ department: 'Housekeeping', by: 'Sample data' })
+    expect(view.notes[1]?.acknowledgedBy).toBeUndefined()
+    expect(view.notes[2]).toMatchObject({ by: 'A colleague', acknowledgedBy: 'Sample data' })
+  })
+
+  it('say which departments the reader may write for, and count a department\'s unread notes', () => {
+    const view = handoverListViewOf({
+      departments: ['front-office'],
+      notes: [note(), note({ id: 'note-2', acknowledgedAt: '2026-12-18T06:10:00.000Z', acknowledgedBy: 'user-ana', acknowledgedByName: 'Ana' }), note({ id: 'note-3', department: 'housekeeping' })],
+    })
+    expect(view.writesFor).toEqual(['Front office'])
+    expect(unreadHandoversOf(view, 'front-office').map((entry) => entry.id)).toEqual(['note-1'])
+    expect(unreadHandoversOf(view, 'housekeeping').map((entry) => entry.id)).toEqual(['note-3'])
+    expect(unreadHandoversOf(view, 'maintenance')).toEqual([])
   })
 })
