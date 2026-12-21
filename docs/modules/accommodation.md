@@ -212,8 +212,10 @@ A guest's name is not on the board.
 - `checked_in_at`, `checked_out_at` - the moments of check-in and check-out. Set exactly when the status says so.
 - `client_request_id` - the id the client gave the request that made it.
 - `created_by` - the signed-in user who made it.
-- `metadata` - hosts `status_history`: every status it had, when, set by whom, with a note if one was given.
+- `metadata` - hosts `status_history`: every status it had, when, set by whom, with a note if one was given; and `change_history`: every change of its dates and every correction of its guest, when and by whom (see "Changing the dates" and "Correcting the guest").
 - `created_at`, `updated_at`.
+
+**What can change after it is made**: the status, the room, the dates, and of the guest the name, the e-mail, the phone and the number of adults and children. The room type, the rate plan, the price per night, the channel and the number never change.
 
 There is no `is_active`: a reservation has a status, like a Period (ADR 0015). It is never deleted.
 
@@ -263,6 +265,39 @@ Setting the status a reservation already has changes nothing.
 `changeReservationRoom` moves a reservation that holds a room to another room of the same type, if that room is active, not out of order and free for every night. Under the venue's booking lock, as when a reservation is made.
 
 A guest in the house is moved only into a room that is ready, and the room they leave becomes `dirty`.
+
+## Changing the dates
+
+`changeReservationDates` takes the business unit, the reservation, and a new arrival, a new departure, or both. It is how a guest in the house stays longer or leaves earlier, and how a reservation that has not arrived yet moves to other nights. Under the venue's booking lock, like everything that decides who holds a room.
+
+1. Which reservation: `booked` or `confirmed`, both dates may change; `in-house`, **only the departure** (the guest arrived when they arrived: `ArrivalFixedAfterCheckIn`). A reservation that is `checked-out`, `cancelled` or a `no-show` does not change: `ReservationNotChangeable`.
+2. When: `departure` is after `arrival`, at most 365 nights (`InvalidDates`). A new arrival is not before today (`ArrivalInThePast`); an arrival that has already passed may stay as it is. The departure is not in the past: for a guest in the house it is today at the earliest, which means they leave today; for a reservation not yet arrived it is after today, so that a night is left to stay (`DepartureInThePast`). Today is the venue's own calendar date.
+3. Dates that are the ones it has: nothing happens and nothing is recorded.
+4. The room.
+   - **A guest in the house stays in their room.** It must be free for the added nights. If another reservation holds it for one of them, the change is refused with `StayRoomTaken`, which names the reservations in the way by their number and dates, never by a guest's name. The reception then moves one of the two with "Changing the room": usually the one that has not arrived.
+   - **A reservation not yet arrived keeps its room if that is free for the new nights; otherwise it takes the free room of its type with the lowest number**, as a new reservation does. No free room of the type: `NoRoomFree`.
+5. The price: **the price per night stays the reservation's own**, for every night, added ones included. There is one price on a reservation, fixed when it was made.
+6. The change is written with a line in `change_history`: when, by whom, the dates and the room before and after.
+7. Guest registration: a report of arrival carries the departure date (see "Reporting guests"). So when the departure of a stay in the house changes, every arrival that was accepted is pending again and is sent again after the commit, as when a guest is corrected.
+
+**What follows by itself.** A bill has no row: its nights and their tourist tax are worked out from the dates each time it is read, so a longer stay is a longer bill at once. A line that was moved to bill B for a night that is no longer part of the stay is simply not on any bill. A guest in the house has no invoice yet (a payment ends the stay), so no invoice is ever out of step with new dates.
+
+**A guest who has stayed past the departure date** was tolerated before and shown as "was due". Extending the stay is now the way to put that right; the tolerance stays.
+
+Not changed here: the room type, the rate plan, the price of the added nights. A stay that has ended does not change.
+
+## Correcting the guest
+
+`updateReservation` takes any of the guest's name, e-mail, phone, and the number of adults and children (ADR 0013: only the fields given change; none given changes nothing).
+
+- Not for a reservation that is `checked-out`, `cancelled` or a `no-show` (`ReservationNotChangeable`).
+- Adults at least 1, children from 0, and together they fit the room type's capacity (`InvalidGuests`, `TooManyGuests`).
+- **Not fewer people than the guests already entered on the stay** (`FewerThanGuestsEntered`, with how many stand on it): a guest is taken off the stay first.
+- The change is written with a line in `change_history`: when, by whom, and **which fields changed, not their values**. The name and the contact are personal data and are kept in one place, the reservation itself.
+
+The number of adults and children is what the tourist tax is worked out from for anyone not yet entered as a guest, so a bill follows the correction by itself.
+
+It takes the reservation's row, not the booking lock: nothing here decides who holds a room.
 
 ## Which room is free
 
@@ -544,6 +579,8 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST reservations/:id/{confirm,cancel,no-show}` with an optional `note`.
 - `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
 - `GET reservations/:id/room-choices`, `POST reservations/:id/room` with `roomId`.
+- `POST reservations/:id/dates` with `arrival`, `departure` or both. The answer is the reservation, with `movedFromRoom` (a room's number, or `null`) saying whether it now holds another room. `StayRoomTaken` goes out with `inTheWay`: each reservation's `code`, `number`, `arrival` and `departure`.
+- `PATCH reservations/:id` with any of `guestName`, `guestEmail`, `guestPhone`, `adults`, `children`; `null` clears the e-mail or the phone.
 - `GET reservations/:id/bill`; `POST reservations/:id/bill/charges` with `department`, `description`, `amount`, `clientRequestId` and optionally `bill`; `POST reservations/:id/bill/charges/:chargeId/remove` with `reason`; `POST reservations/:id/bill/split` with `lines` and `bill`.
 - `POST reservations/:id/bill/pay` with `bill`, `paymentMethod`, `tillRegisterId` and `clientRequestId`; the staff session travels in the header `x-staff-session`, as at the till. `GET unpaid-stays`.
 - `POST reservations/:id/bill/invoices/:invoiceId/cancel` with `reason` and `clientRequestId`, and the same header.
@@ -564,7 +601,7 @@ A price is `{ "amount": 11800, "currency": "EUR" }`, in minor units. Dates are `
 - A fee for a cancellation, a no-show or an early departure. Charges that arrive from a restaurant's or a bar's own till.
 - Reading a document with a scanner or a camera. Proof of an exemption.
 - Housekeeping, room standards, linen, lost property.
-- Changing the dates, the type or the guest of a reservation, and so also extending a stay.
+- Changing the room type or the rate plan of a reservation. A different price for nights added to a stay. A stay split across two rooms. Offering other free rooms when a guest in the house cannot stay on in theirs.
 - A record of when a room was out of order, and of who cleaned it when.
 - A room move written into the reservation's history.
 - A register of guests across stays.

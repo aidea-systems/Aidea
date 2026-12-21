@@ -181,3 +181,44 @@ The rules are in `docs/modules/accommodation.md`, "The hotel's day".
 ## The hotel's revenue over time (2026-12-16)
 
 The hotel's Revenue screen shows occupancy, ADR and RevPAR for the last 7, 28 or 90 nights against as many before, booking pace for eight weeks, channels and rate plans, as the frontend's does. Decided with the user: **GOPPAR is left out** until costs are recorded; **revenue is without VAT**, as on Today; **pickup counts reservations made in the last seven days**, cancellations not taken off (the frontend's rule). A reservation is "made" when the first entry of its status history says, which in use is when it was created. Rules in `docs/modules/accommodation.md`, "The hotel's revenue".
+
+## Changing a stay (2026-12-21)
+
+Until now a reservation changed only its status and its room. A guest who stayed a night longer either overstayed, which was tolerated, or got a second reservation; a booking moved by a day was cancelled and made again under a new number. A reception does both many times a day, and a reception system that cannot is the first thing a head of reception notices. The frontend has no screen for either: its reservation is made once.
+
+### What may change
+
+The dates, and of the guest the name, the contact and the number of adults and children. Not the room type, the rate plan or the price: each of those needs a rule for the nights already stayed, and none has been asked for.
+
+A stay that has ended, a cancelled reservation and a no-show do not change. For the dates that is held in the database too, by a trigger, for anyone: the dates of a stay that ended are what its invoice was issued for.
+
+### A guest in the house changes only the departure
+
+The arrival is the day they came. It is what their bill starts from and what was reported to the register of guests. The database refuses a change of arrival once a reservation has a check-in.
+
+### The price of an added night is the stay's own (decided with the user)
+
+A reservation has one price per night, fixed when it was made. Today's price for the added nights would need a price per night, which is a larger change to the bill, the revenue figures and the invoice. Until a hotel asks for it, a guest who extends pays what they paid.
+
+### The room: a guest stays put, a booking moves (decided with the user)
+
+A guest in the house is in a room, so an extension keeps that room or is refused, and the refusal names what is in the way by number and dates, as taking a room out of order does. The reception decides who moves; usually it is the reservation that has not arrived, with the existing change of room. Offering other free rooms in the same step was left out as about half a day more.
+
+A reservation that has not arrived holds a room only on paper, so it is treated as when it was made: its own room if free for the new nights, otherwise the free room of its type with the lowest number.
+
+### Adults and children can be corrected, within what is already known (decided with the user)
+
+The counts are what a desk corrects most at check-in, and they set the tourist tax for anyone not yet entered. They must fit the room type, and cannot go below the guests already entered on the stay: taking a person off a stay is its own step, with its own rules about what was reported.
+
+### The history says that the guest was corrected, not what they were called
+
+A correction records which fields changed, by whom and when. The earlier name or phone number is not kept: it was wrong, and it is personal data.
+
+### A changed departure is reported again
+
+eVisitor's report of arrival carries the planned departure, and a correction is sent as the whole report again (ADR 0027). So a stay in the house whose departure changes has its accepted arrivals made pending and sent after the commit. The register is simulated; the rule is the real one.
+
+### Two buttons that are not the frontend's (decided with the user)
+
+"Change dates", which reads "Extend or shorten stay" for a guest in the house, and "Edit guest", both in a reservation's drawer.
+
