@@ -14,6 +14,7 @@ import {
   type ReservationListFilters,
   type ReservationStatus,
   UNPAID_REASON_MAX_LENGTH,
+  type UpdatableReservationFields,
 } from '@bi/accommodation';
 import {
   type InvalidIdError,
@@ -212,6 +213,66 @@ export function parseRoomBody(
   const roomId = parseRoomId(shape.data.roomId);
   if (!isOk(roomId)) return err({ kind: 'InvalidRoomId', details: roomId.error });
   return ok({ roomId: roomId.value });
+}
+
+// -----------------------------------------------------------------------------
+// POST .../reservations/:id/dates body
+// -----------------------------------------------------------------------------
+
+// Either date, both, or neither: a date that is left out stays as it is.
+const datesBodySchema = z
+  .object({ arrival: isoDateString.optional(), departure: isoDateString.optional() })
+  .strict();
+
+export function parseDatesBody(
+  raw: unknown,
+): Result<
+  { arrival?: Date; departure?: Date },
+  { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+> {
+  const shape = datesBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const { arrival, departure } = shape.data;
+  return ok({
+    ...(arrival === undefined ? {} : { arrival }),
+    ...(departure === undefined ? {} : { departure }),
+  });
+}
+
+// -----------------------------------------------------------------------------
+// PATCH .../reservations/:id body
+// -----------------------------------------------------------------------------
+
+// What of the guest can be corrected (ADR 0013). `null` clears the e-mail
+// or the phone. Strict: the dates have a route of their own, and the
+// room type, the rate plan and the price do not change. The issues of a
+// refused body name a field and never repeat a value.
+const updateBodySchema = z
+  .object({
+    guestName: z.string().trim().min(1).max(RESERVATION_GUEST_NAME_MAX_LENGTH).optional(),
+    guestEmail: contact(RESERVATION_EMAIL_MAX_LENGTH).nullable().optional(),
+    guestPhone: contact(RESERVATION_PHONE_MAX_LENGTH).nullable().optional(),
+    adults: z.number().int().min(1).max(RESERVATION_GUESTS_MAX).optional(),
+    children: z.number().int().min(0).max(RESERVATION_GUESTS_MAX).optional(),
+  })
+  .strict();
+
+export function parseUpdateReservationBody(
+  raw: unknown,
+): Result<
+  Partial<UpdatableReservationFields>,
+  { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+> {
+  const shape = updateBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  const fields: Partial<UpdatableReservationFields> = {};
+  if (b.guestName !== undefined) fields.guestName = b.guestName;
+  if (b.guestEmail !== undefined) fields.guestEmail = b.guestEmail;
+  if (b.guestPhone !== undefined) fields.guestPhone = b.guestPhone;
+  if (b.adults !== undefined) fields.adults = b.adults;
+  if (b.children !== undefined) fields.children = b.children;
+  return ok(fields);
 }
 
 // -----------------------------------------------------------------------------

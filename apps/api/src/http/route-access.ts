@@ -242,6 +242,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/accommodation/reservations`]: unit('reception.read'),
   [`POST ${U}/accommodation/reservations`]: unit('reception.write'),
   [`GET ${U}/accommodation/reservations/:id`]: unit('reception.read'),
+  [`PATCH ${U}/accommodation/reservations/:id`]: unit('reception.write'),
   [`GET ${U}/accommodation/reservations/:id/bill`]: unit('reception.read'),
   [`POST ${U}/accommodation/reservations/:id/bill/charges`]: unit('reception.write'),
   [`POST ${U}/accommodation/reservations/:id/bill/charges/:chargeId/remove`]:
@@ -254,6 +255,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`POST ${U}/accommodation/reservations/:id/check-in`]: unit('reception.write'),
   [`POST ${U}/accommodation/reservations/:id/check-out`]: unit('reception.write'),
   [`POST ${U}/accommodation/reservations/:id/confirm`]: unit('reception.write'),
+  [`POST ${U}/accommodation/reservations/:id/dates`]: unit('reception.write'),
   [`POST ${U}/accommodation/reservations/:id/no-show`]: unit('reception.write'),
   [`POST ${U}/accommodation/reservations/:id/room`]: unit('reception.write'),
   [`GET ${U}/accommodation/reservations/:id/room-choices`]: unit('reception.read'),

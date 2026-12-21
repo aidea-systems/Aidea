@@ -3,6 +3,7 @@ import type {
   AddStayChargeError,
   AssignHousekeepingTaskError,
   CancelStayInvoiceError,
+  ChangeReservationDatesError,
   ChangeReservationRoomError,
   ChangeReservationStatusError,
   CheckInError,
@@ -26,6 +27,7 @@ import type {
   StartHousekeepingTaskError,
   StayGuestNotFoundError,
   UpdateRatePlanError,
+  UpdateReservationError,
   UpdateRoomError,
   UpdateRoomTypeError,
   WriteStayGuestError,
@@ -66,6 +68,8 @@ export type AccommodationError =
   | CreateReservationError
   | ChangeReservationStatusError
   | ChangeReservationRoomError
+  | ChangeReservationDatesError
+  | UpdateReservationError
   | CheckInError
   | CheckOutError
   | SetRoomHousekeepingStatusError
@@ -133,6 +137,11 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   CannotUpdateInactiveRatePlan: { status: 409 },
   RatePlanInactive: { status: 409 },
   ArrivalInThePast: { status: 409 },
+  DepartureInThePast: { status: 409 },
+  ArrivalFixedAfterCheckIn: { status: 409 },
+  ReservationNotChangeable: { status: 409 },
+  StayRoomTaken: { status: 409 },
+  FewerThanGuestsEntered: { status: 409 },
   TooManyGuests: { status: 409 },
   RoomNotOfType: { status: 409 },
   RoomInactive: { status: 409 },

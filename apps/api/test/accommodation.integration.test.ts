@@ -823,6 +823,221 @@ describe('arrivals and departures', () => {
   });
 });
 
+describe('changing a stay', () => {
+  const book = async (overrides: Json = {}) =>
+    created(rooms(hotel, 'reservations'), stay(overrides));
+  const dates = (id: string, body: Json) => post(`reservations/${id}/dates`, body);
+  const patch = (id: string, body: Json) =>
+    call('PATCH', tokenA, rooms(hotel, `reservations/${id}`), body);
+  const answer = (a: Answer) => [a.status, a.body.error];
+
+  it('lets a guest in the house stay longer, names what is in the way, and never moves the day they came', async () => {
+    const ana = await book({ arrival: '2026-12-10', departure: '2026-12-12', roomId: room101 });
+    const id = String(ana.id);
+    expect((await post(`reservations/${id}/check-in`)).status).toBe(200);
+
+    const longer = await dates(id, { departure: '2026-12-14' });
+    expect(longer.status).toBe(200);
+    expect(longer.body).toMatchObject({
+      id,
+      status: 'in-house',
+      arrival: '2026-12-10',
+      departure: '2026-12-14',
+      nights: 4,
+      roomNumber: '101',
+      movedFromRoom: null,
+      // The price of a night is the one the stay was made at.
+      rate: ana.rate,
+      changes: [
+        {
+          kind: 'dates',
+          at: NOW.toISOString(),
+          by: USER_A,
+          from: { arrival: '2026-12-10', departure: '2026-12-12', room: '101' },
+          to: { arrival: '2026-12-10', departure: '2026-12-14', room: '101' },
+        },
+      ],
+    });
+    // Asked again, or asked nothing: the stay as it is, and nothing more recorded.
+    expect((await dates(id, { departure: '2026-12-14' })).body.changes).toHaveLength(1);
+    expect((await dates(id, {})).body).toMatchObject({ departure: '2026-12-14' });
+
+    // Someone else holds the room from the 14th.
+    const borna = await book({
+      guestName: 'Borna Babić',
+      arrival: '2026-12-14',
+      departure: '2026-12-16',
+      roomId: room101,
+    });
+    const taken = await dates(id, { departure: '2026-12-15' });
+    expect(taken.status).toBe(409);
+    expect(taken.body).toEqual({
+      error: 'StayRoomTaken',
+      kind: 'StayRoomTaken',
+      id: room101,
+      number: '101',
+      inTheWay: [
+        {
+          code: borna.code,
+          number: borna.number,
+          arrival: '2026-12-14',
+          departure: '2026-12-16',
+        },
+      ],
+    });
+    expect(JSON.stringify(taken.body)).not.toContain('Babić');
+
+    expect(answer(await dates(id, { arrival: '2026-12-11' }))).toEqual([
+      409,
+      'ArrivalFixedAfterCheckIn',
+    ]);
+    const past = await dates(id, { departure: '2026-12-09' });
+    expect([past.status, past.body.error, past.body.reason]).toEqual([
+      400,
+      'InvalidDates',
+      'departure_not_after_arrival',
+    ]);
+    expect((await get(`reservations/${id}`)).body).toMatchObject({ departure: '2026-12-14' });
+  });
+
+  it('moves a reservation that has not arrived, into another room of its type when its own is held', async () => {
+    const ana = await book({ arrival: '2026-12-12', departure: '2026-12-14', roomId: room101 });
+    const borna = await book({
+      guestName: 'Borna Babić',
+      arrival: '2026-12-16',
+      departure: '2026-12-18',
+      roomId: room101,
+    });
+
+    const moved = await dates(String(borna.id), { arrival: '2026-12-13', departure: '2026-12-15' });
+    expect(moved.status).toBe(200);
+    expect(moved.body).toMatchObject({
+      arrival: '2026-12-13',
+      departure: '2026-12-15',
+      roomNumber: '102',
+      movedFromRoom: '101',
+    });
+
+    // Both doubles are held on the 13th now.
+    const cvita = await book({
+      guestName: 'Cvita Car',
+      arrival: '2026-12-20',
+      departure: '2026-12-22',
+    });
+    expect(
+      answer(await dates(String(cvita.id), { arrival: '2026-12-13', departure: '2026-12-14' })),
+    ).toEqual([409, 'NoRoomFree']);
+    const early = await dates(String(cvita.id), { arrival: '2026-12-09' });
+    expect([early.status, early.body.error, early.body.arrival, early.body.today]).toEqual([
+      409,
+      'ArrivalInThePast',
+      '2026-12-09',
+      '2026-12-10',
+    ]);
+    const late = await dates(String(ana.id), { arrival: '2026-12-08', departure: '2026-12-10' });
+    expect(answer(late)).toEqual([409, 'ArrivalInThePast']);
+
+    // A reservation that was cancelled does not move.
+    expect((await post(`reservations/${String(ana.id)}/cancel`)).status).toBe(200);
+    const cancelled = await dates(String(ana.id), { departure: '2026-12-15' });
+    expect([cancelled.status, cancelled.body.error, cancelled.body.status]).toEqual([
+      409,
+      'ReservationNotChangeable',
+      'cancelled',
+    ]);
+  });
+
+  it('corrects the guest: only what is sent, within the room, and says which fields changed', async () => {
+    const ana = await book({ guestEmail: 'ana@example.com' });
+    const id = String(ana.id);
+
+    const corrected = await patch(id, {
+      guestName: '  Ana Horvat  ',
+      guestPhone: '+385 91 111 2222',
+    });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body).toMatchObject({
+      guestName: 'Ana Horvat',
+      guestPhone: '+385 91 111 2222',
+      guestEmail: 'ana@example.com',
+      adults: 2,
+      changes: [
+        { kind: 'guest', at: NOW.toISOString(), by: USER_A, fields: ['guestName', 'guestPhone'] },
+      ],
+    });
+    // The history says that the guest was corrected, not what they were called.
+    const kept = JSON.stringify(corrected.body.changes);
+    for (const value of ['Anić', 'Horvat', '111 2222']) expect(kept).not.toContain(value);
+
+    expect((await patch(id, { guestEmail: null })).body).toMatchObject({ guestEmail: null });
+    // An empty body, and what is there already: the reservation as it is.
+    const same = await patch(id, {});
+    expect([same.status, (same.body.changes as Json[]).length]).toEqual([200, 2]);
+    expect(((await patch(id, { adults: 2 })).body.changes as Json[]).length).toBe(2);
+
+    const one = await patch(id, { adults: 1, children: 1 });
+    expect(one.body).toMatchObject({ adults: 1, children: 1 });
+    const tooMany = await patch(id, { adults: 3 });
+    expect([tooMany.status, tooMany.body.error, tooMany.body.capacity]).toEqual([
+      409,
+      'TooManyGuests',
+      2,
+    ]);
+
+    // What is not the guest's to correct is refused by the shape of the body.
+    for (const body of [
+      { adults: 0 },
+      { guestName: '' },
+      { arrival: '2026-12-13' },
+      { rate: { amount: 1, currency: 'EUR' } },
+      { roomTypeId: double },
+      { guestPhone: 'x' },
+    ]) {
+      expect([JSON.stringify(body), ...answer(await patch(id, body))]).toEqual([
+        JSON.stringify(body),
+        400,
+        'invalid_body',
+      ]);
+    }
+    expect((await get(`reservations/${id}`)).body).toMatchObject({
+      guestName: 'Ana Horvat',
+      adults: 1,
+    });
+  });
+
+  it('answers what is malformed or not there, and nothing to another tenant', async () => {
+    const id = String((await book()).id);
+    expect(answer(await dates(id, { departure: '2026-02-30' }))).toEqual([400, 'invalid_body']);
+    expect(answer(await dates(id, { nights: 3 }))).toEqual([400, 'invalid_body']);
+    expect(answer(await dates('nope', { departure: '2026-12-15' }))).toEqual([
+      400,
+      'invalid_reservation_id',
+    ]);
+    expect(answer(await dates(MISSING_UUID, { departure: '2026-12-15' }))).toEqual([
+      404,
+      'reservation_not_found',
+    ]);
+    expect(answer(await patch(MISSING_UUID, { adults: 1 }))).toEqual([
+      404,
+      'reservation_not_found',
+    ]);
+    expect(
+      (
+        await call('POST', tokenB, rooms(hotel, `reservations/${id}/dates`), {
+          departure: '2026-12-15',
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (await call('PATCH', tokenB, rooms(hotel, `reservations/${id}`), { adults: 1 })).status,
+    ).toBe(404);
+    expect((await get(`reservations/${id}`)).body).toMatchObject({
+      departure: '2026-12-14',
+      adults: 2,
+    });
+  });
+});
+
 describe('housekeeping', () => {
   const tasks = async () => (await get('housekeeping')).body.tasks as Json[];
   const stepOn = (id: unknown, action: string, body: Json = {}) =>

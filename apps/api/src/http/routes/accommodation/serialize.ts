@@ -139,6 +139,9 @@ export function serializeReservation(details: ReservationDetails): Record<string
     checkedInAt: iso(r.checkedInAt),
     checkedOutAt: iso(r.checkedOutAt),
     history: r.statusHistory,
+    // Every change of its dates (with the room before and after) and
+    // every correction of its guest (which fields, never their values).
+    changes: r.changeHistory,
     createdBy: r.createdBy,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),

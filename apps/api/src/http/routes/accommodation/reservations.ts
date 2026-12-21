@@ -1,13 +1,17 @@
 import {
+  type ReservationInTheWay,
+  changeReservationDates,
   changeReservationRoom,
   changeReservationStatus,
   checkInGuest,
   checkOutGuest,
   createReservation,
   findReservationDetails,
+  formatReservationCode,
   listReservations,
   readBookingOptions,
   readRoomChoices,
+  updateReservation,
 } from '@bi/accommodation';
 import { isOk, parseRoomReservationId } from '@bi/core';
 import { withTenantTx } from '@bi/db';
@@ -19,9 +23,11 @@ import {
   parseCheckInBody,
   parseCheckOutBody,
   parseCreateReservationBody,
+  parseDatesBody,
   parseListReservationsQuery,
   parseRoomBody,
   parseStatusBody,
+  parseUpdateReservationBody,
 } from '../../validation/accommodation/reservations.js';
 import {
   ACCOMMODATION_BASE_PATH,
@@ -49,6 +55,8 @@ import {
  *   POST .../accommodation/reservations/:id/check-out   { note?, unpaidReason? }
  *   GET  .../accommodation/reservations/:id/room-choices
  *   POST .../accommodation/reservations/:id/room        { roomId }
+ *   POST .../accommodation/reservations/:id/dates       { arrival?, departure? }
+ *   PATCH .../accommodation/reservations/:id            { guestName?, guestEmail?, guestPhone?, adults?, children? }
  *
  * A reservation is `{ clientRequestId, guestName, guestEmail?,
  * guestPhone?, adults, children?, roomTypeId, roomId?, arrival,
@@ -84,6 +92,18 @@ import {
  * in to, the held one first, each with the `status` it shows now and
  * whether it is `ready` for a guest.
  *
+ * **Changing a stay** (ADR 0024, "Changing a stay"). `dates` moves a
+ * reservation that has not arrived, and lets a guest in the house stay
+ * longer or leave earlier; a date left out stays as it is. The answer
+ * is the reservation, with `movedFromRoom`: the number of the room it
+ * held before when the new nights took it to another, otherwise `null`.
+ * A guest in the house whose room is held by others for a new night is
+ * answered `409 StayRoomTaken` with `inTheWay`, each reservation's
+ * `code`, `number`, `arrival` and `departure` and never a guest's name. `PATCH`
+ * corrects the guest: only the fields sent, `null` clears the e-mail or
+ * the phone, and an empty body answers the reservation as it is. The
+ * price, the room type and the rate plan are not among them.
+ *
  * Whoever is signed in may do all of this until the server has roles.
  * The answers carry the guest's name and contact; nothing here logs
  * them.
@@ -96,7 +116,10 @@ import {
  *         past; a room type or rate plan that is inactive; a change of
  *         status that the reservation's status does not allow; a
  *         check-in before the arrival date or with no night left, or
- *         into a room that is dirty, occupied or out of order
+ *         into a room that is dirty, occupied or out of order; a change
+ *         of a stay that is over, of the arrival of a guest in the
+ *         house, to a departure in the past, onto nights the guest's
+ *         room is held for, or to fewer people than are entered on it
  */
 const BASE = `${ACCOMMODATION_BASE_PATH}/reservations`;
 
@@ -273,6 +296,52 @@ export function registerReservationRoutes(
       businessUnitId: unit.id,
       id: path.id,
       roomId: body.value.roomId,
+    });
+    if (!isOk(result)) return replyWithAccommodationError(reply, result.error);
+    return reply.code(200).send(serializeReservation(result.value));
+  });
+
+  app.post(`${BASE}/:id/dates`, { preHandler }, async (request, reply) => {
+    const path = parseIdParam(request.params, parseRoomReservationId);
+    if (path.kind !== 'ok') return replyWithBadId(reply, 'reservation', path);
+    const body = parseDatesBody(request.body);
+    if (!isOk(body)) {
+      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+    const unit = guardedBusinessUnit(request);
+    const result = await changeReservationDates(db, deps, {
+      businessUnitId: unit.id,
+      id: path.id,
+      ...body.value,
+    });
+    if (!isOk(result)) {
+      const e = result.error;
+      if (e.kind !== 'StayRoomTaken') return replyWithAccommodationError(reply, e);
+      // The reservations in the way by their codes, as people say them.
+      const inTheWay: (ReservationInTheWay & { code: string })[] = e.inTheWay.map((r) => ({
+        ...r,
+        code: formatReservationCode(r.number),
+      }));
+      return replyWithAccommodationError(reply, { ...e, inTheWay });
+    }
+    return reply.code(200).send({
+      ...serializeReservation(result.value),
+      movedFromRoom: result.value.movedFromRoom,
+    });
+  });
+
+  app.patch(`${BASE}/:id`, { preHandler }, async (request, reply) => {
+    const path = parseIdParam(request.params, parseRoomReservationId);
+    if (path.kind !== 'ok') return replyWithBadId(reply, 'reservation', path);
+    const body = parseUpdateReservationBody(request.body);
+    if (!isOk(body)) {
+      return reply.code(400).send({ error: 'invalid_body', issues: body.error.issues });
+    }
+    const unit = guardedBusinessUnit(request);
+    const result = await updateReservation(db, deps, {
+      businessUnitId: unit.id,
+      id: path.id,
+      fields: body.value,
     });
     if (!isOk(result)) return replyWithAccommodationError(reply, result.error);
     return reply.code(200).send(serializeReservation(result.value));
