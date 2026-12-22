@@ -243,10 +243,11 @@ export function parseDatesBody(
 // PATCH .../reservations/:id body
 // -----------------------------------------------------------------------------
 
-// What of the guest can be corrected (ADR 0013). `null` clears the e-mail
-// or the phone. Strict: the dates have a route of their own, and the
-// room type, the rate plan and the price do not change. The issues of a
-// refused body name a field and never repeat a value.
+// What of the guest can be corrected (ADR 0013), and the reservation's
+// note (`requests`). `null` clears the e-mail, the phone or the note.
+// Strict: the dates have a route of their own, and the room type, the
+// rate plan and the price do not change. The issues of a refused body
+// name a field and never repeat a value.
 const updateBodySchema = z
   .object({
     guestName: z.string().trim().min(1).max(RESERVATION_GUEST_NAME_MAX_LENGTH).optional(),
@@ -254,6 +255,7 @@ const updateBodySchema = z
     guestPhone: contact(RESERVATION_PHONE_MAX_LENGTH).nullable().optional(),
     adults: z.number().int().min(1).max(RESERVATION_GUESTS_MAX).optional(),
     children: z.number().int().min(0).max(RESERVATION_GUESTS_MAX).optional(),
+    requests: z.string().trim().min(1).max(RESERVATION_REQUESTS_MAX_LENGTH).nullable().optional(),
   })
   .strict();
 
@@ -272,6 +274,7 @@ export function parseUpdateReservationBody(
   if (b.guestPhone !== undefined) fields.guestPhone = b.guestPhone;
   if (b.adults !== undefined) fields.adults = b.adults;
   if (b.children !== undefined) fields.children = b.children;
+  if (b.requests !== undefined) fields.requests = b.requests;
   return ok(fields);
 }
 

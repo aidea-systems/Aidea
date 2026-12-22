@@ -1005,6 +1005,53 @@ describe('changing a stay', () => {
     });
   });
 
+  it('changes the note of a reservation after it is made, and says only that it changed', async () => {
+    const ana = await book();
+    const id = String(ana.id);
+    expect(ana.requests).toBeNull();
+
+    const noted = await patch(id, { requests: '  Arrives at 23:00. Feather allergy.  ' });
+    expect(noted.status).toBe(200);
+    expect(noted.body).toMatchObject({
+      requests: 'Arrives at 23:00. Feather allergy.',
+      guestName: ana.guestName,
+      changes: [{ kind: 'guest', at: NOW.toISOString(), by: USER_A, fields: ['requests'] }],
+    });
+    // What the note says is on the reservation and not in its history.
+    const kept = JSON.stringify(noted.body.changes);
+    for (const value of ['23:00', 'Feather', 'allergy']) expect(kept).not.toContain(value);
+    // The same note again changes nothing; the front desk's rows carry it.
+    expect(
+      ((await patch(id, { requests: 'Arrives at 23:00. Feather allergy.' })).body.changes as Json[])
+        .length,
+    ).toBe(1);
+
+    const cleared = await patch(id, { requests: null });
+    expect([cleared.status, cleared.body.requests]).toEqual([200, null]);
+    expect((cleared.body.changes as Json[]).length).toBe(2);
+
+    for (const body of [{ requests: '   ' }, { requests: 'x'.repeat(501) }, { requests: 5 }]) {
+      const refused = await patch(id, body);
+      expect([JSON.stringify(body).slice(0, 30), ...answer(refused)]).toEqual([
+        JSON.stringify(body).slice(0, 30),
+        400,
+        'invalid_body',
+      ]);
+      // A refusal names the field and does not repeat what was typed.
+      expect(JSON.stringify(refused.body)).not.toContain('xxxxx');
+    }
+
+    // Not on a stay that is over or was cancelled.
+    expect((await post(`reservations/${id}/cancel`, {})).status).toBe(200);
+    const late = await patch(id, { requests: 'Charger left behind' });
+    expect([late.status, late.body.error, late.body.status]).toEqual([
+      409,
+      'ReservationNotChangeable',
+      'cancelled',
+    ]);
+    expect((await get(`reservations/${id}`)).body.requests).toBeNull();
+  });
+
   it('answers what is malformed or not there, and nothing to another tenant', async () => {
     const id = String((await book()).id);
     expect(answer(await dates(id, { departure: '2026-02-30' }))).toEqual([400, 'invalid_body']);
