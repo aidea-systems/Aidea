@@ -3,6 +3,7 @@ import {
   changeReservationDates,
   changeReservationRoom,
   changeReservationStatus,
+  changeReservationTerms,
   checkInGuest,
   checkOutGuest,
   createReservation,
@@ -28,6 +29,7 @@ import {
   parseListReservationsQuery,
   parseRoomBody,
   parseStatusBody,
+  parseTermsBody,
   parseUpdateReservationBody,
 } from '../../validation/accommodation/reservations.js';
 import {
@@ -58,6 +60,7 @@ import {
  *   GET  .../accommodation/reservations/:id/room-choices
  *   POST .../accommodation/reservations/:id/room        { roomId }
  *   POST .../accommodation/reservations/:id/dates       { arrival?, departure? }
+ *   POST .../accommodation/reservations/:id/terms       { price, roomTypeId?, ratePlanId?, roomId? }
  *   PATCH .../accommodation/reservations/:id            { guestName?, guestEmail?, guestPhone?, adults?, children? }
  *
  * A reservation is `{ clientRequestId, guestName, guestEmail?,
@@ -333,6 +336,39 @@ export function registerReservationRoutes(
       }));
       return replyWithAccommodationError(reply, { ...e, inTheWay });
     }
+    return reply.code(200).send({
+      ...serializeReservation(result.value),
+      movedFromRoom: result.value.movedFromRoom,
+    });
+  });
+
+  // The room type, the plan and the price of a reservation that has not
+  // arrived: an upgrade at the desk, a booking changed by phone. `price`
+  // is `keep` or `new`; an amount is never sent.
+  app.post(`${BASE}/:id/terms`, { preHandler }, async (request, reply) => {
+    const path = parseIdParam(request.params, parseRoomReservationId);
+    if (path.kind !== 'ok') return replyWithBadId(reply, 'reservation', path);
+    const body = parseTermsBody(request.body);
+    if (!isOk(body)) {
+      const e = body.error;
+      switch (e.kind) {
+        case 'InvalidBody':
+          return reply.code(400).send({ error: 'invalid_body', issues: e.issues });
+        case 'InvalidRoomTypeId':
+          return reply.code(400).send({ error: 'invalid_room_type_id', details: e.details });
+        case 'InvalidRatePlanId':
+          return reply.code(400).send({ error: 'invalid_rate_plan_id', details: e.details });
+        case 'InvalidRoomId':
+          return reply.code(400).send({ error: 'invalid_room_id', details: e.details });
+      }
+    }
+    const unit = guardedBusinessUnit(request);
+    const result = await changeReservationTerms(db, deps, {
+      businessUnitId: unit.id,
+      id: path.id,
+      ...body.value,
+    });
+    if (!isOk(result)) return replyWithAccommodationError(reply, result.error);
     return reply.code(200).send({
       ...serializeReservation(result.value),
       movedFromRoom: result.value.movedFromRoom,

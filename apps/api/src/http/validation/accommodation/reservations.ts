@@ -242,6 +242,64 @@ export function parseDatesBody(
 }
 
 // -----------------------------------------------------------------------------
+// POST .../reservations/:id/terms body
+// -----------------------------------------------------------------------------
+
+// The room type, the rate plan and the price of a reservation that has
+// not arrived. `price` says what happens to the price per night and is
+// always given; no amount is ever sent. Strict.
+const termsBodySchema = z
+  .object({
+    price: z.enum(['keep', 'new']),
+    roomTypeId: z.string().optional(),
+    ratePlanId: z.string().optional(),
+    roomId: z.string().optional(),
+  })
+  .strict();
+
+export type TermsBodyError =
+  | { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] }
+  | { kind: 'InvalidRoomTypeId'; details: InvalidIdError }
+  | { kind: 'InvalidRatePlanId'; details: InvalidIdError }
+  | { kind: 'InvalidRoomId'; details: InvalidIdError };
+
+export function parseTermsBody(raw: unknown): Result<
+  {
+    price: 'keep' | 'new';
+    roomTypeId?: RoomTypeId;
+    ratePlanId?: RatePlanId;
+    roomId?: RoomId;
+  },
+  TermsBodyError
+> {
+  const shape = termsBodySchema.safeParse(raw);
+  if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
+  const b = shape.data;
+  const body: {
+    price: 'keep' | 'new';
+    roomTypeId?: RoomTypeId;
+    ratePlanId?: RatePlanId;
+    roomId?: RoomId;
+  } = { price: b.price };
+  if (b.roomTypeId !== undefined) {
+    const id = parseRoomTypeId(b.roomTypeId);
+    if (!isOk(id)) return err({ kind: 'InvalidRoomTypeId', details: id.error });
+    body.roomTypeId = id.value;
+  }
+  if (b.ratePlanId !== undefined) {
+    const id = parseRatePlanId(b.ratePlanId);
+    if (!isOk(id)) return err({ kind: 'InvalidRatePlanId', details: id.error });
+    body.ratePlanId = id.value;
+  }
+  if (b.roomId !== undefined) {
+    const id = parseRoomId(b.roomId);
+    if (!isOk(id)) return err({ kind: 'InvalidRoomId', details: id.error });
+    body.roomId = id.value;
+  }
+  return ok(body);
+}
+
+// -----------------------------------------------------------------------------
 // PATCH .../reservations/:id body
 // -----------------------------------------------------------------------------
 

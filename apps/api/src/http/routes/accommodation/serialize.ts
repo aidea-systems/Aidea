@@ -11,6 +11,7 @@ import {
   type NightTotals,
   type RatePlan,
   type Reservation,
+  type ReservationChangeEvent,
   type ReservationDetails,
   type Room,
   type RoomBoardEntry,
@@ -18,6 +19,7 @@ import {
   type StayGuest,
   type StayInvoice,
   type StayToRegister,
+  type TermsOnRecord,
   type UnpaidStay,
   formatReservationCode,
   nightsOf,
@@ -139,13 +141,30 @@ export function serializeReservation(details: ReservationDetails): Record<string
     checkedInAt: iso(r.checkedInAt),
     checkedOutAt: iso(r.checkedOutAt),
     history: r.statusHistory,
-    // Every change of its dates (with the room before and after) and
-    // every correction of its guest (which fields, never their values).
-    changes: r.changeHistory,
+    // Every change of its dates (with the room before and after), every
+    // correction of its guest (which fields, never their values), and
+    // every change of its room type, plan and price (before and after).
+    changes: r.changeHistory.map(serializeChange),
     createdBy: r.createdBy,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   };
+}
+
+/** What a reservation was sold as, with its price per night as money on the wire. */
+const serializeTerms = (terms: TermsOnRecord): Record<string, unknown> => ({
+  roomType: terms.roomType,
+  ratePlan: terms.ratePlan,
+  room: terms.room,
+  rate: {
+    amount: bigintToSafeNumber(BigInt(terms.rateAmount), 'rate'),
+    currency: terms.rateCurrency,
+  },
+});
+
+function serializeChange(change: ReservationChangeEvent): Record<string, unknown> {
+  if (change.kind !== 'terms') return change;
+  return { ...change, from: serializeTerms(change.from), to: serializeTerms(change.to) };
 }
 
 /** The little of a reservation that the room board shows beside a room. */

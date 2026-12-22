@@ -6,6 +6,7 @@ import type {
   ChangeReservationDatesError,
   ChangeReservationRoomError,
   ChangeReservationStatusError,
+  ChangeReservationTermsError,
   CheckInError,
   CheckOutError,
   CompleteHousekeepingTaskError,
@@ -69,6 +70,7 @@ export type AccommodationError =
   | ChangeReservationStatusError
   | ChangeReservationRoomError
   | ChangeReservationDatesError
+  | ChangeReservationTermsError
   | UpdateReservationError
   | CheckInError
   | CheckOutError
@@ -139,6 +141,8 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   ArrivalInThePast: { status: 409 },
   DepartureInThePast: { status: 409 },
   ArrivalFixedAfterCheckIn: { status: 409 },
+  TermsFixedAfterCheckIn: { status: 409 },
+  RateCurrencyDiffers: { status: 409 },
   ReservationNotChangeable: { status: 409 },
   StayRoomTaken: { status: 409 },
   FewerThanGuestsEntered: { status: 409 },

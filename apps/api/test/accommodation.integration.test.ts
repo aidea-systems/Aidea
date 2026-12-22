@@ -2281,3 +2281,157 @@ describe('finding any stay', () => {
     expect((await call('GET', tokenB, rooms(hotel, 'reservations?search=ana'))).status).toBe(404);
   });
 });
+
+describe('changing the room type, the plan and the price', () => {
+  let family: string;
+  let room201: string;
+  let halfBoard: string;
+  const terms = (id: string, body: Json) => post(`reservations/${id}/terms`, body);
+  const answer = (a: Answer) => [a.status, a.body.error];
+
+  beforeEach(async () => {
+    family = String(
+      (
+        await created(rooms(hotel, 'room-types'), {
+          name: 'Family',
+          capacity: 4,
+          rate: { amount: 19800, currency: 'EUR' },
+        })
+      ).id,
+    );
+    room201 = String(
+      (await created(rooms(hotel, 'rooms'), { roomTypeId: family, number: '201', floor: 2 })).id,
+    );
+    halfBoard = String(
+      (await created(rooms(hotel, 'rate-plans'), { name: 'Half board', adjustmentBp: 2200 })).id,
+    );
+  });
+
+  it('upgrades a booking free of charge, then at the new price, and says what changed', async () => {
+    const ana = await created(rooms(hotel, 'reservations'), stay({ roomId: room101 }));
+    const id = String(ana.id);
+
+    const free = await terms(id, { price: 'keep', roomTypeId: family });
+    expect(free.status).toBe(200);
+    expect(free.body).toMatchObject({
+      roomTypeName: 'Family',
+      roomNumber: '201',
+      ratePlanName: 'Flexible rate',
+      rate: { amount: 11800, currency: 'EUR' },
+      movedFromRoom: '101',
+      changes: [
+        {
+          kind: 'terms',
+          at: NOW.toISOString(),
+          by: USER_A,
+          from: {
+            roomType: 'Double',
+            ratePlan: 'Flexible rate',
+            room: '101',
+            rate: { amount: 11800, currency: 'EUR' },
+          },
+          to: {
+            roomType: 'Family',
+            ratePlan: 'Flexible rate',
+            room: '201',
+            rate: { amount: 11800, currency: 'EUR' },
+          },
+        },
+      ],
+    });
+
+    // Half board at today's price: 198.00 and 22 % more. The room stays.
+    const dearer = await terms(id, { price: 'new', ratePlanId: halfBoard });
+    expect([dearer.status, dearer.body.rate, dearer.body.movedFromRoom]).toEqual([
+      200,
+      { amount: 24156, currency: 'EUR' },
+      null,
+    ]);
+    // Asked again, nothing changes and nothing more is recorded.
+    const again = await terms(id, { price: 'new', ratePlanId: halfBoard });
+    expect([again.status, (again.body.changes as Json[]).length]).toEqual([200, 2]);
+    expect((await get(`reservations/${id}`)).body).toMatchObject({
+      roomTypeId: family,
+      roomId: room201,
+      ratePlanId: halfBoard,
+    });
+  });
+
+  it('refuses what cannot be: no room, too many people, a guest in the house, a body with an amount', async () => {
+    const ana = await created(rooms(hotel, 'reservations'), stay({ roomId: room101 }));
+    const id = String(ana.id);
+    // The one family room is taken for those nights.
+    await created(
+      rooms(hotel, 'reservations'),
+      stay({ guestName: 'Borna Babić', roomTypeId: family, adults: 4 }),
+    );
+    const none = await terms(id, { price: 'keep', roomTypeId: family });
+    expect([none.status, none.body.error, none.body.roomTypeId]).toEqual([
+      409,
+      'NoRoomFree',
+      family,
+    ]);
+    expect(answer(await terms(id, { price: 'keep', roomTypeId: family, roomId: room201 }))).toEqual(
+      [409, 'RoomNotFree'],
+    );
+    expect(answer(await terms(id, { price: 'keep', roomId: room201 }))).toEqual([
+      409,
+      'RoomNotOfType',
+    ]);
+
+    // Malformed, or naming what is not there.
+    for (const body of [
+      {},
+      { price: 'typed' },
+      { price: 'keep', rate: { amount: 100, currency: 'EUR' } },
+      { price: 'new', roomTypeId: 5 },
+    ]) {
+      expect([JSON.stringify(body), ...answer(await terms(id, body))]).toEqual([
+        JSON.stringify(body),
+        400,
+        'invalid_body',
+      ]);
+    }
+    expect(answer(await terms(id, { price: 'keep', roomTypeId: 'nope' }))).toEqual([
+      400,
+      'invalid_room_type_id',
+    ]);
+    expect(answer(await terms(id, { price: 'keep', roomTypeId: MISSING_UUID }))).toEqual([
+      404,
+      'room_type_not_found',
+    ]);
+    expect(answer(await terms(id, { price: 'keep', ratePlanId: MISSING_UUID }))).toEqual([
+      404,
+      'rate_plan_not_found',
+    ]);
+    expect(answer(await terms(MISSING_UUID, { price: 'keep' }))).toEqual([
+      404,
+      'reservation_not_found',
+    ]);
+    expect(
+      (await call('POST', tokenB, rooms(hotel, `reservations/${id}/terms`), { price: 'keep' }))
+        .status,
+    ).toBe(404);
+
+    // Once the guest is in the house the three are fixed.
+    const here = await created(
+      rooms(hotel, 'reservations'),
+      stay({
+        guestName: 'Cvita Car',
+        roomId: room102,
+        arrival: '2026-12-10',
+        departure: '2026-12-13',
+      }),
+    );
+    expect((await post(`reservations/${here.id}/check-in`, {})).status).toBe(200);
+    expect(answer(await terms(String(here.id), { price: 'new', ratePlanId: halfBoard }))).toEqual([
+      409,
+      'TermsFixedAfterCheckIn',
+    ]);
+    expect((await get(`reservations/${id}`)).body).toMatchObject({
+      roomTypeId: double,
+      roomId: room101,
+      changes: [],
+    });
+  });
+});
