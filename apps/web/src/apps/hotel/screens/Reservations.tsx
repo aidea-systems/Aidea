@@ -14,6 +14,7 @@ import { changeReservationRoom, getHotelBookingOptions, getHotelReservation, get
 import { ModuleTabs, actionMessage, countOf, loadError, statusOf, statusOfAll, useRecordParam, useUnit } from '@/modules/shared'
 
 import { ChangeDatesDialog, EditGuestDialog } from '../components/ChangeStay'
+import { FindStay } from '../components/FindStay'
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
 import { Requests } from '../components/Requests'
 import { StayGuests } from '../components/StayGuests'
@@ -207,6 +208,9 @@ export function Reservations() {
           ) : undefined
         }
       />
+
+      {/* For whoever sees guests' names: a search is by name, and finds stays that the chart and the list below do not hold. */}
+      {names ? <FindStay onOpen={setRecord} /> : null}
 
       <ModuleTabs
         label="Reservation views"

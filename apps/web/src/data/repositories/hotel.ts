@@ -334,6 +334,28 @@ export const getFrontDesk = async (unitId: string): Promise<FrontDeskView> => fr
 /** More pages than this means something is wrong with the cursor, not that a hotel has 10,000 reservations in three months. */
 const MAX_PAGES = 50
 
+/** The fewest characters a search for a stay takes; the server refuses fewer (apps/api, ADR 0014). */
+export const STAY_SEARCH_MIN_LENGTH = 2
+
+/** One page of what a search for a stay found, and what opens the next page; `null` when there is none. */
+export interface FoundStaysView {
+  stays: HotelReservationView[]
+  next: string | null
+}
+
+/**
+ * Finds any stay of the property, whatever its dates or status, the newest
+ * arrival first: by part of the guest's name (letter case and the marks of
+ * č, ć, đ, š and ž do not matter), by the reservation's number, or by the
+ * room. Fifty at a time; `page` is the `next` of the page before.
+ */
+export async function findHotelStays(unitId: string, search: string, page: string | null = null): Promise<FoundStaysView> {
+  const params = new URLSearchParams({ search: search.trim() })
+  if (page !== null) params.set('cursor', page)
+  const answer = await apiGet<ReservationsResponse>(`${accommodation(unitId)}/reservations?${params.toString()}`)
+  return { stays: answer.reservations.map(reservationViewOf), next: answer.nextCursor }
+}
+
 /** Reservations that touch a period, by arrival and then by guest: the booking chart and the reservations list. */
 export async function listHotelReservations(unitId: string, filter: { from?: Date; to?: Date; statuses?: HotelReservationStatus[] } = {}): Promise<HotelReservationView[]> {
   const params = new URLSearchParams({ limit: '200' })
