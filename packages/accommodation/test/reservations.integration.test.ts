@@ -310,7 +310,7 @@ describe('no room is held twice for one night', () => {
     expect(outcomes.filter((o) => !isOk(o) && o.error.kind === 'NoRoomFree')).toHaveLength(3);
   });
 
-  it('is held by the database itself, and so are the price and the number', async () => {
+  it('is held by the database itself, and so are the currency of the price and the number', async () => {
     const first = await booked();
     const refusal = async (statement: ReturnType<typeof sql>) => {
       try {
@@ -345,10 +345,12 @@ describe('no room is held twice for one night', () => {
     expect(await refusal(copy('booked', '2026-12-14', '2026-12-15', 3))).toBeNull();
 
     // The dates and the guest can be written since migration 0008
-    // (changing-a-stay.integration.test.ts); what was agreed cannot.
+    // (changing-a-stay.integration.test.ts), and the room type, the plan and
+    // the price of a reservation that has not arrived since 0011
+    // (changing-terms.integration.test.ts). The currency and the number cannot.
     const id = first.reservation.id;
     expect(
-      await refusal(sql`update app.room_reservations set rate_amount = 1 where id = ${id}`),
+      await refusal(sql`update app.room_reservations set rate_currency = 'USD' where id = ${id}`),
     ).toMatchObject({ code: '42501' });
     expect(
       await refusal(sql`update app.room_reservations set number = 99 where id = ${id}`),

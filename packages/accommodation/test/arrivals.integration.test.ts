@@ -765,17 +765,27 @@ describe('what the database itself refuses', () => {
     ).toBe('rooms_housekeeping_status_check');
   });
 
-  it('still lets nobody rewrite the price or the type of a reservation', async () => {
-    // The dates and the guest can be written since migration 0008
-    // (changing-a-stay.integration.test.ts); what was agreed cannot.
+  it('lets nobody rewrite the price or the type of a stay once the guest is in the house', async () => {
+    // Until the guest arrives both can be written, since migration 0011
+    // (changing-terms.integration.test.ts). From check-in on the nights are
+    // sold at the stay's price, and a trigger holds that for anyone.
     const ana = await booked('Ana Anić');
-    await expect(
-      rawUpdate(sql`update app.room_reservations set rate_amount = 1 where id = ${ana.id}`),
-    ).rejects.toMatchObject({ code: '42501' });
-    await expect(
-      rawUpdate(
-        sql`update app.room_reservations set room_type_id = ${h.family} where id = ${ana.id}`,
+    expect((await checkIn(ana.id)).kind).toBe('ok');
+    expect(
+      await constraintOf(
+        rawUpdate(sql`update app.room_reservations set rate_amount = 1 where id = ${ana.id}`),
       ),
+    ).toBe('room_reservations_terms_fixed_after_check_in');
+    expect(
+      await constraintOf(
+        rawUpdate(
+          sql`update app.room_reservations set room_type_id = ${h.family} where id = ${ana.id}`,
+        ),
+      ),
+    ).toBe('room_reservations_terms_fixed_after_check_in');
+    // The currency of the price is written by nobody, at any time.
+    await expect(
+      rawUpdate(sql`update app.room_reservations set rate_currency = 'USD' where id = ${ana.id}`),
     ).rejects.toMatchObject({ code: '42501' });
   });
 });

@@ -243,6 +243,37 @@ export async function writeReservationDates(
 }
 
 /**
+ * Give a reservation that has not arrived another room type, rate plan,
+ * room and price per night. **The caller holds the venue's booking
+ * lock.** The room is of the type (a foreign key says so), and the
+ * database refuses the write for a reservation that has a check-in or
+ * is over (`room_reservations_terms_fixed_after_check_in`).
+ */
+export async function writeReservationTerms(
+  tx: TenantTx,
+  id: RoomReservationId,
+  data: {
+    roomTypeId: RoomTypeId;
+    ratePlanId: RatePlanId;
+    roomId: RoomId;
+    rate: Money;
+    metadata: Record<string, unknown>;
+  },
+): Promise<void> {
+  await tx
+    .update(roomReservations)
+    .set({
+      roomTypeId: data.roomTypeId,
+      ratePlanId: data.ratePlanId,
+      roomId: data.roomId,
+      rateAmount: data.rate.amount,
+      metadata: data.metadata,
+      updatedAt: sql`now()`,
+    })
+    .where(eq(roomReservations.id, id));
+}
+
+/**
  * Correct the guest of a reservation: only the fields given.
  * **The caller holds the reservation's row.**
  */

@@ -136,8 +136,23 @@ export const UPDATABLE_RESERVATION_FIELDS = [
 ] as const satisfies readonly (keyof UpdatableReservationFields)[];
 
 /**
+ * What a reservation was sold as, as its history keeps it: the room
+ * type and the rate plan by the names they had then, the room by its
+ * number, and the price per night. The amount is in minor units and
+ * written as text, because the history is JSON.
+ */
+export type TermsOnRecord = {
+  readonly roomType: string;
+  readonly ratePlan: string;
+  readonly room: string;
+  readonly rateAmount: string;
+  readonly rateCurrency: string;
+};
+
+/**
  * One change of a reservation after it was made, other than a change
- * of status: its dates, or a correction of its guest.
+ * of status: its dates, a correction of its guest, or its room type,
+ * plan and price.
  *
  * **A correction names the fields that changed and never their
  * values**: a name, a phone number or what the note says is personal
@@ -158,6 +173,13 @@ export type ReservationChangeEvent =
       readonly at: string;
       readonly by: string;
       readonly fields: readonly (keyof UpdatableReservationFields)[];
+    }
+  | {
+      readonly kind: 'terms';
+      readonly at: string;
+      readonly by: string;
+      readonly from: TermsOnRecord;
+      readonly to: TermsOnRecord;
     };
 
 /**
@@ -296,6 +318,19 @@ const isStayOnRecord = (raw: unknown): raw is StayOnRecord => {
   );
 };
 
+const isTermsOnRecord = (raw: unknown): raw is TermsOnRecord => {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const r = raw as Record<string, unknown>;
+  return (
+    typeof r.roomType === 'string' &&
+    typeof r.ratePlan === 'string' &&
+    typeof r.room === 'string' &&
+    typeof r.rateAmount === 'string' &&
+    /^\d+$/u.test(r.rateAmount) &&
+    typeof r.rateCurrency === 'string'
+  );
+};
+
 /**
  * The change history kept under `metadata.change_history`, parsed
  * structurally. The services are the only writers, so anything else
@@ -323,6 +358,9 @@ export function changeHistoryOf(metadata: Record<string, unknown>): ReservationC
         (e.fields as unknown[]).includes(field),
       );
       if (fields.length === e.fields.length) return { kind: 'guest', at: e.at, by: e.by, fields };
+    }
+    if (e.kind === 'terms' && isTermsOnRecord(e.from) && isTermsOnRecord(e.to)) {
+      return { kind: 'terms', at: e.at, by: e.by, from: e.from, to: e.to };
     }
     throw new Error('reservation: a change_history entry is malformed');
   });

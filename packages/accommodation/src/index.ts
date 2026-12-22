@@ -75,6 +75,7 @@ export {
   type ReservationStatusChange,
   type ReservationStatusEvent,
   type StayOnRecord,
+  type TermsOnRecord,
   UPDATABLE_RESERVATION_FIELDS,
   type UpdatableReservationFields,
   LEFT_UNPAID_KEY,
@@ -223,6 +224,12 @@ export {
   type ReservationWithNewDates,
   changeReservationDates,
 } from './services/change-reservation-dates.js';
+export {
+  type ChangeReservationTermsError,
+  type ReservationWithNewTerms,
+  type TermsPrice,
+  changeReservationTerms,
+} from './services/change-reservation-terms.js';
 export { type UpdateReservationError, updateReservation } from './services/update-reservation.js';
 export {
   type CheckInError,

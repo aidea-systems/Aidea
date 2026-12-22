@@ -669,15 +669,11 @@ describe('what the database itself holds of a changed stay', () => {
     });
   });
 
-  it('still lets nobody rewrite the price, the type, the plan, the channel or the number', async () => {
+  it('still lets nobody rewrite the channel, the number or the currency of the price', async () => {
+    // The price, the type and the plan may be written since migration 0011, for a
+    // reservation that has not arrived: changing-terms.integration.test.ts.
     const ana = await booked('Ana Anić');
-    for (const change of [
-      'rate_amount = 1',
-      `room_type_id = '${h.family}'`,
-      `rate_plan_id = '${h.halfBoard}'`,
-      "channel = 'Corporate'",
-      'number = 99',
-    ]) {
+    for (const change of ["channel = 'Corporate'", 'number = 99', "rate_currency = 'USD'"]) {
       expect([change, await set(ana.id, change)]).toEqual([
         change,
         { code: '42501', constraint: null },
