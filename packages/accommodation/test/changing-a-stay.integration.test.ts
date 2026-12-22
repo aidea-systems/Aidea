@@ -418,7 +418,7 @@ describe('a reservation that has not arrived', () => {
 });
 
 describe('a stay that is over, cancelled or never came', () => {
-  it('changes neither its dates nor its guest', async () => {
+  it('changes neither its dates, its guest nor its note', async () => {
     const cancelled = await booked('Ana Anić', {
       arrival: day('2026-12-12'),
       departure: day('2026-12-14'),
@@ -453,6 +453,9 @@ describe('a stay that is over, cancelled or never came', () => {
         error: { kind: 'ReservationNotChangeable', id, status },
       });
       expect(await correct(id, { guestName: 'Someone Else' })).toMatchObject({
+        error: { kind: 'ReservationNotChangeable', id, status },
+      });
+      expect(await correct(id, { requests: 'Charger left behind' })).toMatchObject({
         error: { kind: 'ReservationNotChangeable', id, status },
       });
     }
@@ -513,6 +516,65 @@ describe('correcting the guest of a reservation', () => {
     const after = (await detailsOf(ana.id)).reservation;
     expect(after.changeHistory).toHaveLength(2);
     expect(after.updatedAt).toEqual(before.updatedAt);
+  });
+
+  it('adds, changes and clears the note, and records that it changed and never what it said', async () => {
+    const ana = await booked('Ana Anić');
+    expect(ana.requests).toBeNull();
+    at('2026-12-10T10:30:00Z');
+
+    const noted = must('note', await correct(ana.id, { requests: 'Arrives at 23:00' }));
+    expect(noted.reservation.requests).toBe('Arrives at 23:00');
+    at('2026-12-10T11:00:00Z');
+    const changed = must(
+      'changed',
+      await correct(ana.id, {
+        requests: 'Arrives at 23:00. Feather allergy.',
+        guestPhone: '+385 91 111 2222',
+      }),
+    );
+    expect(changed.reservation).toMatchObject({
+      requests: 'Arrives at 23:00. Feather allergy.',
+      guestName: 'Ana Anić',
+    });
+    expect(changed.reservation.changeHistory).toEqual([
+      { kind: 'guest', at: '2026-12-10T10:30:00.000Z', by: ACC_USER_A, fields: ['requests'] },
+      {
+        kind: 'guest',
+        at: '2026-12-10T11:00:00.000Z',
+        by: ACC_USER_A,
+        fields: ['guestPhone', 'requests'],
+      },
+    ]);
+    // What the note says is in one place, the reservation, and not in what the history keeps.
+    const kept = JSON.stringify(changed.reservation.metadata);
+    for (const value of ['23:00', 'Feather', 'allergy']) expect(kept).not.toContain(value);
+
+    // The same note again changes and records nothing; `null` clears it.
+    const before = (await detailsOf(ana.id)).reservation;
+    must('the same', await correct(ana.id, { requests: 'Arrives at 23:00. Feather allergy.' }));
+    expect((await detailsOf(ana.id)).reservation.updatedAt).toEqual(before.updatedAt);
+    const cleared = must('cleared', await correct(ana.id, { requests: null }));
+    expect(cleared.reservation.requests).toBeNull();
+    expect(cleared.reservation.changeHistory).toHaveLength(3);
+
+    // A guest in the house too: the note is for as long as the room is held.
+    const here = await inHouse('Borna Babić');
+    expect(
+      must('in house', await correct(here.id, { requests: 'Late check-out asked' })).reservation
+        .requests,
+    ).toBe('Late check-out asked');
+    // Another tenant does not find the venue.
+    expect(
+      await asB(() =>
+        updateReservation(userDb, deps(), {
+          businessUnitId: h.hotel,
+          id: ana.id,
+          fields: { requests: 'Theirs' },
+        }),
+      ),
+    ).toMatchObject({ error: { kind: 'BusinessUnitNotFound' } });
+    expect((await detailsOf(ana.id)).reservation.requests).toBeNull();
   });
 
   it('keeps the people within the room and not below the guests already entered', async () => {
@@ -589,6 +651,17 @@ describe('what the database itself holds of a changed stay', () => {
       code: '23514',
       constraint: 'room_reservations_guest_name_check',
     });
+    // The note, since migration 0009: within the bounds it always had.
+    expect(await set(ana.id, "requests = 'Arrives at 23:00'")).toBeNull();
+    expect(await set(ana.id, 'requests = null')).toBeNull();
+    expect(await set(ana.id, "requests = ''")).toEqual({
+      code: '23514',
+      constraint: 'room_reservations_requests_check',
+    });
+    expect(await set(ana.id, `requests = '${'x'.repeat(501)}'`)).toEqual({
+      code: '23514',
+      constraint: 'room_reservations_requests_check',
+    });
     // Onto a night the room is held for by someone else.
     expect(await set(ana.id, "departure = '2026-12-15'")).toEqual({
       code: '23P01',
@@ -604,7 +677,6 @@ describe('what the database itself holds of a changed stay', () => {
       `rate_plan_id = '${h.halfBoard}'`,
       "channel = 'Corporate'",
       'number = 99',
-      "requests = 'A cot'",
     ]) {
       expect([change, await set(ana.id, change)]).toEqual([
         change,

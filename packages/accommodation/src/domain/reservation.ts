@@ -107,6 +107,8 @@ export type UpdatableReservationFields = {
   guestPhone: string | null;
   adults: number;
   children: number;
+  /** The reservation's note; `null` clears it. Personal data, like the name. */
+  requests: string | null;
 };
 
 export const UPDATABLE_RESERVATION_FIELDS = [
@@ -115,6 +117,7 @@ export const UPDATABLE_RESERVATION_FIELDS = [
   'guestPhone',
   'adults',
   'children',
+  'requests',
 ] as const satisfies readonly (keyof UpdatableReservationFields)[];
 
 /**
@@ -122,8 +125,8 @@ export const UPDATABLE_RESERVATION_FIELDS = [
  * of status: its dates, or a correction of its guest.
  *
  * **A correction names the fields that changed and never their
- * values**: a name or a phone number is personal data and is kept in
- * one place, the reservation itself.
+ * values**: a name, a phone number or what the note says is personal
+ * data and is kept in one place, the reservation itself.
  */
 export type ReservationChangeEvent =
   | {

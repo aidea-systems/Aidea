@@ -52,12 +52,14 @@ export type UpdateReservationError =
 /**
  * Correct the guest of a reservation (docs/modules/accommodation.md,
  * "Correcting the guest"; ADR 0013): any of the name, the e-mail, the
- * phone, and the number of adults and children. Only the fields given
- * change; none given, or all as they are, changes and records nothing.
+ * phone, the number of adults and children, and the reservation's note
+ * (`requests`; `null` clears it). Only the fields given change; none
+ * given, or all as they are, changes and records nothing.
  *
  * Strings must arrive trimmed and within their limits; the HTTP layer
  * sees to that, and anything else fails a CHECK of the database.
- * **The name and the contact are personal data: never log this input.**
+ * **The name, the contact and the note are personal data: never log
+ * this input.**
  * The history records which fields changed and never their values.
  *
  * Not for a stay that is over, cancelled or a no-show. It takes the
@@ -121,6 +123,9 @@ export async function updateReservation(
       }
       if (changed.includes('adults')) written.adults = adults;
       if (changed.includes('children')) written.children = children;
+      if (changed.includes('requests') && fields.requests !== undefined) {
+        written.requests = fields.requests;
+      }
 
       await writeReservationGuest(
         tx,

@@ -64,6 +64,13 @@
       "when": 1797852000000,
       "tag": "0008_reservation_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797938400000,
+      "tag": "0009_reservation_note",
+      "breakpoints": true
     }
   ]
 }
