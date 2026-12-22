@@ -29,10 +29,13 @@ import {
   EXPECTED_STATUSES,
   HOLDING_STATUSES,
   LEFT_UNPAID_KEY,
+  RESERVATION_SEARCH_MAX_LENGTH,
+  RESERVATION_SEARCH_MIN_LENGTH,
   type Reservation,
   type ReservationStatus,
   type UpdatableReservationFields,
   parseReservationStatus,
+  reservationNumberIn,
   rowToReservation,
 } from '../../domain/reservation.js';
 import { roomRatePlans } from '../db/tables/room-rate-plans.js';
@@ -463,6 +466,89 @@ export async function listReservations(
   const rows = await selectDetails(tx)
     .where(and(...conditions))
     .orderBy(asc(roomReservations.arrival), asc(roomReservations.id))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const last = pageRows[pageRows.length - 1];
+  return {
+    reservations: pageRows.map(toDetails),
+    nextCursor:
+      hasMore && last
+        ? { arrival: last.reservation.arrival.toISOString().slice(0, 10), id: last.reservation.id }
+        : null,
+  };
+}
+
+/**
+ * The Croatian letters and what a search reads them as. **Paired with
+ * the index of migration 0010**, which is built on
+ * `translate(lower(guest_name), marked, plain)`: the planner uses the
+ * index only while the query's expression is that very one. Change both
+ * together, in a new migration. The upper-case letters are listed so
+ * that the fold does not depend on how the database lower-cases them.
+ */
+export const GUEST_NAME_FOLD = { marked: 'čćžšđČĆŽŠĐ', plain: 'cczsdcczsd' } as const;
+
+/** Lower case, and the Croatian letters without their marks. The two lists are written into the statement, not bound: they are constants of ours, and the index is matched on them. */
+const folded = (value: SQL | typeof roomReservations.guestName): SQL =>
+  sql`translate(lower(${value}), ${sql.raw(`'${GUEST_NAME_FOLD.marked}'`)}, ${sql.raw(`'${GUEST_NAME_FOLD.plain}'`)})`;
+
+/** `\`, `%` and `_` as themselves inside a LIKE pattern. The financial module has the same three lines; a module may not import another's code. */
+const escapeLike = (input: string): string => input.replace(/\\/g, '\\\\').replace(/[_%]/g, '\\$&');
+
+/**
+ * Every reservation of one business unit that a search finds, whatever
+ * its dates or status, the newest arrival first, forward-paginated per
+ * ADR 0014 on `(arrival, id)` descending
+ * (docs/modules/accommodation.md, "What can be read").
+ *
+ * A reservation is found when the words are part of the guest's name
+ * (letter case and the marks of `č ć đ š ž` ignored), or name its
+ * number ("R-00369", "369"), or are its room's number.
+ *
+ * `search` must be trimmed and within its bounds; the HTTP layer sees
+ * to that. **It reads guests' names: the caller is the reception.**
+ */
+export async function searchReservations(
+  tx: TenantTx,
+  businessUnitId: BusinessUnitId,
+  search: string,
+  cursor: ReservationCursor | null,
+  limit: number,
+): Promise<ReservationPage> {
+  if (limit < 1 || limit > MAX_LIST_LIMIT) {
+    throw new Error(`searchReservations: limit must be in [1, ${MAX_LIST_LIMIT}]; got ${limit}`);
+  }
+  if (
+    search !== search.trim() ||
+    search.length < RESERVATION_SEARCH_MIN_LENGTH ||
+    search.length > RESERVATION_SEARCH_MAX_LENGTH
+  ) {
+    throw new Error('searchReservations: the search is not trimmed or not within its bounds');
+  }
+
+  const pattern = `%${escapeLike(search)}%`;
+  const matches: SQL[] = [
+    sql`${folded(roomReservations.guestName)} like ${folded(sql`${pattern}`)}`,
+    sql`lower(${rooms.number}) = lower(${search})`,
+  ];
+  const number = reservationNumberIn(search);
+  if (number !== null) matches.push(eq(roomReservations.number, number));
+
+  const conditions: SQL[] = [
+    eq(roomReservations.businessUnitId, businessUnitId),
+    sql`(${sql.join(matches, sql` or `)})`,
+  ];
+  if (cursor !== null) {
+    conditions.push(
+      sql`(${roomReservations.arrival}, ${roomReservations.id}) < (${cursor.arrival}::date, ${cursor.id})`,
+    );
+  }
+
+  const rows = await selectDetails(tx)
+    .where(and(...conditions))
+    .orderBy(desc(roomReservations.arrival), desc(roomReservations.id))
     .limit(limit + 1);
 
   const hasMore = rows.length > limit;

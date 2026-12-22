@@ -66,6 +66,8 @@ export {
   RESERVATION_NOTE_MAX_LENGTH,
   RESERVATION_PHONE_MAX_LENGTH,
   RESERVATION_REQUESTS_MAX_LENGTH,
+  RESERVATION_SEARCH_MAX_LENGTH,
+  RESERVATION_SEARCH_MIN_LENGTH,
   RESERVATION_STATUSES,
   type Reservation,
   type ReservationChangeEvent,
@@ -152,6 +154,7 @@ export {
   findReservationById,
   findReservationDetails,
   listReservations,
+  searchReservations,
 } from './infrastructure/repositories/reservation-repository.js';
 export {
   type BookingOptions,

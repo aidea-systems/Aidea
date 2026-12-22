@@ -16,6 +16,7 @@ import {
   metadataWithStatusEvent,
   nightsOf,
   parseReservationStatus,
+  reservationNumberIn,
   statusHistoryOf,
 } from './reservation.js';
 
@@ -374,5 +375,19 @@ describe('a reservation’s history of changes', () => {
     expect(() => changeHistoryOf({ change_history: [{ ...moved, kind: 'price' }] })).toThrow(
       /malformed/,
     );
+  });
+});
+
+describe('the reservation number a search names', () => {
+  it('reads a code as the screens write it, with or without its letter, dash and zeros', () => {
+    for (const search of ['R-00369', 'r-369', 'R369', 'r 369', '369', '00369', ' 369 ']) {
+      expect([search, reservationNumberIn(search)]).toEqual([search, 369]);
+    }
+  });
+
+  it('names none for a name, a mixed word, nothing or zero', () => {
+    for (const search of ['Ana', 'R-', '36a9', 'A369', '', '0', 'R-000', '3 69', '1234567890']) {
+      expect([search, reservationNumberIn(search)]).toEqual([search, null]);
+    }
   });
 });

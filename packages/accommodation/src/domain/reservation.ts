@@ -57,6 +57,9 @@ export const RESERVATION_CONTACT_MIN_LENGTH = 3;
 export const RESERVATION_CHANNEL_MAX_LENGTH = 40;
 export const RESERVATION_REQUESTS_MAX_LENGTH = 500;
 export const RESERVATION_GUESTS_MAX = 20;
+/** What a search for a stay is given: at least two characters (ADR 0014), and no more than a name is long. */
+export const RESERVATION_SEARCH_MIN_LENGTH = 2;
+export const RESERVATION_SEARCH_MAX_LENGTH = 100;
 export const RESERVATION_NIGHTS_MAX = 365;
 /** Longest note on a change of status. Kept in `metadata`, so only the application holds it. */
 export const RESERVATION_NOTE_MAX_LENGTH = 500;
@@ -94,6 +97,18 @@ export type StayOnRecord = {
   readonly departure: string;
   readonly room: string;
 };
+
+/**
+ * The reservation number a search names, or `null` when it names none:
+ * "R-00369", "r369" and "369" are all 369. A number is at most nine
+ * digits, which is what the column holds.
+ */
+export function reservationNumberIn(search: string): number | null {
+  const found = /^(?:r\s*-?\s*)?0*(\d{1,9})$/iu.exec(search.trim());
+  if (found === null || found[1] === undefined) return null;
+  const number = Number(found[1]);
+  return number > 0 ? number : null;
+}
 
 /**
  * What of a reservation's guest can be corrected after it is made
