@@ -192,6 +192,15 @@ The dates, and of the guest the name, the contact and the number of adults and c
 
 A stay that has ended, a cancelled reservation and a no-show do not change. For the dates that is held in the database too, by a trigger, for anyone: the dates of a stay that ended are what its invoice was issued for.
 
+### The room type, the plan and the price change before the guest arrives (2026-12-22)
+
+The paragraph above said these three never change, because each needs a rule for the nights already stayed. Before check-in there are no such nights: nothing has been charged, and the bill is worked out from the reservation's one price. So a reservation that has not arrived may take another room type and rate plan, and with them either keep its price (an upgrade free of charge) or take the price a new booking would get today. A reception does this at the desk every day, and without it an upgrade was a cancellation and a new booking under a new number.
+
+Two things are ours, not the frontend's, which has no such screen:
+
+- **The price is not typed.** It is kept or worked out, the same two sources every price here has. A negotiated price typed at a desk would be the first amount a person enters for a room; it needs a reason and someone allowed to give it, and has not been asked for.
+- **Once the guest is in the house the three are fixed again, in the database too.** A move to a better room from tonight on, or added nights at another price, means the stay has more than one price, which changes how every bill, invoice line and revenue figure is worked out. That is a step of its own.
+
 ### A guest in the house changes only the departure
 
 The arrival is the day they came. It is what their bill starts from and what was reported to the register of guests. The database refuses a change of arrival once a reservation has a check-in.
