@@ -207,7 +207,7 @@ A guest's name is not on the board.
 - `rate_plan_id` - the plan it was made under.
 - `rate` - the price per night, VAT included, as worked out when it was made: `Money`.
 - `channel` - where it came from, as a label: "Direct", "Phone", "Booking.com". 1 to 40 characters. A label only; nothing is connected.
-- `requests` - what the guest asked for, in words. Optional, at most 500 characters.
+- `requests` - the reservation's note: what the guest asked for or said, in words ("arrives at 23:00", "a quiet room"). The screens call it "Note", because "requests" is their word for the tasks a guest's wish becomes (the `tasks` module). Optional, at most 500 characters. It can say something about a person's health (an allergy), so it is treated like the guest's name: never logged, never repeated by an error, and in no read that someone outside the reception makes.
 - `status` - `booked`, `confirmed`, `in-house`, `checked-out`, `cancelled` or `no-show`.
 - `checked_in_at`, `checked_out_at` - the moments of check-in and check-out. Set exactly when the status says so.
 - `client_request_id` - the id the client gave the request that made it.
@@ -288,12 +288,13 @@ Not changed here: the room type, the rate plan, the price of the added nights. A
 
 ## Correcting the guest
 
-`updateReservation` takes any of the guest's name, e-mail, phone, and the number of adults and children (ADR 0013: only the fields given change; none given changes nothing).
+`updateReservation` takes any of the guest's name, e-mail, phone, the number of adults and children, and since 2026-12-22 the reservation's note (ADR 0013: only the fields given change; none given changes nothing).
 
 - Not for a reservation that is `checked-out`, `cancelled` or a `no-show` (`ReservationNotChangeable`).
 - Adults at least 1, children from 0, and together they fit the room type's capacity (`InvalidGuests`, `TooManyGuests`).
 - **Not fewer people than the guests already entered on the stay** (`FewerThanGuestsEntered`, with how many stand on it): a guest is taken off the stay first.
-- The change is written with a line in `change_history`: when, by whom, and **which fields changed, not their values**. The name and the contact are personal data and are kept in one place, the reservation itself.
+- **The note** (`requests`) is 1 to 500 characters, trimmed, or `null` to clear it; like the name and the contact it arrives checked by the HTTP layer, and the table's own CHECK holds it. Before 2026-12-22 it could only be said when the reservation was made, so a guest who phoned the day after to say they would arrive late could not have it added. It follows the same rule as the rest: not on a stay that is over.
+- The change is written with a line in `change_history`: when, by whom, and **which fields changed, not their values**. The name, the contact and the note are personal data and are kept in one place, the reservation itself.
 
 The number of adults and children is what the tourist tax is worked out from for anyone not yet entered as a guest, so a bill follows the correction by itself.
 
@@ -580,7 +581,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
 - `GET reservations/:id/room-choices`, `POST reservations/:id/room` with `roomId`.
 - `POST reservations/:id/dates` with `arrival`, `departure` or both. The answer is the reservation, with `movedFromRoom` (a room's number, or `null`) saying whether it now holds another room. `StayRoomTaken` goes out with `inTheWay`: each reservation's `code`, `number`, `arrival` and `departure`.
-- `PATCH reservations/:id` with any of `guestName`, `guestEmail`, `guestPhone`, `adults`, `children`; `null` clears the e-mail or the phone.
+- `PATCH reservations/:id` with any of `guestName`, `guestEmail`, `guestPhone`, `adults`, `children`, `requests`; `null` clears the e-mail, the phone or the note.
 - `GET reservations/:id/bill`; `POST reservations/:id/bill/charges` with `department`, `description`, `amount`, `clientRequestId` and optionally `bill`; `POST reservations/:id/bill/charges/:chargeId/remove` with `reason`; `POST reservations/:id/bill/split` with `lines` and `bill`.
 - `POST reservations/:id/bill/pay` with `bill`, `paymentMethod`, `tillRegisterId` and `clientRequestId`; the staff session travels in the header `x-staff-session`, as at the till. `GET unpaid-stays`.
 - `POST reservations/:id/bill/invoices/:invoiceId/cancel` with `reason` and `clientRequestId`, and the same header.

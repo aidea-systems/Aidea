@@ -188,7 +188,7 @@ Until now a reservation changed only its status and its room. A guest who stayed
 
 ### What may change
 
-The dates, and of the guest the name, the contact and the number of adults and children. Not the room type, the rate plan or the price: each of those needs a rule for the nights already stayed, and none has been asked for.
+The dates, and of the guest the name, the contact and the number of adults and children. Since 2026-12-22 also the reservation's note, by the same rule as the guest's particulars: it was the one line a receptionist most often needs to add after the booking ("arrives at 23:00"), and it could only be said when the reservation was made. Not the room type, the rate plan or the price: each of those needs a rule for the nights already stayed, and none has been asked for.
 
 A stay that has ended, a cancelled reservation and a no-show do not change. For the dates that is held in the database too, by a trigger, for anyone: the dates of a stay that ended are what its invoice was issued for.
 
