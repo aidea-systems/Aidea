@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, differenceInCalendarDays, format, parse, startOfDay } from 'date-fns'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -8,7 +8,8 @@ import { z } from 'zod'
 import { demoNow, formatDate, formatDayMonth, formatMoney } from '@/core/format'
 import { Input } from '@/design/ui/input'
 import { Textarea } from '@/design/ui/textarea'
-import { changeHotelReservationDates, correctHotelReservationGuest, type HotelReservationView } from '@/data/repositories'
+import { SkeletonRows } from '@/design/patterns'
+import { changeHotelReservationDates, changeHotelReservationTerms, correctHotelReservationGuest, getHotelBookingOptions, nightlyRateOf, type HotelReservationView } from '@/data/repositories'
 import { Facts, Field, FormDialog, SelectField, countOf, toNumber, useUnit, wholeNumber } from '@/modules/shared'
 
 import { DATE_PARAM, dayLabel, dayOptions } from '../lib/labels'
@@ -163,6 +164,96 @@ export function EditGuestDialog({ reservation, open, onOpenChange }: { reservati
       <Field label="Note" error={errors.note?.message} hint="For the reception: a late arrival, a quiet room. Something a department has to do is a request, added under Requests.">
         {(control) => <Textarea {...control} rows={3} {...form.register('note')} />}
       </Field>
+    </FormDialog>
+  )
+}
+
+const termsSchema = z.object({
+  roomTypeId: z.string().min(1, 'Choose a room type.'),
+  ratePlanId: z.string().min(1, 'Choose a rate plan.'),
+  price: z.enum(['keep', 'new']),
+})
+type TermsValues = z.infer<typeof termsSchema>
+
+/**
+ * "Change room type": the room type, the rate plan and the price of a
+ * reservation that has not arrived. An upgrade at the desk before check-in,
+ * a booking changed by phone. Not in the original, whose reservation is made
+ * once (decided with the user; ADR 0024, "Changing a stay").
+ *
+ * No price is typed. The stay keeps its price, which is the upgrade free of
+ * charge, or takes the one a new booking of the type and plan would get; the
+ * form shows it worked out the way the server will, and the server's answer
+ * is what is kept. A room of the new type is held for every night, or
+ * nothing changes.
+ */
+export function ChangeRoomTypeDialog({ reservation, open, onOpenChange }: { reservation: HotelReservationView; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { unitId } = useUnit()
+  const queryClient = useQueryClient()
+  const options = useQuery({ queryKey: ['unit', unitId, 'booking-options'], queryFn: () => getHotelBookingOptions(unitId) })
+  const form = useForm<TermsValues>({ resolver: zodResolver(termsSchema), defaultValues: { roomTypeId: reservation.roomTypeId, ratePlanId: reservation.ratePlanId, price: 'keep' } })
+  const [roomTypeId, ratePlanId, price] = useWatch({ control: form.control, name: ['roomTypeId', 'ratePlanId', 'price'] })
+  const set = (name: keyof TermsValues) => (value: string) => form.setValue(name, value as never, { shouldValidate: form.formState.isSubmitted })
+
+  const people = reservation.adults + reservation.children
+  // The types these people fit in. What the reservation has is always among them, also when it is no longer offered.
+  const fitting = (options.data?.roomTypes ?? []).filter((type) => type.capacity >= people)
+  const types = fitting.some((type) => type.id === reservation.roomTypeId) ? fitting.map((type) => ({ value: type.id, label: `${type.name} · sleeps ${type.capacity}` })) : [{ value: reservation.roomTypeId, label: reservation.roomTypeName }, ...fitting.map((type) => ({ value: type.id, label: `${type.name} · sleeps ${type.capacity}` }))]
+  const offered = (options.data?.ratePlans ?? []).map((plan) => ({ value: plan.id, label: plan.name }))
+  const plans = offered.some((plan) => plan.value === reservation.ratePlanId) ? offered : [{ value: reservation.ratePlanId, label: reservation.ratePlanName }, ...offered]
+
+  const type = options.data?.roomTypes.find((entry) => entry.id === roomTypeId)
+  const plan = options.data?.ratePlans.find((entry) => entry.id === ratePlanId)
+  // What a new booking of this type and plan costs a night today; unknown for a type or plan no longer offered.
+  const listed = type && plan ? nightlyRateOf(type.rate, plan.adjustPct) : undefined
+  const perNight = price === 'new' && listed !== undefined ? listed : reservation.rate
+
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Change the room type"
+      description="For a reservation that has not arrived. A room of the new type is held for every night of the stay; if none is free, nothing changes."
+      submitLabel="Change"
+      form={form}
+      onSubmit={async (values) => {
+        // Only what was changed goes to the server; the price is always said.
+        const changed = await changeHotelReservationTerms(unitId, reservation.id, {
+          price: values.price,
+          ...(values.roomTypeId === reservation.roomTypeId ? {} : { roomTypeId: values.roomTypeId }),
+          ...(values.ratePlanId === reservation.ratePlanId ? {} : { ratePlanId: values.ratePlanId }),
+        })
+        // The chart, the lists and the rooms all follow.
+        await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
+        const now = changed.reservation
+        const said = `${now.code}: ${now.roomTypeName}, ${now.ratePlanName}, ${formatMoney(now.rate)} a night`
+        toast.success(changed.movedFromRoom ? `${said}; moved from room ${changed.movedFromRoom} to room ${now.roomNumber}` : `${said}; room ${now.roomNumber}`)
+      }}
+    >
+      {options.data ? (
+        // Only once the lists are here: a list opened while it loads would stay empty.
+        <>
+          <SelectField label="Room type" value={roomTypeId} onChange={set('roomTypeId')} options={types} error={form.formState.errors.roomTypeId?.message} hint={`For ${countOf(people, 'person', 'people')}: a type that sleeps fewer is not offered.`} />
+          <SelectField label="Rate plan" value={ratePlanId} onChange={set('ratePlanId')} options={plans} error={form.formState.errors.ratePlanId?.message} />
+          <SelectField
+            label="Price"
+            value={price}
+            onChange={set('price')}
+            options={[
+              { value: 'keep', label: `Keep the stay's price: ${formatMoney(reservation.rate)} a night` },
+              { value: 'new', label: listed === undefined ? 'Charge the price of the type and plan' : `Charge the price of the type and plan: ${formatMoney(listed)} a night` },
+            ]}
+            hint="No price is typed: the stay keeps its own, or takes what a new booking would get today."
+          />
+          <Facts facts={[{ label: 'Room nights', value: `${countOf(reservation.nights, 'night')} at ${formatMoney(perNight)} = ${formatMoney(perNight * reservation.nights)} with VAT` }]} />
+        </>
+      ) : options.isError ? (
+        <p role="alert" className="text-sm text-bad">
+          The room types and rate plans could not be loaded. Close the form and open it again.
+        </p>
+      ) : (
+        <SkeletonRows rows={3} />
+      )}
     </FormDialog>
   )
 }

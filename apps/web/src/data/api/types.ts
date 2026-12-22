@@ -302,11 +302,19 @@ export interface StayOnRecordResponse {
   departure: string
   room: string
 }
+/** What a reservation was sold as, by the names of the day: its room type, rate plan, room, and price per night. */
+export interface StayTermsResponse {
+  roomType: string
+  ratePlan: string
+  room: string
+  rate: PriceResponse
+}
 /** A correction names the fields that changed, never their values. `by` is a user's id. */
 export type ReservationChangeResponse =
   | { kind: 'dates'; at: string; by: string; from: StayOnRecordResponse; to: StayOnRecordResponse }
+  | { kind: 'terms'; at: string; by: string; from: StayTermsResponse; to: StayTermsResponse }
   | { kind: 'guest'; at: string; by: string; fields: ('guestName' | 'guestEmail' | 'guestPhone' | 'adults' | 'children' | 'requests')[] }
-/** POST .../reservations/:id/dates: the reservation, and the number of the room it held before when it now holds another. */
+/** POST .../reservations/:id/dates and .../terms: the reservation, and the number of the room it held before when it now holds another. */
 export type ReservationWithNewDatesResponse = ReservationResponse & { movedFromRoom: string | null }
 export type ReservationStatusResponse = 'booked' | 'confirmed' | 'in-house' | 'checked-out' | 'cancelled' | 'no-show'
 export interface ReservationsResponse {

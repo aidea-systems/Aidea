@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { addDays, format, parse, startOfDay } from 'date-fns'
-import { CalendarClock, CalendarPlus, Pencil } from 'lucide-react'
+import { BedDouble, CalendarClock, CalendarPlus, Pencil } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { changeReservationRoom, getHotelBookingOptions, getHotelReservation, getUserNames, listHotelReservations, listRoomChoices, listRooms, setHotelReservationStatus, type HotelReservationView, type StayChangeView } from '@/data/repositories'
 import { ModuleTabs, actionMessage, countOf, loadError, statusOf, statusOfAll, useRecordParam, useUnit } from '@/modules/shared'
 
-import { ChangeDatesDialog, EditGuestDialog } from '../components/ChangeStay'
+import { ChangeDatesDialog, ChangeRoomTypeDialog, EditGuestDialog } from '../components/ChangeStay'
 import { FindStay } from '../components/FindStay'
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
 import { Requests } from '../components/Requests'
@@ -248,8 +248,10 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
   const status = reservation ? RESERVATION_STATUS[reservation.status] : undefined
   const canEdit = may('edit', 'reservations')
   // Not in the original: the dates of a stay and its guest can be changed after it is made.
-  const [changing, setChanging] = useState<'dates' | 'guest' | null>(null)
+  const [changing, setChanging] = useState<'dates' | 'guest' | 'terms' | null>(null)
   const holdsRoom = reservation ? reservation.status === 'booked' || reservation.status === 'confirmed' || reservation.status === 'in-house' : false
+  // Not arrived yet: the room type, the rate plan and the price can still change.
+  const notArrived = reservation ? reservation.status === 'booked' || reservation.status === 'confirmed' : false
   // A bill has something on it from check-in on.
   const bill = reservation && (reservation.status === 'in-house' || reservation.status === 'checked-out') ? linkTo(`reservations/${reservation.id}/bill`) : null
   // The server records who by their id. The names come from the users' profiles; someone nobody has named
@@ -347,6 +349,13 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
                   <Pencil aria-hidden />
                   Edit guest and note
                 </Button>
+                {/* Only before the guest arrives: from check-in on the nights are sold at the stay's price. */}
+                {notArrived ? (
+                  <Button variant="outline" onClick={() => setChanging('terms')} className="max-md:h-11 max-md:flex-1">
+                    <BedDouble aria-hidden />
+                    Change room type
+                  </Button>
+                ) : null}
               </div>
             ) : null}
             {canEdit && holdsRoom ? (
@@ -358,6 +367,14 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
                   open={changing === 'guest'}
                   onOpenChange={(next) => setChanging(next ? 'guest' : null)}
                 />
+                {notArrived ? (
+                  <ChangeRoomTypeDialog
+                    key={`terms:${reservation.id}:${reservation.roomTypeId}:${reservation.ratePlanId}:${reservation.rate}`}
+                    reservation={reservation}
+                    open={changing === 'terms'}
+                    onOpenChange={(next) => setChanging(next ? 'terms' : null)}
+                  />
+                ) : null}
               </>
             ) : null}
             {canEdit && holdsRoom ? <ChangeRoom key={`${reservation.id}:${reservation.roomId}`} reservation={reservation} /> : null}
@@ -374,12 +391,24 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
   )
 }
 
-/** "Dates: 10 Dec to 12 Dec 2026 → 10 Dec to 14 Dec 2026", with the rooms when the change took it to another; or what of the guest was corrected and whether the note was changed, never the values. */
+/** "Dates: 10 Dec to 12 Dec 2026 → 10 Dec to 14 Dec 2026", with the rooms when the change took it to another; what of the guest was corrected and whether the note was changed, never the values; or the room type, plan, room and price before and after. */
 function changeOf(change: StayChangeView): string {
   if (change.kind === 'guest') {
     // The note is the reservation's, not a particular of the guest: it is said apart.
     const guest = change.fields.filter((field) => field !== 'note')
     return [guest.length > 0 ? `Guest corrected: ${guest.join(', ')}` : undefined, change.fields.includes('note') ? 'Note changed' : undefined].filter(Boolean).join('; ')
+  }
+  if (change.kind === 'terms') {
+    // Only what differs, and the price always: kept, or from what to what.
+    const { from, to } = change
+    return [
+      from.roomType === to.roomType ? undefined : `Room type: ${from.roomType} → ${to.roomType}`,
+      from.ratePlan === to.ratePlan ? undefined : `Rate plan: ${from.ratePlan} → ${to.ratePlan}`,
+      from.room === to.room ? undefined : `room ${from.room} → ${to.room}`,
+      from.rate === to.rate ? `price kept at ${formatMoney(to.rate)} a night` : `price ${formatMoney(from.rate)} → ${formatMoney(to.rate)} a night`,
+    ]
+      .filter(Boolean)
+      .join('; ')
   }
   const stay = (dates: { arrival: Date; departure: Date }) => `${formatDayMonth(dates.arrival)} to ${formatDate(dates.departure)}`
   const rooms = change.from.room === change.to.room ? '' : `, room ${change.from.room} → ${change.to.room}`

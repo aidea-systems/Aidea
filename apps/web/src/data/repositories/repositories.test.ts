@@ -602,6 +602,13 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       changes: [
         { kind: 'dates', at: '2026-12-11T08:00:00.000Z', by: 'user-1', from: { arrival: '2026-12-12', departure: '2026-12-14', room: '101' }, to: { arrival: '2026-12-13', departure: '2026-12-16', room: '102' } },
         { kind: 'guest', at: '2026-12-11T08:05:00.000Z', by: 'user-2', fields: ['guestName', 'guestPhone', 'adults', 'requests'] },
+        {
+          kind: 'terms',
+          at: '2026-12-11T09:00:00.000Z',
+          by: 'user-2',
+          from: { roomType: 'Double', ratePlan: 'Flexible rate', room: '101', rate: { amount: 11800, currency: 'EUR' } },
+          to: { roomType: 'Family', ratePlan: 'Half board', room: '201', rate: { amount: 24156, currency: 'EUR' } },
+        },
       ],
     })
     expect(view.changes).toEqual([
@@ -613,6 +620,14 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
         to: { arrival: new Date(2026, 11, 13), departure: new Date(2026, 11, 16), room: '102' },
       },
       { kind: 'guest', at: new Date('2026-12-11T08:05:00.000Z'), by: 'user-2', fields: ['name', 'phone', 'adults', 'note'] },
+      // The price of a night in whole currency units, as the screens show money.
+      {
+        kind: 'terms',
+        at: new Date('2026-12-11T09:00:00.000Z'),
+        by: 'user-2',
+        from: { roomType: 'Double', ratePlan: 'Flexible rate', room: '101', rate: 118 },
+        to: { roomType: 'Family', ratePlan: 'Half board', room: '201', rate: 241.56 },
+      },
     ])
     expect(reservationViewOf(reservation).changes).toEqual([])
   })

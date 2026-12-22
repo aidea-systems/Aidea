@@ -81,6 +81,8 @@ const REFUSALS = {
   InvalidDates: 'The departure must be after the arrival, and a stay is at most a year.',
   DepartureInThePast: 'The departure cannot be in the past. A guest in the house leaves today at the earliest.',
   ArrivalFixedAfterCheckIn: 'The guest is in the house: the day they arrived cannot be changed.',
+  TermsFixedAfterCheckIn: 'The guest is in the house: the room type, the rate plan and the price can no longer be changed.',
+  RateCurrencyDiffers: 'That room type is priced in another currency than this stay.',
   ReservationNotChangeable: (answer: Record<string, unknown>) => `This reservation is ${String(answer.status).replace('-', ' ')} and cannot be changed.`,
   StayRoomTaken: (answer: Record<string, unknown>) => {
     const codes = Array.isArray(answer.inTheWay) ? answer.inTheWay.map((entry: { code?: unknown }) => String(entry.code)) : []
@@ -185,7 +187,19 @@ export interface StayOnRecordView {
 }
 
 /** One change of a reservation after it was made. A correction of the guest says what was corrected, in the screens' words, never the values. */
-export type StayChangeView = { kind: 'dates'; at: Date; by: string; from: StayOnRecordView; to: StayOnRecordView } | { kind: 'guest'; at: Date; by: string; fields: string[] }
+export type StayChangeView =
+  | { kind: 'dates'; at: Date; by: string; from: StayOnRecordView; to: StayOnRecordView }
+  | { kind: 'guest'; at: Date; by: string; fields: string[] }
+  | { kind: 'terms'; at: Date; by: string; from: StayTermsView; to: StayTermsView }
+
+/** What a reservation was sold as before or after a change: room type, rate plan, room, and the price of a night with VAT. */
+export interface StayTermsView {
+  roomType: string
+  ratePlan: string
+  room: string
+  rate: number
+}
+const stayTermsOf = (terms: { roomType: string; ratePlan: string; room: string; rate: PriceResponse }): StayTermsView => ({ roomType: terms.roomType, ratePlan: terms.ratePlan, room: terms.room, rate: units(terms.rate) })
 
 // The server's `requests` is the reservation's note: the screens keep "requests" for the tasks a guest's wish becomes.
 const GUEST_FIELD: Readonly<Record<string, string>> = { guestName: 'name', guestEmail: 'email', guestPhone: 'phone', adults: 'adults', children: 'children', requests: 'note' }
@@ -226,7 +240,9 @@ export function reservationViewOf(reservation: ReservationResponse): HotelReserv
     changes: reservation.changes.map((change) =>
       change.kind === 'dates'
         ? { kind: 'dates', at: new Date(change.at), by: change.by, from: stayOnRecordOf(change.from), to: stayOnRecordOf(change.to) }
-        : { kind: 'guest', at: new Date(change.at), by: change.by, fields: change.fields.map((field) => GUEST_FIELD[field] ?? field) },
+        : change.kind === 'terms'
+          ? { kind: 'terms', at: new Date(change.at), by: change.by, from: stayTermsOf(change.from), to: stayTermsOf(change.to) }
+          : { kind: 'guest', at: new Date(change.at), by: change.by, fields: change.fields.map((field) => GUEST_FIELD[field] ?? field) },
     ),
   }
 }
@@ -505,6 +521,30 @@ export async function changeHotelReservationDates(unitId: string, reservationId:
       apiPost<ReservationWithNewDatesResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/dates`, {
         ...(dates.arrival === undefined ? {} : { arrival: toWire(dates.arrival) }),
         ...(dates.departure === undefined ? {} : { departure: toWire(dates.departure) }),
+      }),
+    REFUSALS,
+  )
+  return { reservation: reservationViewOf(answer), ...(answer.movedFromRoom === null ? {} : { movedFromRoom: answer.movedFromRoom }) }
+}
+
+/**
+ * Gives a reservation that has not arrived another room type or rate plan,
+ * and says what happens to the price of a night: `keep` it (an upgrade free
+ * of charge) or take the `new` one, which the server works out as it does
+ * for a new booking. No amount is sent. With a new type the server holds a
+ * room of it for every night; `movedFromRoom` is the room it held before.
+ */
+export async function changeHotelReservationTerms(
+  unitId: string,
+  reservationId: string,
+  terms: { roomTypeId?: string; ratePlanId?: string; price: 'keep' | 'new' },
+): Promise<{ reservation: HotelReservationView; movedFromRoom?: string }> {
+  const answer = await withSentences(
+    () =>
+      apiPost<ReservationWithNewDatesResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/terms`, {
+        price: terms.price,
+        ...(terms.roomTypeId === undefined ? {} : { roomTypeId: terms.roomTypeId }),
+        ...(terms.ratePlanId === undefined ? {} : { ratePlanId: terms.ratePlanId }),
       }),
     REFUSALS,
   )
