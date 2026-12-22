@@ -550,6 +550,12 @@ A hotel's reception makes a handful of reservations a minute at most, so one loc
 - A unit's room types, rooms and rate plans.
 - **Booking options:** the active room types and rate plans, and the channels on offer, for the form that makes a reservation.
 - **Reservations** that touch a range of dates, by arrival, with their room, type and plan by name.
+- **Any stay, by a search** (2026-12-22; `searchReservations`): every reservation of the unit whatever its dates or status, the newest arrival first, for a guest who phones about a stay of last October or a booking for next summer. The words searched for, 2 to 100 characters, match
+  - **the guest's name**, any part of it, ignoring letter case and the Croatian letters' marks (`č ć đ š ž` are read as `c c d s z`, so "anic" finds "Anić"; other accents are not folded);
+  - **the reservation's number**, as "R-00369", "r369" or "369";
+  - **the room's number**, exactly.
+
+  A stay matches when any of the three does. It is paged like the list (ADR 0014), 50 at a time. It reads guests' names, so it is the reception's (`reception.read`) and nobody else's. An index on the folded name (migration 0010) keeps it quick over years of stays.
 - **Free rooms** of a type for a range of dates, and the rooms a reservation could be moved to.
 - **The rooms as the reception sees them:** each room with its type, its status, the guest in it, and the next reservation that is due into it. One room the same way, with its recent and coming stays.
 - **The front desk**, as above.
@@ -576,7 +582,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST rooms/:id/housekeeping-status` with `status`; `POST rooms/:id/out-of-order` with `reason`; `POST rooms/:id/return-to-service`.
 - `GET front-desk`.
 - `GET housekeeping` - the board. `POST housekeeping/tasks/:id/assign` with `staffMemberId` (or `null`); `POST housekeeping/tasks/:id/start`; `POST housekeeping/tasks/:id/complete` with an optional `issue`; `POST housekeeping/tasks/:id/inspect`.
-- `GET reservations?from=&to=&status=`, `GET reservations/:id`, `POST reservations`.
+- `GET reservations?from=&to=&status=`, `GET reservations/:id`, `POST reservations`. `GET reservations?search=` finds any stay (above): it takes no dates and no status (400 `invalid_query`, `reason: search_takes_no_filters`), and fewer than two characters are refused (400 `invalid_query`).
 - `POST reservations/:id/{confirm,cancel,no-show}` with an optional `note`.
 - `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
 - `GET reservations/:id/room-choices`, `POST reservations/:id/room` with `roomId`.
