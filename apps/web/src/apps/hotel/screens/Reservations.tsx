@@ -353,7 +353,7 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
               <>
                 <ChangeDatesDialog key={`dates:${reservation.id}:${reservation.arrival.getTime()}:${reservation.departure.getTime()}`} reservation={reservation} open={changing === 'dates'} onOpenChange={(next) => setChanging(next ? 'dates' : null)} />
                 <EditGuestDialog
-                  key={`guest:${reservation.id}:${reservation.guestName}:${reservation.guestEmail ?? ''}:${reservation.guestPhone ?? ''}:${reservation.adults}:${reservation.children}`}
+                  key={`guest:${reservation.id}:${reservation.guestName}:${reservation.guestEmail ?? ''}:${reservation.guestPhone ?? ''}:${reservation.adults}:${reservation.children}:${reservation.requests ?? ''}`}
                   reservation={reservation}
                   open={changing === 'guest'}
                   onOpenChange={(next) => setChanging(next ? 'guest' : null)}
