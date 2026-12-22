@@ -11,6 +11,7 @@ import {
   listReservations,
   readBookingOptions,
   readRoomChoices,
+  searchReservations,
   updateReservation,
 } from '@bi/accommodation';
 import { isOk, parseRoomReservationId } from '@bi/core';
@@ -48,6 +49,7 @@ import {
  *
  *   GET  .../accommodation/booking-options              room types, rate plans, channels
  *   GET  .../accommodation/reservations                 ?from, to, status, cursor, limit
+ *   GET  .../accommodation/reservations?search=         any stay by name, number or room; cursor, limit
  *   GET  .../accommodation/reservations/:id
  *   POST .../accommodation/reservations
  *   POST .../accommodation/reservations/:id/confirm | cancel | no-show   { note? }
@@ -151,14 +153,21 @@ export function registerReservationRoutes(
           return reply.code(400).send({ error: 'invalid_status', value: e.value });
         case 'InvalidRange':
           return reply.code(400).send({ error: 'invalid_range' });
+        case 'SearchTakesNoFilters':
+          return reply
+            .code(400)
+            .send({ error: 'invalid_query', reason: 'search_takes_no_filters' });
         case 'InvalidCursor':
           return reply.code(400).send({ error: 'invalid_cursor', details: e.details });
       }
     }
     const unit = guardedBusinessUnit(request);
-    const { filters, cursor, limit } = parsed.value;
+    const { filters, search, cursor, limit } = parsed.value;
+    // With `search`: any stay by name, number or room, the newest arrival first.
     const page = await withTenantTx(db, (tx) =>
-      listReservations(tx, unit.id, filters, cursor, limit),
+      search === undefined
+        ? listReservations(tx, unit.id, filters, cursor, limit)
+        : searchReservations(tx, unit.id, search, cursor, limit),
     );
     return reply.code(200).send({
       reservations: page.reservations.map(serializeReservation),

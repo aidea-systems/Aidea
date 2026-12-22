@@ -9,6 +9,8 @@ import {
   RESERVATION_NOTE_MAX_LENGTH,
   RESERVATION_PHONE_MAX_LENGTH,
   RESERVATION_REQUESTS_MAX_LENGTH,
+  RESERVATION_SEARCH_MAX_LENGTH,
+  RESERVATION_SEARCH_MIN_LENGTH,
   RESERVATION_STATUSES,
   type ReservationCursor,
   type ReservationListFilters,
@@ -287,11 +289,22 @@ export function parseUpdateReservationBody(
  * departs on or after `from` and arrives on or before `to`. `status`
  * takes several values, comma-separated (`?status=booked,confirmed`),
  * the convention of `validation/periods.ts`.
+ *
+ * `search` finds any stay by the guest's name, the reservation's number
+ * or the room, whatever its dates or status (ADR 0014: at least two
+ * characters, or 400). It takes no `from`, `to` or `status`: a search
+ * that silently looked at some of the stays would be worse than none.
  */
 const listQuerySchema = z.object({
   from: isoDateString.optional(),
   to: isoDateString.optional(),
   status: z.string().optional(),
+  search: z
+    .string()
+    .trim()
+    .min(RESERVATION_SEARCH_MIN_LENGTH)
+    .max(RESERVATION_SEARCH_MAX_LENGTH)
+    .optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(MAX_LIST_LIMIT).optional(),
 });
@@ -300,6 +313,7 @@ export type ListReservationsQueryError =
   | { kind: 'InvalidQuery'; issues: z.core.$ZodIssue[] }
   | { kind: 'InvalidStatus'; value: string }
   | { kind: 'InvalidRange' }
+  | { kind: 'SearchTakesNoFilters' }
   | { kind: 'InvalidCursor'; details: InvalidCursorError };
 
 function validateCursor(parsed: unknown): ReservationCursor {
@@ -316,15 +330,25 @@ function validateCursor(parsed: unknown): ReservationCursor {
   return { arrival: record.arrival, id: id.value };
 }
 
-export function parseListReservationsQuery(
-  raw: unknown,
-): Result<
-  { filters: ReservationListFilters; cursor: ReservationCursor | null; limit: number },
+export function parseListReservationsQuery(raw: unknown): Result<
+  {
+    filters: ReservationListFilters;
+    /** The words to find stays by; then `filters` is empty. */
+    search?: string;
+    cursor: ReservationCursor | null;
+    limit: number;
+  },
   ListReservationsQueryError
 > {
   const shape = listQuerySchema.safeParse(raw);
   if (!shape.success) return err({ kind: 'InvalidQuery', issues: shape.error.issues });
   const q = shape.data;
+  if (
+    q.search !== undefined &&
+    (q.from !== undefined || q.to !== undefined || q.status !== undefined)
+  ) {
+    return err({ kind: 'SearchTakesNoFilters' });
+  }
 
   const filters: ReservationListFilters = {};
   if (q.from !== undefined) filters.from = q.from;
@@ -348,5 +372,10 @@ export function parseListReservationsQuery(
     if (!isOk(decoded)) return err({ kind: 'InvalidCursor', details: decoded.error });
     cursor = decoded.value;
   }
-  return ok({ filters, cursor, limit: q.limit ?? DEFAULT_LIST_LIMIT });
+  return ok({
+    filters,
+    ...(q.search === undefined ? {} : { search: q.search }),
+    cursor,
+    limit: q.limit ?? DEFAULT_LIST_LIMIT,
+  });
 }

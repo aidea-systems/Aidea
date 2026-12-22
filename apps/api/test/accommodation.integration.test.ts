@@ -2225,3 +2225,59 @@ describe('the group’s exceptions', () => {
     expect((await call('GET', tokenA, '/v1/exceptions')).body.exceptions).toEqual([]);
   });
 });
+
+describe('finding any stay', () => {
+  const find = (query: string) => get(`reservations?${query}`);
+  const names = (a: Answer) => (a.body.reservations as Json[]).map((r) => String(r.guestName));
+
+  it('searches every stay by name, number or room, the newest arrival first, a page at a time', async () => {
+    const summer = await created(
+      rooms(hotel, 'reservations'),
+      stay({ guestName: 'Đuro Čačić', arrival: '2027-07-01', departure: '2027-07-05' }),
+    );
+    const ana = await created(rooms(hotel, 'reservations'), stay());
+    const gone = await created(
+      rooms(hotel, 'reservations'),
+      stay({ guestName: 'Ana Marić', arrival: '2026-12-16', departure: '2026-12-18' }),
+    );
+    expect((await post(`reservations/${gone.id}/cancel`, {})).status).toBe(200);
+
+    // Any part of the name, no marks needed, whatever the dates or the status.
+    const byName = await find('search=ana');
+    expect([byName.status, names(byName), byName.body.nextCursor]).toEqual([
+      200,
+      ['Ana Marić', 'Ana Anić'],
+      null,
+    ]);
+    expect(names(await find(`search=${encodeURIComponent('  cacic ')}`))).toEqual(['Đuro Čačić']);
+    expect(names(await find(`search=${encodeURIComponent('Čačić')}`))).toEqual(['Đuro Čačić']);
+    // By the number as the screens write it, and by the room.
+    expect(names(await find(`search=${String(ana.code)}`))).toEqual(['Ana Anić']);
+    expect(names(await find(`search=${String(summer.roomNumber)}`))).toContain('Đuro Čačić');
+    expect(names(await find('search=nobody'))).toEqual([]);
+
+    // A page at a time: the cursor of one answer opens the next.
+    const first = await find('search=ana&limit=1');
+    expect(names(first)).toEqual(['Ana Marić']);
+    const second = await find(`search=ana&limit=1&cursor=${String(first.body.nextCursor)}`);
+    expect([names(second), second.body.nextCursor]).toEqual([['Ana Anić'], null]);
+  });
+
+  it('refuses a search of one character, and one that also names dates or a status', async () => {
+    await created(rooms(hotel, 'reservations'), stay());
+    const short = await find('search=a');
+    expect([short.status, short.body.error]).toEqual([400, 'invalid_query']);
+    expect((await find(`search=${'x'.repeat(101)}`)).body.error).toBe('invalid_query');
+    for (const extra of ['from=2026-12-01', 'to=2026-12-31', 'status=booked']) {
+      const mixed = await find(`search=ana&${extra}`);
+      expect([extra, mixed.status, mixed.body.error, mixed.body.reason]).toEqual([
+        extra,
+        400,
+        'invalid_query',
+        'search_takes_no_filters',
+      ]);
+    }
+    // Nothing of another tenant's is found: the venue itself is not.
+    expect((await call('GET', tokenB, rooms(hotel, 'reservations?search=ana'))).status).toBe(404);
+  });
+});
