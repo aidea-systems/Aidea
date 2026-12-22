@@ -305,7 +305,7 @@ export interface StayOnRecordResponse {
 /** A correction names the fields that changed, never their values. `by` is a user's id. */
 export type ReservationChangeResponse =
   | { kind: 'dates'; at: string; by: string; from: StayOnRecordResponse; to: StayOnRecordResponse }
-  | { kind: 'guest'; at: string; by: string; fields: ('guestName' | 'guestEmail' | 'guestPhone' | 'adults' | 'children')[] }
+  | { kind: 'guest'; at: string; by: string; fields: ('guestName' | 'guestEmail' | 'guestPhone' | 'adults' | 'children' | 'requests')[] }
 /** POST .../reservations/:id/dates: the reservation, and the number of the room it held before when it now holds another. */
 export type ReservationWithNewDatesResponse = ReservationResponse & { movedFromRoom: string | null }
 export type ReservationStatusResponse = 'booked' | 'confirmed' | 'in-house' | 'checked-out' | 'cancelled' | 'no-show'

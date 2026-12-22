@@ -601,7 +601,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       ...reservation,
       changes: [
         { kind: 'dates', at: '2026-12-11T08:00:00.000Z', by: 'user-1', from: { arrival: '2026-12-12', departure: '2026-12-14', room: '101' }, to: { arrival: '2026-12-13', departure: '2026-12-16', room: '102' } },
-        { kind: 'guest', at: '2026-12-11T08:05:00.000Z', by: 'user-2', fields: ['guestName', 'guestPhone', 'adults'] },
+        { kind: 'guest', at: '2026-12-11T08:05:00.000Z', by: 'user-2', fields: ['guestName', 'guestPhone', 'adults', 'requests'] },
       ],
     })
     expect(view.changes).toEqual([
@@ -612,7 +612,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
         from: { arrival: new Date(2026, 11, 12), departure: new Date(2026, 11, 14), room: '101' },
         to: { arrival: new Date(2026, 11, 13), departure: new Date(2026, 11, 16), room: '102' },
       },
-      { kind: 'guest', at: new Date('2026-12-11T08:05:00.000Z'), by: 'user-2', fields: ['name', 'phone', 'adults'] },
+      { kind: 'guest', at: new Date('2026-12-11T08:05:00.000Z'), by: 'user-2', fields: ['name', 'phone', 'adults', 'note'] },
     ])
     expect(reservationViewOf(reservation).changes).toEqual([])
   })

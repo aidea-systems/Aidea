@@ -299,7 +299,12 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
                 ...(reservation.guestPhone ? [{ label: 'Phone', value: reservation.guestPhone }] : []),
               ]}
             />
-            {reservation.requests ? <p className="text-base text-foreground">{reservation.requests}</p> : null}
+            {reservation.requests ? (
+              <p data-slot="reservation-note" className="text-base text-foreground">
+                <span className="text-muted-foreground">Note: </span>
+                {reservation.requests}
+              </p>
+            ) : null}
             {bill ? (
               <div className="flex flex-wrap gap-x-4 gap-y-2">
                 <Link to={bill} className="text-sm font-medium text-primary hover:underline">
@@ -336,7 +341,7 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
                 </Button>
                 <Button variant="outline" onClick={() => setChanging('guest')} className="max-md:h-11 max-md:flex-1">
                   <Pencil aria-hidden />
-                  Edit guest
+                  Edit guest and note
                 </Button>
               </div>
             ) : null}
@@ -365,9 +370,13 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
   )
 }
 
-/** "Dates: 10 Dec to 12 Dec 2026 → 10 Dec to 14 Dec 2026", with the rooms when the change took it to another; or what of the guest was corrected, never the values. */
+/** "Dates: 10 Dec to 12 Dec 2026 → 10 Dec to 14 Dec 2026", with the rooms when the change took it to another; or what of the guest was corrected and whether the note was changed, never the values. */
 function changeOf(change: StayChangeView): string {
-  if (change.kind === 'guest') return `Guest corrected: ${change.fields.join(', ')}`
+  if (change.kind === 'guest') {
+    // The note is the reservation's, not a particular of the guest: it is said apart.
+    const guest = change.fields.filter((field) => field !== 'note')
+    return [guest.length > 0 ? `Guest corrected: ${guest.join(', ')}` : undefined, change.fields.includes('note') ? 'Note changed' : undefined].filter(Boolean).join('; ')
+  }
   const stay = (dates: { arrival: Date; departure: Date }) => `${formatDayMonth(dates.arrival)} to ${formatDate(dates.departure)}`
   const rooms = change.from.room === change.to.room ? '' : `, room ${change.from.room} → ${change.to.room}`
   return `Dates: ${stay(change.from)} → ${stay(change.to)}${rooms}`

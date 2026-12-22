@@ -112,7 +112,7 @@ function CheckInForm({ reservation, choices, onClose }: { reservation: HotelRese
           { label: 'Stay', value: `${formatDate(reservation.arrival)} to ${formatDate(reservation.departure)} · ${countOf(reservation.nights, 'night')}` },
           { label: 'Room type', value: reservation.roomTypeName },
           { label: 'Rate', value: `${reservation.ratePlanName} · ${formatMoney(reservation.rate)} a night with VAT` },
-          ...(reservation.requests ? [{ label: 'Requests', value: reservation.requests }] : []),
+          ...(reservation.requests ? [{ label: 'Note', value: reservation.requests }] : []),
         ]}
       />
       <SelectField
@@ -340,7 +340,7 @@ export interface NewReservationProps {
   onCreated: (reservation: HotelReservationView) => void
 }
 
-/** New reservation and walk-in (spec 8.4): dates, room type, rate plan, guest, requests. A room of the type is held. */
+/** New reservation and walk-in (spec 8.4): dates, room type, rate plan, guest, note. A room of the type is held. */
 export function NewReservationDialog(props: NewReservationProps) {
   const { unitId } = useUnit()
   const options = useQuery({ queryKey: ['unit', unitId, 'booking-options'], queryFn: () => getHotelBookingOptions(unitId), enabled: props.open })
@@ -453,7 +453,7 @@ function NewReservationForm({ open, onOpenChange, walkIn, arrival, roomTypeId, o
         }
       />
       {walkIn ? null : <SelectField label="Booked through" value={channel} onChange={set('channel')} options={options.channels.filter((entry) => entry !== WALK_IN).map((entry) => ({ value: entry, label: entry }))} error={errors.channel?.message} />}
-      <Field label="Requests" error={errors.requests?.message} hint="A quiet room, a cot, a late arrival. Optional.">
+      <Field label="Note" error={errors.requests?.message} hint="A late arrival, a quiet room. Optional, and it can be changed later.">
         {(control) => <Input {...control} autoComplete="off" className="max-md:h-11" {...form.register('requests')} />}
       </Field>
     </FormDialog>

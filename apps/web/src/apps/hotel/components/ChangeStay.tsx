@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import { demoNow, formatDate, formatDayMonth, formatMoney } from '@/core/format'
 import { Input } from '@/design/ui/input'
+import { Textarea } from '@/design/ui/textarea'
 import { changeHotelReservationDates, correctHotelReservationGuest, type HotelReservationView } from '@/data/repositories'
 import { Facts, Field, FormDialog, SelectField, countOf, toNumber, useUnit, wholeNumber } from '@/modules/shared'
 
@@ -104,6 +105,7 @@ const guestSchema = z.object({
     .refine((value) => value === '' || value.length >= 3, 'Enter a phone number, or leave it empty.'),
   adults: wholeNumber(1, 20, 'Enter the number of adults, at least 1.'),
   children: wholeNumber(0, 20, 'Enter the number of children, or 0.'),
+  note: z.string().trim().max(500, 'Keep the note under 500 characters.'),
 })
 type GuestValues = z.infer<typeof guestSchema>
 
@@ -112,15 +114,15 @@ export function EditGuestDialog({ reservation, open, onOpenChange }: { reservati
   const queryClient = useQueryClient()
   const form = useForm<GuestValues>({
     resolver: zodResolver(guestSchema),
-    defaultValues: { guestName: reservation.guestName, email: reservation.guestEmail ?? '', phone: reservation.guestPhone ?? '', adults: String(reservation.adults), children: String(reservation.children) },
+    defaultValues: { guestName: reservation.guestName, email: reservation.guestEmail ?? '', phone: reservation.guestPhone ?? '', adults: String(reservation.adults), children: String(reservation.children), note: reservation.requests ?? '' },
   })
   const errors = form.formState.errors
   return (
     <FormDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Edit the guest"
-      description="The name and contact on the reservation, and how many people stay. The history keeps that they were corrected, not what they were."
+      title="Edit the guest and the note"
+      description="The name and contact on the reservation, how many people stay, and the note. The history keeps that they were changed, not what they said."
       submitLabel="Save"
       form={form}
       onSubmit={async (values) => {
@@ -133,6 +135,7 @@ export function EditGuestDialog({ reservation, open, onOpenChange }: { reservati
           ...(values.phone === (reservation.guestPhone ?? '') ? {} : { guestPhone: values.phone }),
           ...(adults === reservation.adults ? {} : { adults }),
           ...(children === reservation.children ? {} : { children }),
+          ...(values.note === (reservation.requests ?? '') ? {} : { note: values.note }),
         })
         // The lists and the bill (its tourist tax) follow.
         await queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
@@ -157,6 +160,9 @@ export function EditGuestDialog({ reservation, open, onOpenChange }: { reservati
         </Field>
       </div>
       <p className="text-sm text-muted-foreground">The room type sleeps a fixed number, and the count cannot go below the guests already entered on the stay.</p>
+      <Field label="Note" error={errors.note?.message} hint="For the reception: a late arrival, a quiet room. Something a department has to do is a request, added under Requests.">
+        {(control) => <Textarea {...control} rows={3} {...form.register('note')} />}
+      </Field>
     </FormDialog>
   )
 }

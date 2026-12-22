@@ -187,7 +187,8 @@ export interface StayOnRecordView {
 /** One change of a reservation after it was made. A correction of the guest says what was corrected, in the screens' words, never the values. */
 export type StayChangeView = { kind: 'dates'; at: Date; by: string; from: StayOnRecordView; to: StayOnRecordView } | { kind: 'guest'; at: Date; by: string; fields: string[] }
 
-const GUEST_FIELD: Readonly<Record<string, string>> = { guestName: 'name', guestEmail: 'email', guestPhone: 'phone', adults: 'adults', children: 'children' }
+// The server's `requests` is the reservation's note: the screens keep "requests" for the tasks a guest's wish becomes.
+const GUEST_FIELD: Readonly<Record<string, string>> = { guestName: 'name', guestEmail: 'email', guestPhone: 'phone', adults: 'adults', children: 'children', requests: 'note' }
 const stayOnRecordOf = (stay: { arrival: string; departure: string; room: string }): StayOnRecordView => ({ arrival: fromWire(stay.arrival), departure: fromWire(stay.departure), room: stay.room })
 
 /** From the API's reservation to the view the screens read. Exported for its test. */
@@ -489,14 +490,15 @@ export async function changeHotelReservationDates(unitId: string, reservationId:
 }
 
 /**
- * Corrects the guest of a reservation: only what is given. An empty e-mail or
- * phone clears it. The number of adults and children is what the tourist tax
- * of anyone not yet entered as a guest is worked out from.
+ * Corrects the guest of a reservation, or its note: only what is given. An
+ * empty e-mail, phone or note clears it. The number of adults and children
+ * is what the tourist tax of anyone not yet entered as a guest is worked out
+ * from. The note is the server's `requests`.
  */
 export async function correctHotelReservationGuest(
   unitId: string,
   reservationId: string,
-  fields: { guestName?: string; guestEmail?: string; guestPhone?: string; adults?: number; children?: number },
+  fields: { guestName?: string; guestEmail?: string; guestPhone?: string; adults?: number; children?: number; note?: string },
 ): Promise<HotelReservationView> {
   const body = {
     ...(fields.guestName === undefined ? {} : { guestName: fields.guestName }),
@@ -504,6 +506,7 @@ export async function correctHotelReservationGuest(
     ...(fields.guestPhone === undefined ? {} : { guestPhone: fields.guestPhone === '' ? null : fields.guestPhone }),
     ...(fields.adults === undefined ? {} : { adults: fields.adults }),
     ...(fields.children === undefined ? {} : { children: fields.children }),
+    ...(fields.note === undefined ? {} : { requests: fields.note === '' ? null : fields.note }),
   }
   return reservationViewOf(await withSentences(() => apiPatch<ReservationResponse>(`${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}`, body), REFUSALS))
 }
