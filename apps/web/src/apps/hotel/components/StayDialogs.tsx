@@ -45,6 +45,21 @@ import { TakePayment } from './TakePayment'
  * desk, for a reason that is kept; the stay is then listed under Unpaid.
  */
 
+/**
+ * What a stay's dialog reads for itself when it opens is kept under this
+ * name and not under the unit's (`['unit', unitId, …]`), which every write
+ * drops and reads again.
+ *
+ * It used to be under the unit's. A dialog hides while its own data is being
+ * read, so after its own check-in or payment it vanished at once, while the
+ * lists were still being re-read, and closed itself a moment later through
+ * the address as it had been when the dialog opened. Someone who had clicked
+ * elsewhere in that moment was thrown back: after a payment, opening a
+ * guest's bill ended on the Front desk again. A dialog now stays as it is
+ * until its action is over and it closes.
+ */
+const STAY_DIALOG = 'stay-dialog'
+
 /* ---------- Check in ---------- */
 
 const checkInSchema = z.object({
@@ -57,15 +72,16 @@ type CheckInValues = z.infer<typeof checkInSchema>
 export function CheckInDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
   const { unitId } = useUnit()
   // Read when the dialog opens and never from memory: which rooms are ready changes by the minute.
+  // Under a name of the dialog's own (`STAY_DIALOG`), which no write drops: see there.
   const reservation = useQuery({
-    queryKey: ['unit', unitId, 'hotel-reservation', reservationId, 'check-in'],
+    queryKey: [STAY_DIALOG, unitId, reservationId, 'check-in', 'reservation'],
     queryFn: () => getHotelReservation(unitId, reservationId ?? ''),
     enabled: reservationId !== null,
     retry: false,
     gcTime: 0,
   })
   const choices = useQuery({
-    queryKey: ['unit', unitId, 'hotel-reservation', reservationId, 'room-choices', 'check-in'],
+    queryKey: [STAY_DIALOG, unitId, reservationId, 'check-in', 'room-choices'],
     queryFn: () => listRoomChoices(unitId, reservationId ?? ''),
     enabled: reservationId !== null,
     retry: false,
@@ -159,7 +175,7 @@ function NotFoundDialog({ what, onClose }: { what: string; onClose: () => void }
 export function CheckOutDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
   const { unitId } = useUnit()
   const reservation = useQuery({
-    queryKey: ['unit', unitId, 'hotel-reservation', reservationId, 'check-out'],
+    queryKey: [STAY_DIALOG, unitId, reservationId, 'check-out', 'reservation'],
     queryFn: () => getHotelReservation(unitId, reservationId ?? ''),
     enabled: reservationId !== null,
     retry: false,
@@ -167,7 +183,7 @@ export function CheckOutDialog({ reservationId, onClose }: { reservationId: stri
   })
   // A venue without bill settings has no bill to show; the guest can still leave.
   const bill = useQuery({
-    queryKey: ['unit', unitId, 'guest-bill', reservationId, 'check-out'],
+    queryKey: [STAY_DIALOG, unitId, reservationId, 'check-out', 'bill'],
     queryFn: () => getGuestBill(unitId, reservationId ?? ''),
     enabled: reservationId !== null,
     retry: false,
