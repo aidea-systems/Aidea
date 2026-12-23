@@ -276,6 +276,34 @@ export {
   type CancelledStayInvoice,
   cancelStayInvoice,
 } from './services/cancel-stay-invoice.js';
+export { foundItems } from './infrastructure/db/tables/found-items.js';
+export {
+  FOUND_ITEMS_CLOSED_REACH_DAYS,
+  FOUND_ITEM_CLOSING_NOTE_MAX_LENGTH,
+  FOUND_ITEM_DESCRIPTION_MAX_LENGTH,
+  FOUND_ITEM_OUTCOMES,
+  FOUND_ITEM_STATUSES,
+  FOUND_ITEM_STORAGE_MAX_LENGTH,
+  type FoundItem,
+  type FoundItemClosing,
+  type FoundItemOutcome,
+  type FoundItemStatus,
+  type UpdatableFoundItemFields,
+  needsClosingNote,
+} from './domain/found-item.js';
+export {
+  type CloseFoundItemError,
+  type FoundItemClosedError,
+  type FoundItemEntry,
+  type FoundItemNotFoundError,
+  type FoundItemStay,
+  type RegisterFoundItemError,
+  type UpdateFoundItemError,
+  closeFoundItem,
+  listFoundItems,
+  registerFoundItem,
+  updateFoundItem,
+} from './services/found-items.js';
 export { housekeepingTasks } from './infrastructure/db/tables/housekeeping-tasks.js';
 export {
   HOUSEKEEPING_ISSUE_MAX_LENGTH,

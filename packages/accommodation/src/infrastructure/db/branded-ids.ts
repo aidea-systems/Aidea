@@ -1,6 +1,7 @@
 import type {
   AccountId,
   BusinessUnitId,
+  FoundItemId,
   HousekeepingTaskId,
   LegalEntityId,
   RatePlanId,
@@ -38,3 +39,4 @@ export const accountIdColumn = brandedIdColumn<AccountId>();
 export const receiptIdColumn = brandedIdColumn<ReceiptId>();
 export const staffMemberIdColumn = brandedIdColumn<StaffMemberId>();
 export const stayGuestIdColumn = brandedIdColumn<StayGuestId>();
+export const foundItemIdColumn = brandedIdColumn<FoundItemId>();
