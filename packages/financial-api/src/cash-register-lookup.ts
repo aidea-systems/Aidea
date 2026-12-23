@@ -18,6 +18,11 @@ import type { TenantTx } from '@bi/db';
  * register's cash is posted to, or `null` when none has been set.
  * `premisesIsActive` is reported separately because a register can be
  * active inside premises that have been closed.
+ *
+ * `premisesName` and `premisesAddress` are what a receipt printed from
+ * the register says of the place it was issued at (ADR 0022, "Printing a
+ * receipt"). They are the premises' words as they are now, not as they
+ * were when some receipt was issued.
  */
 export type CashRegisterSummary = {
   readonly id: CashRegisterId;
@@ -29,7 +34,17 @@ export type CashRegisterSummary = {
   readonly isActive: boolean;
   readonly businessPremisesId: BusinessPremisesId;
   readonly premisesCode: BusinessPremisesCode;
+  readonly premisesName: string;
+  readonly premisesAddress: PremisesAddressSummary;
   readonly premisesIsActive: boolean;
+};
+
+/** Where business premises are: the four parts the financial core holds. `country` is as it was entered. */
+export type PremisesAddressSummary = {
+  readonly street: string;
+  readonly postalCode: string;
+  readonly city: string;
+  readonly country: string;
 };
 
 /**

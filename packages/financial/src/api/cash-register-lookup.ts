@@ -32,6 +32,13 @@ export const cashRegisterLookup: CashRegisterLookup = {
       isActive: register.isActive,
       businessPremisesId: premises.id,
       premisesCode: premises.code,
+      premisesName: premises.name,
+      premisesAddress: {
+        street: premises.address.street,
+        postalCode: premises.address.postalCode,
+        city: premises.address.city,
+        country: premises.address.country,
+      },
       premisesIsActive: premises.isActive,
     };
   },

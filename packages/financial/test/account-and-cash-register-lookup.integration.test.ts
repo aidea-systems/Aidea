@@ -178,6 +178,9 @@ describe('cashRegisterLookup.findCashRegister', () => {
       isActive: true,
       businessPremisesId: premises.id,
       premisesCode: 'POSL1',
+      // What a receipt printed from the register says of the place.
+      premisesName: 'Caffe bar Centar',
+      premisesAddress: { street: 'Trg 1', postalCode: '31000', city: 'Osijek', country: 'HR' },
       premisesIsActive: true,
     });
   });
