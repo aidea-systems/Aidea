@@ -13,7 +13,7 @@ import {
   ok,
 } from '@bi/core';
 import { type Database, type TenantTx, withTenantTx } from '@bi/db';
-import type { IssueDocumentError, IssueDocumentLineInput } from '@bi/till-api';
+import type { IssueDocumentError, IssueDocumentLineInput, ReceiptBuyer } from '@bi/till-api';
 import { type BillNumber, invoiceLinesOf } from '../domain/guest-bill.js';
 import {
   type ReservationStatus,
@@ -110,6 +110,13 @@ export type PaidStayBill = GuestBillOfStay & {
  * person's OIB on the receipt (ADR 0025, "Who issues it"). Never log
  * it.
  *
+ * With a `buyer` the invoice is in a company's name: the till issues
+ * the receipt with its name, address and OIB, and refuses cash above
+ * what one business may pay another (`ReceiptRefused` with
+ * `BusinessCashLimitExceeded`). Nothing else about the payment differs.
+ * A company that pays later by transfer gets no invoice here (ADR 0025,
+ * "A company's invoice paid at the desk").
+ *
  * The till is asked before anything of ours is written. Its contract
  * is that a refusal writes nothing, so a refused payment leaves the
  * guest in the house and the bill as it was. What it holds meanwhile,
@@ -134,6 +141,12 @@ export async function payStayBill(
     tillRegisterId: TillRegisterId;
     staffSessionToken: string;
     clientRequestId: string;
+    /**
+     * The company the invoice is to be in the name of (ADR 0025, "A
+     * company's invoice paid at the desk"). Left out for a guest's own
+     * invoice. Its OIB can be a person's: never log it.
+     */
+    buyer?: ReceiptBuyer;
   },
 ): Promise<Result<PaidStayBill, PayStayBillError>> {
   if (!isValidUuid(input.clientRequestId)) {
@@ -237,6 +250,10 @@ export async function payStayBill(
       sourceModule: ACCOMMODATION_MODULE_KEY,
       sourceId: invoiceId,
       lines: receiptLines,
+      // In the company's name when one was given: the till puts it on
+      // the receipt, sends its OIB with it, and refuses cash above what
+      // one business may pay another.
+      ...(input.buyer === undefined ? {} : { buyer: input.buyer }),
     });
     if (!isOk(issued)) return err({ kind: 'ReceiptRefused', error: issued.error });
     if (issued.value.repeated) {

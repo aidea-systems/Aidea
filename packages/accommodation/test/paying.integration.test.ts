@@ -7,12 +7,15 @@ import {
   type StayChargeId,
   isOk,
   money,
+  parseOib,
 } from '@bi/core';
 import { type Database, type TenantTx, withTenantTx } from '@bi/db';
 import { findTransactionLegsByTransactionId } from '@bi/financial';
 import {
+  BUSINESS_CASH_LIMIT,
   type FiscalizationPort,
   type FiscalizationRequest,
+  type ReceiptBuyer,
   closeTillShift,
   createReceiptIssuing,
   findReceiptById,
@@ -26,6 +29,7 @@ import {
   type InvoicePaymentMethod,
   addStayCharge,
   addStayGuest,
+  cancelStayInvoice,
   checkInGuest,
   checkOutGuest,
   createReservation,
@@ -171,6 +175,7 @@ const pay = async (
     paymentMethod?: InvoicePaymentMethod;
     clientRequestId?: string;
     staffSessionToken?: string;
+    buyer?: ReceiptBuyer;
   } = {},
 ) => {
   const staffSessionToken =
@@ -184,6 +189,7 @@ const pay = async (
       tillRegisterId: desk.tillRegisterId,
       staffSessionToken,
       clientRequestId: options.clientRequestId ?? randomUUID(),
+      ...(options.buyer === undefined ? {} : { buyer: options.buyer }),
     }),
   );
 };
@@ -547,6 +553,124 @@ describe('paying a stay’s bill', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ total: eur(12066n), passThrough: eur(266n) });
     expect((await receiptOf(paid.invoice.receiptId)).receipt.fiscalStatus).toBe('pending');
+  });
+});
+
+describe('an invoice in a company’s name', () => {
+  /** Invented, like the OIB's owner. */
+  const company: ReceiptBuyer = {
+    name: 'Gradnja Osijek d.o.o.',
+    address: 'Vukovarska 12, 31000 Osijek',
+    oib: must('OIB', parseOib('12345678903')),
+  };
+
+  it('is the same payment, with the company on the receipt and its OIB sent with it', async () => {
+    const seen: FiscalizationRequest[] = [];
+    const simulated = tillDeps(clock).fiscalization;
+    fiscalization = {
+      mode: 'simulated',
+      async fiscalize(request) {
+        seen.push(request);
+        return simulated.fiscalize(request);
+      },
+    };
+    const ana = await inHouse('Ana Anić');
+    at('2026-12-13T08:00:00Z');
+
+    const paid = must('payment', await pay(ana.id, { paymentMethod: 'card', buyer: company }));
+
+    // Everything a payment does, it does: the stay has ended and nothing is owed.
+    expect(paid.reservation.reservation.status).toBe('checked-out');
+    expect(unpaidBills(paid)).toEqual([]);
+    const { receipt } = await receiptOf(paid.invoice.receiptId);
+    expect(receipt.buyer).toEqual(company);
+    expect(receipt.total).toEqual(eur(35400n + 798n));
+    expect(seen.map((request) => request.recipientOib)).toEqual([company.oib]);
+
+    // The same request sent again is the same invoice, whoever it names.
+    const again = must(
+      'payment',
+      await pay(ana.id, { paymentMethod: 'card', clientRequestId: paid.invoice.clientRequestId }),
+    );
+    expect(again).toMatchObject({ repeated: true, invoice: { id: paid.invoice.id } });
+    expect(await count('receipts')).toBe(1);
+  });
+
+  it('is cancelled like any other, by a receipt that names the company too, and paid again as said then', async () => {
+    const ana = await inHouse('Ana Anić');
+    at('2026-12-13T08:00:00Z');
+    const paid = must('payment', await pay(ana.id, { paymentMethod: 'card', buyer: company }));
+
+    const staffSessionToken = await logIn(userDb, clock, h.hotel, desk.receptionist);
+    const cancelled = must(
+      'cancellation',
+      await asA(() =>
+        cancelStayInvoice(userDb, deps(), {
+          businessUnitId: h.hotel,
+          reservationId: ana.id,
+          invoiceId: paid.invoice.id,
+          reason: 'Račun treba glasiti na gosta',
+          staffSessionToken,
+          clientRequestId: randomUUID(),
+        }),
+      ),
+    );
+    const cancellationId = cancelled.invoice.cancellation?.receiptId;
+    if (cancellationId === undefined) throw new Error('the invoice is not cancelled');
+    expect((await receiptOf(cancellationId)).receipt).toMatchObject({
+      kind: 'cancellation',
+      buyer: company,
+    });
+
+    // The buyer is said with each payment: the corrected invoice is the guest's own.
+    const paidAgain = must('payment', await pay(ana.id, { paymentMethod: 'card' }));
+    expect((await receiptOf(paidAgain.invoice.receiptId)).receipt.buyer).toBeNull();
+  });
+
+  it('is not paid in cash above what one business may pay another, and nothing is written', async () => {
+    const ana = await inHouse('Ana Anić');
+    // Three nights and their tourist tax are 361.98; a meeting room takes the bill over 700.00.
+    await charged(ana.id, 'other', 40000n);
+    at('2026-12-13T08:00:00Z');
+
+    expect(await pay(ana.id, { paymentMethod: 'cash', buyer: company })).toEqual({
+      kind: 'err',
+      error: {
+        kind: 'ReceiptRefused',
+        error: {
+          kind: 'BusinessCashLimitExceeded',
+          limit: BUSINESS_CASH_LIMIT,
+          total: eur(35400n + 798n + 40000n),
+        },
+      },
+    });
+    await expectNothingWritten(ana.id);
+
+    // By card the same invoice is issued; so it is in cash to the guest in person.
+    const byCard = must('payment', await pay(ana.id, { paymentMethod: 'card', buyer: company }));
+    expect(byCard.invoice.receiptNumber).toBe('1/POSL1/1');
+  });
+
+  it('can be one bill of a split stay: the company’s part in cash under the limit, the guest’s own apart', async () => {
+    const ana = await inHouse('Ana Anić');
+    const extra = await charged(ana.id, 'other', 40000n);
+    must('split', await move(ana.id, [`charge:${extra}`], 2));
+    at('2026-12-13T08:00:00Z');
+
+    // Bill A, the room: 361.98 in cash to the company.
+    const room = must('payment', await pay(ana.id, { paymentMethod: 'cash', buyer: company }));
+    // Bill B, what the guest had beside it: their own, with no buyer.
+    const own = must('payment', await pay(ana.id, { bill: 2, paymentMethod: 'cash' }));
+
+    expect((await receiptOf(room.invoice.receiptId)).receipt).toMatchObject({
+      buyer: company,
+      total: eur(35400n + 798n),
+    });
+    expect((await receiptOf(own.invoice.receiptId)).receipt).toMatchObject({
+      buyer: null,
+      total: eur(40000n),
+    });
+    expect(unpaidBills(own)).toEqual([]);
   });
 });
 
