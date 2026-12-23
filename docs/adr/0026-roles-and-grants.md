@@ -226,3 +226,8 @@ Lost and found (ADR 0024, "Lost and found") asks two permissions, both at the ve
 
 One permission covers reading and ending because nobody is meant to read the list who may not act on it: the person who finds a thing hands it in, and the person who answers the phone gives it back.
 
+## Amendment, 2026-12-23: a permission for the minibar
+
+**`minibar.record`** (operational data), asked at the venue: read the rooms leaving today and what the minibar offers, and record what was used (ADR 0025, "The minibar, from the housekeeper's phone"). Held by housekeeping, the front office, the managers and the owner; not by a technician. It exposes room numbers and item names, never a guest, a bill or an amount.
+
+The hotel's list is `accommodation.setup`. An item's own tax class asks `ledger.manage` at the venue: the first use of that permission there. Only `owner` holds it, so an owner of one venue may choose for that venue, and a manager may not.

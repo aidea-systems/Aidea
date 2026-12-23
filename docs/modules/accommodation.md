@@ -517,6 +517,23 @@ The rates are those of the tax classes as they stand when the bill is read. They
 - A charge is added while the guest is in the house or after check-out, onto a bill that has no standing invoice, under a department that has a tax class, in the currency of the reservation's price. A charge added to a stay that has ended marks the stay as unpaid (see "Checking out with a bill").
 - A charge is taken off while the guest is in the house or after check-out, while the bill it is on has no standing invoice.
 
+### The minibar
+
+ADR 0025, "The minibar, from the housekeeper's phone".
+
+**MinibarItem** - something the minibar offers: `name` (1 to 60 characters, unique per unit whatever its letter case), `price` (`Money`, VAT included, more than zero), `tax_class_id` (optional; without one the minibar's class of the bill settings applies), `sort_order` (a new item goes last), `is_active`. Services `createMinibarItem`, `updateMinibarItem` (`name`, `price`, `sortOrder`), `setMinibarItemTaxClass`, `deactivateMinibarItem`, `reactivateMinibarItem`, `listMinibarItems`. A change moves no charge already on a bill.
+
+**MinibarCheck** - that someone looked: `room_id`, `reservation_id` (the stay it was charged to), `pieces` (how many were used; zero for nothing), `checked_at`, `checked_by`, `client_request_id`. Written once, never changed.
+
+`recordMinibarCheck(db, deps, { businessUnitId, roomId, clientRequestId, used: [{ itemId, quantity }] })`, one transaction: the check and one StayCharge per item, or neither.
+
+- The stay: the guest in the room if they leave today or earlier; otherwise, with nobody in the room, the one that last left it, if still in the house or checked out in the last 3 days. Else `NoStayForMinibar`.
+- The bill: A for a guest in the house; after check-out the first without a standing invoice, else `BillAlreadyInvoiced`. The stay is then marked unpaid.
+- An item that is not the unit's, or is switched off, is `MinibarItemNotOffered`. Without a tax class anywhere, `DepartmentNotSetUp`.
+- Safe to repeat, also for two copies that race. The reservation's row is locked, like every write to a bill, so a payment and a check happen in turn.
+
+`readMinibarRooms`: the rooms whose guest leaves today or was due earlier, each with when that stay's minibar was last checked today, and the items on offer. No guest, no price. `readLastMinibarCheck`: a stay's last check, for check-out.
+
 ### Two bills
 
 A stay's lines are on bill A unless they are moved to bill B (`moveBillLines`), and can be moved back. A line is named by a key: `night:2026-12-10`, `tourist-tax:2026-12-10`, `charge:<id>`. Which lines are on B is stored per stay and key; a line that was never moved has no row.
@@ -534,6 +551,8 @@ Lines can be moved for any reservation that is not cancelled or a no-show, while
 3. The bill is worked out. That bill has something on it (`NothingToPay`), and if it has tourist tax the settings name the account it is owed to (`TouristTaxAccountNotSet`).
 4. The till issues the receipt for it as another module's document (`ReceiptRefused` carries the till's own reason: no open shift, no valid staff session, a staff member without an OIB, and so on). Its total must be the bill's.
 5. A StayInvoice is written.
+
+With `expectedTotal`, step 3 also compares: a bill that comes to anything else is `BillChanged`, with its total, and nothing is written.
 
 One transaction: the stay ends, the receipt exists and the record of it exists, or none of the three. Fiscalization follows the commit. Safe to repeat by the client's request id.
 
@@ -650,6 +669,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST reservations/:id/bill/invoices/:invoiceId/cancel` with `reason` and `clientRequestId`, and the same header.
 - `POST reservations/:id/check-out` also takes `unpaidReason`.
 - `GET`/`PUT bill-settings`.
+- `GET minibar/rooms`; `POST minibar/checks` with `clientRequestId`, `roomId`, `used` (201 new, 200 repeated). `GET reservations/:id/minibar` - whether the venue has a minibar list, and the stay's last check. `GET`/`POST minibar/items`, `PATCH minibar/items/:id`, `POST minibar/items/:id/{deactivate,reactivate}`, `PUT minibar/items/:id/tax-class` with `taxClassId` or `null`.
 - `GET guest-options` - the countries, document types and bases of exemption a guest can be entered with.
 - `GET reservations/:id/guests` - the guests with how many are expected and missing. `POST reservations/:id/guests`; `PATCH reservations/:id/guests/:guestId`; `POST reservations/:id/guests/:guestId/remove`.
 - `GET stays-to-register`. `POST reservations/:id/guests/report` - send what is pending again.

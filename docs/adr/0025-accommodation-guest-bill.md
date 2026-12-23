@@ -254,3 +254,39 @@ An e-invoice is not a receipt and is not the till's. It needs a structured file 
 ### Asked of the accountant
 
 Whether the hotel takes the receipt for every company that pays at the desk or prefers an e-invoice; how the tourist tax stands on a company's invoice; what is issued to a foreign company; which intermediary the hotel sends e-invoices through; and, still open from printing, whether an invoice must carry the hotel company's registered seat.
+
+## The minibar, from the housekeeper's phone (2026-12-23)
+
+Decided with the user. The frontend has only a line of a checklist for it ("Check the minibar. Record anything used on the guest bill."). Until now a room attendant told the reception, who typed it.
+
+### When it is checked
+
+A room reaches a housekeeper's list only at check-out, when the bill is usually paid. So **the rooms whose guest leaves today are offered to her before that**, by number, until someone has checked them. What is found after the departure can still be recorded, from the room she is cleaning.
+
+### The phone says what was used, never whose it is or what it costs
+
+It sends a room, items and quantities. The server finds the stay and works out the amounts from the hotel's list. The answer names no guest, bill or amount.
+
+**Only a stay that is leaving or has just left is charged**: the guest in the room, when their departure is today or earlier; otherwise, while nobody is in the room, the stay that last left it, if it is still in the house (moved to another room) or checked out in the last three days (ours). A guest who stays on is refused. This is also what protects the room's next guest from a screen that was left open since the morning.
+
+### Where a charge goes
+
+Each item is an ordinary StayCharge under `minibar`, by the rules there are: taken off with a reason, never changed. A guest in the house has it on bill A. After check-out it goes on the first of the two bills without a standing invoice, and the stay is listed as unpaid. With both invoiced it is refused. **Nothing collects from a guest who has left**: the reception contacts them or takes the charge off.
+
+### The hotel's own list
+
+Items with a price, VAT included, kept in accommodation. Not the catalog: a hotel's is empty, has no editing screen, and accommodation does not depend on it. A charge copies the name and the price, so a change of the list moves nothing on a bill.
+
+**An item is taxed with the minibar's tax class of the bill settings, unless it has one of its own**, because drinks and snacks can carry different rates. Choosing one asks `ledger.manage`, which only an owner holds; a manager changes names and prices. Which rate applies is the accountant's to say.
+
+### Check-out says whether it was checked
+
+A **check** is recorded each time, also when nothing was used. Check-out shows the last one, or that there is none. It never blocks.
+
+### A payment says what it expects to take
+
+A charge can now arrive from a phone while the guest is at the desk. The receptionist would tell them one total, take it on the card terminal, and the receipt would say another. So a payment may carry `expectedTotal`, and is refused with `BillChanged` when the bill has come to something else. Nothing is written. The amount is compared and never used: the server still works out what is paid.
+
+### Left out
+
+Stock and refilling; checks of guests who are staying on, which wait for the hotel's rule for occupied rooms; charging a card after the guest has gone.
