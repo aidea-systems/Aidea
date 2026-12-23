@@ -193,6 +193,7 @@ The safe account and the paid-out account are in the till's settings. A kind who
 - `currency`, `total` - what the guest pays, tax included.
 - `total_net`, `total_vat`, `total_consumption_tax`, `total_pass_through` - the four always add up to `total`. The last is zero on every receipt of a sale over the counter; see "A receipt for another module's document".
 - `source_module`, `source_id` - set together when the receipt was issued for another module's document: that module's key and the document's id.
+- `buyer_name`, `buyer_address`, `buyer_oib` - set together when the receipt is issued to a business that asked for its name on it: its name (1 to 200 characters), its address (1 to 300, one line as it is written) and its OIB. Null on every other receipt. See "A receipt with a buyer".
 - `client_request_id` - an id the client makes up for each sale or cancellation it sends. A UUID.
 - `transaction_id` - the ledger entry.
 - `shift_id` - the till shift it was issued in.
@@ -216,6 +217,7 @@ The safe account and the paid-out account are in the till's settings. A kind who
 - Every receipt has exactly one ledger entry. A sale's entry names the receipt as its cause. A cancellation's entry is the reversal of the entry of the receipt it cancels.
 - A receipt is cancelled at most once, only a sale can be cancelled, and a cancellation is the exact negative of what it cancels: same lines, same tax lines, same payment method, amounts with the opposite sign.
 - A cancellation is issued on the cash register that issued the receipt it cancels.
+- A receipt has a buyer's name, address and OIB, or none of the three. A cancellation has exactly the buyer of the receipt it cancels.
 
 ### Issuing a receipt
 
@@ -270,6 +272,18 @@ Steps 1 to 3 and 6 to 10 of "Issuing a receipt" are unchanged: a staff session w
 It is called inside the module's own transaction and must be called last, like a tab's payment. Fiscalization follows the module's commit.
 
 **Cancelling it.** The till's own cancellation refuses a receipt that names another module's document (`ReceiptOwnedByModule`): only that module may ask. It asks through `ReceiptIssuing.cancelDocumentInTx`, in its own transaction, naming its key and the receipt; the till then cancels by every step of "Cancelling a receipt", and the module records what it must beside it. Like the other two calls it must be made last, and it writes nothing when it refuses. A pass-through line is negated like any other, and the reversal debits its amount back to its account. The cancellation names no document. A module that names itself for a receipt issued for no document has a bug, and the till throws.
+
+### A receipt with a buyer
+
+A receipt can be issued in the name of a business: a company whose employee stayed at a hotel and that wants the invoice for its books (ADR 0022, "A receipt with a buyer", with what the Fiscalization Act says: a supply to a business is an e-invoice unless it is paid by cash or card and a receipt goes out with the buyer's OIB).
+
+- **The buyer is a name, an address and an OIB**, given by the module that asks for the receipt, all three or none. The OIB is a Croatian OIB and is checked before it reaches the till; a name or an address that is empty or too long is a bug of the calling module and throws.
+- **It is stored on the receipt and never changes.** Nothing else here knows the buyer: there is no register of companies.
+- **Cash above 700.00 EUR is refused** (`BusinessCashLimitExceeded`, with the limit and the total), before a number is taken or anything is written: one business may pay another at most that much in cash for one receipt. Asked of a receipt in euros only.
+- **The OIB is sent with the receipt's fiscalization** (`FiscalizationRequest.recipientOib`).
+- **A cancellation carries the same buyer**, copied from the receipt it cancels; the database refuses any other. The cash limit is not asked of a cancellation.
+- Only `issueDocumentInTx` takes a buyer for now. A sale over the counter has none.
+- A buyer's OIB can be a person's (a sole trader): never log it.
 
 ### A receipt as printed
 

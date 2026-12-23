@@ -226,3 +226,40 @@ Until now a receipt was shown on a screen and never printed. A hotel hands its g
 - **It is printed by the browser.** The page is laid out for A4 and sent to whatever printer the reception's computer has. No document is made or kept on the server.
 
 **Not decided.** Printing at a till's counter (a receipt printer, and how a tablet reaches it); an invoice sent by e-mail; a receipt with the buyer's name and OIB.
+
+## A receipt with a buyer (2026-12-23)
+
+Every receipt so far was issued to nobody in particular: a guest, a customer. A company whose employee stays at a hotel wants the invoice in its own name, with its OIB, so that it can book the cost. Decision 7's list of what is not built names it ("receipts for a buyer with an OIB").
+
+**What the law says.** Read on 2026-12-23 in the Fiscalization Act (NN 89/2025); the Tax Administration's opinion was found by a search and not read whole.
+
+- **Final consumption** is the issuing of receipts "prema građanima odnosno potrošačima ... neovisno o načinu naplate, ako ovim Zakonom nije uređeno drukčije" (čl. 2 st. 1 t. 26). Who the buyer is decides, not how they pay.
+- **A supply to a taxable person in Croatia is an e-invoice** (eRačun): the issuer "dužan je izdati eRačun za tuzemne transakcije koje obavlja primatelju eRačuna" (čl. 38 st. 2), since 1 January 2026 for an issuer registered for VAT (čl. 80). A recipient is a VAT-registered taxable person in Croatia, a self-employed or profit-tax payer who is not, or a body of the state or of local government (čl. 2 st. 1 t. 24).
+- **The exception** (čl. 39 st. 1): a transaction "koja se plaća gotovinom ili karticom te za koju je izdan račun i proveden postupak fiskalizacije računa prema članku 15." may be exempt from the e-invoice. Then no e-invoice may be issued for it (st. 2). The Act says "može biti izuzeta" and does not say who chooses.
+- **With that receipt the buyer's OIB is sent** to the fiscalization system beside the receipt's other elements (čl. 15 st. 6); not sending it is an offence (čl. 73 st. 1 t. 4, 1,320 to 26,540 EUR for a legal person). The rulebook's message has the field, and "ako se šalje OIB primatelja računa, onda način plaćanja ne može biti T (transakcijski račun)" (NN 153/2025, Privitak 1).
+- **Paid by bank transfer**, a supply to a taxable person is not covered by čl. 39 and is an e-invoice.
+- **Cash between two businesses**: one obligor may pay another in cash "za nabavu proizvoda i usluga do iznosa od 700,00 eura po jednom računu" (čl. 30 st. 3 t. 1).
+- **What an invoice to a taxable person carries** beside the seller's data: the buyer's name, address and OIB (VAT Act čl. 79 st. 1 t. 3).
+- **A buyer without a seat in Croatia** is outside the e-invoice (a "tuzemna transakcija" has both parties in Croatia, čl. 2 st. 1 t. 34). The Act says nothing else of such a buyer.
+- The Tax Administration (opinion of October 2025, as reported): a business that pays by cash or card may have its invoice fiscalized as a receipt, with its OIB sent; for every other way of paying an e-invoice is issued.
+
+**Not verified.**
+
+- Who chooses between the receipt and the e-invoice when a company pays at the desk, and whether a hotel may always take the receipt.
+- What is issued to a foreign company.
+- Whether the 700 EUR limit, which the Act words as the payer's duty, also makes the seller who takes the cash liable.
+- The rulebook's rule for correcting a wrong buyer's OIB on a receipt already fiscalized (čl. 11: a new receipt "kojim se taj podatak ispravlja") was not worked through. Here a wrong buyer is corrected by cancelling the receipt and issuing another.
+
+**Decisions.**
+
+- **A receipt may name a buyer: a name, an address and an OIB, all three or none.** They are what čl. 79 of the VAT Act asks of an invoice to a taxable person, and the OIB is what čl. 15 st. 6 has sent.
+- **The buyer is stored on the receipt, as given, and never changes.** Unlike the issuer ("Printing a receipt"), a buyer is nobody's record here: no register of companies stands behind it, so the receipt is the only place it lives.
+- **The OIB is a Croatian OIB**, checked when it is given. A buyer without one cannot be named yet.
+- **Only a receipt for another module's document takes a buyer for now**: a hotel's invoice, through `@bi/till-api`. A sale over the counter does not, because the tablet has no screen for one (backlog). The columns are the receipt's own, so nothing has to change when it does.
+- **A receipt with a buyer is paid by cash or card**, which is every receipt there is; one paid by transfer would have to be an e-invoice and is not a receipt of the till at all.
+- **Cash above 700.00 EUR is refused on a receipt with a buyer** (decided with the user): the till says so and nothing is issued, so that the reception takes a card or splits the bill. The limit is the payer's duty in the Act; refusing is our choice. It is checked for a receipt in euros; a register in another currency is not checked, the limit having no other form.
+- **The buyer's OIB goes to fiscalization** with the receipt, as čl. 15 st. 6 asks. The simulator takes it and checks nothing of it.
+- **A cancellation carries the buyer of the receipt it cancels**, held by the database, and is sent with the same OIB. It gives money back, so the cash limit is not asked of it.
+- **A buyer's OIB is treated as personal data**: a sole trader's OIB is a person's. It is on the receipt and in its answer for whoever may read receipts, and is never logged.
+
+**Not decided.** An e-invoice (ADR 0025 says where that belongs); a buyer named at a counter; a register of buyers; foreign buyers.

@@ -229,3 +229,28 @@ So a charge can now be added to a stay that has ended, on a bill that has no sta
 
 Cancelling part of an invoice; a refund recorded as money; an approval before a cancellation; cancelling from another register than the one that issued it (the till's rule).
 
+## A company's invoice paid at the desk (2026-12-23)
+
+The fourth step, business guests, turned out to be two things that have little in common, and only the first is built.
+
+**What the law says** is in ADR 0022, "A receipt with a buyer", read that day in the Act itself; the line under "Business guests" above was a research pass and holds. In short: a stay invoiced to a company in Croatia is an e-invoice, unless it is paid by cash or card and a receipt is fiscalized with the company's OIB; paid by transfer, it is an e-invoice and nothing else.
+
+### Paid at the desk: the till's receipt, in the company's name
+
+- **Paying a bill can name a buyer**: the company's name, address and OIB. The till issues the receipt with it (ADR 0022). Everything else about paying is unchanged: the bill is paid whole, by cash or card, by whoever is at the desk with an OIB of their own, and the guest in the house is checked out.
+- **The buyer is typed at the desk each time** (decided with the user). There is no register of companies; a stay does not know who will pay for it until it is paid.
+- **"Split bill" is how a company pays the room and the guest the rest**: Bill A in the company's name, Bill B in nobody's. That was the frontend's reason for two bills.
+- **The tourist tax is on a company's invoice as on a guest's**: its own lines, no base for VAT. Not verified for an invoice to a company (the accountant is asked).
+- **Cash above 700.00 EUR from a company is refused by the till**; the reception is told to take a card or split the bill.
+- **A wrong buyer is corrected by cancelling the invoice** and paying the bill again, which is how every other mistake on an invoice is corrected.
+- The guest's name stays on the printed page as the person who stayed. The invoice is the company's.
+
+### Paid later by transfer: not built
+
+An e-invoice is not a receipt and is not the till's. It needs a structured file in the European standard, an access point or an intermediary the hotel has a contract with, a classification code on every line, a fiscalization of its own, a monthly report of which invoices were paid, and somewhere for an unpaid invoice to stand until the transfer arrives: the Invoice and Payment of the financial core, which are designed and parked (ADR 0017). It is a project of its own with a choice in it that is the customer's.
+
+**Until then** such a stay is handled as since paying was built: the guest is checked out without payment with a reason, the stay is listed as unpaid, and the hotel issues the e-invoice where it issues them today. **The system does not replace that part of a hotel's invoicing yet**, and it is probably the larger part of its company stays. This is to be said plainly to whoever is shown the reception.
+
+### Asked of the accountant
+
+Whether the hotel takes the receipt for every company that pays at the desk or prefers an e-invoice; how the tourist tax stands on a company's invoice; what is issued to a foreign company; which intermediary the hotel sends e-invoices through; and, still open from printing, whether an invoice must carry the hotel company's registered seat.

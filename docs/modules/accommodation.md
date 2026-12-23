@@ -488,7 +488,7 @@ Lines can be moved for any reservation that is not cancelled or a no-show, while
 
 ### Paying a bill
 
-`payStayBill` takes the reservation, which bill (A or B), `cash` or `card`, the till register, the staff session of whoever takes the payment, and the client's request id.
+`payStayBill` takes the reservation, which bill (A or B), `cash` or `card`, the till register, the staff session of whoever takes the payment, the client's request id, and optionally a **buyer**: a company's name, address and OIB, when the invoice is to be in its name.
 
 1. The reservation is `in-house` or `checked-out`, and that bill has no standing invoice (`BillAlreadyInvoiced`). A bill whose invoice was cancelled can be paid again.
 2. If the guest is in the house they are checked out, in this same transaction: the stay ends, the room is `dirty`, and the nights on the bill are the nights stayed.
@@ -497,6 +497,8 @@ Lines can be moved for any reservation that is not cancelled or a no-show, while
 5. A StayInvoice is written.
 
 One transaction: the stay ends, the receipt exists and the record of it exists, or none of the three. Fiscalization follows the commit. Safe to repeat by the client's request id.
+
+**An invoice in a company's name** (ADR 0025, "A company's invoice paid at the desk"). With a buyer the till issues the receipt in that name and sends its OIB to fiscalization; nothing else about the payment differs. The buyer is typed when the bill is paid: no register of companies exists and a reservation does not say who will pay. A company that pays the room while the guest pays the rest has the bill split, Bill A in its name. Cash above 700.00 EUR is refused by the till (`ReceiptRefused` with `BusinessCashLimitExceeded`). A wrong buyer is put right by cancelling the invoice and paying the bill again. **A company that pays later by bank transfer gets no invoice here**: that is an e-invoice, which is not built; the guest is checked out without payment and the stay is listed as unpaid.
 
 **What goes on the receipt**, for the lines of that bill: the room nights as one line under "Smještaj"; the tourist tax as a pass-through line per amount per person, its quantity the person-nights; each charge that still stands under its department. A charge that was taken off and its removal are left out.
 
@@ -604,7 +606,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST reservations/:id/terms` with `price` (`keep` or `new`) and any of `roomTypeId`, `ratePlanId`, `roomId`: the room type, the plan and the price of a reservation that has not arrived. It answers the reservation, with `movedFromRoom` when it took another room.
 - `PATCH reservations/:id` with any of `guestName`, `guestEmail`, `guestPhone`, `adults`, `children`, `requests`; `null` clears the e-mail, the phone or the note.
 - `GET reservations/:id/bill`; `POST reservations/:id/bill/charges` with `department`, `description`, `amount`, `clientRequestId` and optionally `bill`; `POST reservations/:id/bill/charges/:chargeId/remove` with `reason`; `POST reservations/:id/bill/split` with `lines` and `bill`.
-- `POST reservations/:id/bill/pay` with `bill`, `paymentMethod`, `tillRegisterId` and `clientRequestId`; the staff session travels in the header `x-staff-session`, as at the till. `GET unpaid-stays`.
+- `POST reservations/:id/bill/pay` with `bill`, `paymentMethod`, `tillRegisterId` and `clientRequestId`, and optionally `buyer` (`{ name, address, oib }`) for an invoice in a company's name (an OIB that is not one is answered 400 `invalid_buyer_oib` with a `reason` and never the OIB itself; cash above the limit 409 `BusinessCashLimitExceeded` with both amounts, as the till answers it); the staff session travels in the header `x-staff-session`, as at the till. `GET unpaid-stays`.
 - `POST reservations/:id/bill/invoices/:invoiceId/cancel` with `reason` and `clientRequestId`, and the same header.
 - `POST reservations/:id/check-out` also takes `unpaidReason`.
 - `GET`/`PUT bill-settings`.
