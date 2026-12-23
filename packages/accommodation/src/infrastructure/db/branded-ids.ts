@@ -4,6 +4,8 @@ import type {
   FoundItemId,
   HousekeepingTaskId,
   LegalEntityId,
+  MinibarCheckId,
+  MinibarItemId,
   RatePlanId,
   ReceiptId,
   RoomId,
@@ -40,3 +42,5 @@ export const receiptIdColumn = brandedIdColumn<ReceiptId>();
 export const staffMemberIdColumn = brandedIdColumn<StaffMemberId>();
 export const stayGuestIdColumn = brandedIdColumn<StayGuestId>();
 export const foundItemIdColumn = brandedIdColumn<FoundItemId>();
+export const minibarItemIdColumn = brandedIdColumn<MinibarItemId>();
+export const minibarCheckIdColumn = brandedIdColumn<MinibarCheckId>();

@@ -43,6 +43,8 @@ export async function cleanupAccommodationTestData(superuserDb: Database): Promi
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
+      'minibar_checks',
+      'minibar_items',
       'found_items',
       'housekeeping_tasks',
       'room_reservations',

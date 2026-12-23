@@ -32,7 +32,7 @@ import {
   pricedBillLines,
 } from '../domain/guest-bill.js';
 import { sumOf } from '../domain/money-sum.js';
-import type { ReservationStatus } from '../domain/reservation.js';
+import type { Reservation, ReservationStatus } from '../domain/reservation.js';
 import { type LeftUnpaid, leftUnpaidOf, metadataWithLeftUnpaid } from '../domain/reservation.js';
 import { CHARGE_DEPARTMENTS, type ChargeDepartment } from '../domain/stay-charge.js';
 import { type StayInvoice, isStanding } from '../domain/stay-invoice.js';
@@ -242,6 +242,63 @@ async function openBill(
 }
 
 /**
+ * Write a charge onto one of a stay's bills. **The caller holds the
+ * reservation's row** and has checked that the bill has no standing
+ * invoice. A charge on a stay that has ended marks it as unpaid, so
+ * that it is listed until that bill is invoiced.
+ */
+export async function putChargeOnBill(
+  tx: TenantTx,
+  deps: Pick<AccommodationDeps, 'clock'>,
+  unit: BusinessUnitSummary,
+  reservation: Reservation,
+  charge: {
+    department: ChargeDepartment;
+    description: string;
+    taxClassId: TaxClassId;
+    amount: Money;
+    bill: BillNumber;
+    clientRequestId: string;
+  },
+): Promise<void> {
+  const ctx = getCurrentTenantContext();
+  const { bill, ...what } = charge;
+  const written = await insertStayCharge(tx, {
+    ...what,
+    tenantId: ctx.tenantId,
+    businessUnitId: unit.id,
+    reservationId: reservation.id,
+    chargedOn: localCalendarDateOf(deps.clock(), unit.timeZone),
+    removesChargeId: null,
+    reason: null,
+    createdBy: ctx.userId,
+  });
+  if (bill === 2) {
+    await writeBillOfLine(tx, {
+      tenantId: ctx.tenantId,
+      businessUnitId: unit.id,
+      reservationId: reservation.id,
+      lineKey: `charge:${written.id.toLowerCase()}`,
+      bill: 2,
+    });
+  }
+  if (reservation.status !== 'checked-out') return;
+  // Read again: an earlier charge of the same transaction may have marked it.
+  const current = await lockReservationById(tx, unit.id, reservation.id);
+  if (current === null || leftUnpaidOf(current.metadata) !== null) return;
+  await writeReservationMetadata(
+    tx,
+    reservation.id,
+    metadataWithLeftUnpaid(current.metadata, {
+      at: deps.clock().toISOString(),
+      by: ctx.userId,
+      reason: null,
+      cancelledInvoice: null,
+    }),
+  );
+}
+
+/**
  * Why a charge was not added.
  *
  *   - `ChargeNotAllowed`: a charge is added while the guest is in the
@@ -305,7 +362,6 @@ export async function addStayCharge(
   const { businessUnitId, reservationId, clientRequestId } = input;
   type Outcome = Result<GuestBillOfStay & { repeated: boolean }, AddStayChargeError>;
   const inTx = async (tx: TenantTx): Promise<Outcome> => {
-    const ctx = getCurrentTenantContext();
     const opened = await openBill(tx, deps, businessUnitId, reservationId);
     if (!isOk(opened)) return err(opened.error);
     const { unit, details } = opened.value;
@@ -349,42 +405,14 @@ export async function addStayCharge(
     }
     if (input.amount <= 0n) return err({ kind: 'InvalidAmount' });
 
-    const charge = await insertStayCharge(tx, {
-      tenantId: ctx.tenantId,
-      businessUnitId,
-      reservationId,
+    await putChargeOnBill(tx, deps, unit, reservation, {
       department: input.department,
       description: input.description,
       taxClassId,
       amount: money(input.amount, reservation.rate.currency),
-      chargedOn: localCalendarDateOf(deps.clock(), unit.timeZone),
-      removesChargeId: null,
-      reason: null,
+      bill: input.bill ?? 1,
       clientRequestId,
-      createdBy: ctx.userId,
     });
-    if (input.bill === 2) {
-      await writeBillOfLine(tx, {
-        tenantId: ctx.tenantId,
-        businessUnitId,
-        reservationId,
-        lineKey: `charge:${charge.id.toLowerCase()}`,
-        bill: 2,
-      });
-    }
-    // The stay has ended and now has something to invoice: it is listed until it is.
-    if (reservation.status === 'checked-out' && leftUnpaidOf(reservation.metadata) === null) {
-      await writeReservationMetadata(
-        tx,
-        reservationId,
-        metadataWithLeftUnpaid(reservation.metadata, {
-          at: deps.clock().toISOString(),
-          by: ctx.userId,
-          reason: null,
-          cancelledInvoice: null,
-        }),
-      );
-    }
     return withBill(false);
   };
 

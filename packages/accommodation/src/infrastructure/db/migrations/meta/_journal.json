@@ -92,6 +92,13 @@
       "when": 1798032000000,
       "tag": "0012_found_items",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798036000000,
+      "tag": "0013_minibar",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,6 @@
 import {
   type BusinessUnitId,
+  type Money,
   type Result,
   type RoomReservationId,
   type TillRegisterId,
@@ -60,6 +61,8 @@ import {
  *     reservation is not in the house and has not checked out.
  *   - `BillAlreadyInvoiced`: that bill has its invoice.
  *   - `NothingToPay`: that bill has nothing on it.
+ *   - `BillChanged`: it does not come to `expectedTotal`: a charge
+ *     arrived, or one was taken off, since the guest was told.
  *   - `TouristTaxAccountNotSet`: the bill has tourist tax on it and the
  *     venue's settings do not say which account it is owed to.
  *   - `ClientRequestIdAlreadyUsed`: the id belongs to another payment.
@@ -75,6 +78,7 @@ export type PayStayBillError =
   | { kind: 'BillNotPayable'; id: RoomReservationId; status: ReservationStatus }
   | BillAlreadyInvoicedError
   | { kind: 'NothingToPay'; id: RoomReservationId; bill: BillNumber }
+  | { kind: 'BillChanged'; id: RoomReservationId; bill: BillNumber; total: Money }
   | { kind: 'TouristTaxAccountNotSet'; businessUnitId: BusinessUnitId }
   | { kind: 'ClientRequestIdAlreadyUsed'; clientRequestId: string }
   | { kind: 'ReceiptRefused'; error: IssueDocumentError };
@@ -141,6 +145,12 @@ export async function payStayBill(
     tillRegisterId: TillRegisterId;
     staffSessionToken: string;
     clientRequestId: string;
+    /**
+     * What whoever takes the payment told the guest, in minor units of
+     * the bill's currency (ADR 0025, "A payment says what it expects to
+     * take"). Compared and never used. Left out, nothing is compared.
+     */
+    expectedTotal?: bigint;
     /**
      * The company the invoice is to be in the name of (ADR 0025, "A
      * company's invoice paid at the desk"). Left out for a guest's own
@@ -219,6 +229,10 @@ export async function payStayBill(
     const part = stay.bill.bills.find((candidate) => candidate.bill === input.bill);
     if (part === undefined || !isPositive(part.total)) {
       return err({ kind: 'NothingToPay', id: reservationId, bill: input.bill });
+    }
+
+    if (input.expectedTotal !== undefined && part.total.amount !== input.expectedTotal) {
+      return err({ kind: 'BillChanged', id: reservationId, bill: input.bill, total: part.total });
     }
 
     const receiptLines: IssueDocumentLineInput[] = [];

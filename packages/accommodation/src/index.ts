@@ -276,6 +276,35 @@ export {
   type CancelledStayInvoice,
   cancelStayInvoice,
 } from './services/cancel-stay-invoice.js';
+export { minibarItems } from './infrastructure/db/tables/minibar.js';
+export {
+  MINIBAR_ITEM_NAME_MAX_LENGTH,
+  MINIBAR_LATE_DAYS,
+  MINIBAR_QUANTITY_MAX,
+  type MinibarCheck,
+  type MinibarItem,
+  type UpdatableMinibarItemFields,
+} from './domain/minibar.js';
+export {
+  type CreateMinibarItemError,
+  type MinibarItemLifecycleError,
+  type SetMinibarItemTaxClassError,
+  type UpdateMinibarItemError,
+  createMinibarItem,
+  deactivateMinibarItem,
+  listMinibarItems,
+  reactivateMinibarItem,
+  setMinibarItemTaxClass,
+  updateMinibarItem,
+} from './services/minibar-items.js';
+export {
+  type MinibarRoom,
+  type RecordMinibarCheckError,
+  type RecordedMinibarCheck,
+  readLastMinibarCheck,
+  readMinibarRooms,
+  recordMinibarCheck,
+} from './services/minibar.js';
 export { foundItems } from './infrastructure/db/tables/found-items.js';
 export {
   FOUND_ITEMS_CLOSED_REACH_DAYS,
