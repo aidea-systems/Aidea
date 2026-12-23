@@ -232,6 +232,30 @@ export type ReceiptWithDetails = {
   readonly cancelledBy: ReceiptReference | null;
 };
 
+/**
+ * Who issued a receipt, as a printed receipt says it (ADR 0022, "Printing
+ * a receipt"): the company, and the business premises its register is in.
+ *
+ * `premises.code` is the receipt's own, stored when it was issued. The
+ * company's name and OIB and the premises' name and address are **not**
+ * stored on a receipt: they are read from the financial core when the
+ * receipt is read (`readReceiptIssuer`), as they are then.
+ */
+export type ReceiptIssuer = {
+  readonly name: string;
+  readonly oib: Oib;
+  readonly premises: {
+    readonly code: BusinessPremisesCode;
+    readonly name: string;
+    readonly address: {
+      readonly street: string;
+      readonly postalCode: string;
+      readonly city: string;
+      readonly country: string;
+    };
+  };
+};
+
 /** The receipt number as printed: `1234/POSL1/2`. */
 export function formatReceiptNumber(
   receipt: Pick<Receipt, 'number' | 'premisesCode' | 'registerCode'>,

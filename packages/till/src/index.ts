@@ -54,6 +54,7 @@ export {
   RECEIPT_KINDS,
   RECEIPT_LINE_QUANTITY_MAX,
   type Receipt,
+  type ReceiptIssuer,
   type ReceiptKind,
   type ReceiptLine,
   type ReceiptReference,
@@ -109,6 +110,7 @@ export {
   type TillRegisterDetails,
   describeTillRegisters,
 } from './services/describe-till-registers.js';
+export { readReceiptIssuer } from './services/read-receipt-issuer.js';
 export {
   DEFAULT_SHIFT_LIST_LIMIT,
   MAX_SHIFT_LIST_LIMIT,

@@ -23,6 +23,7 @@ import {
   findTransactionLegsByTransactionId,
   reactivateAccount,
   summarizeRevenueAndExpenses,
+  updateBusinessPremises,
   updateCashRegister,
 } from '@bi/financial';
 import { businessUnitLookup } from '@bi/org';
@@ -42,12 +43,14 @@ import {
   formatReceiptNumber,
   issueReceipt,
   listReceipts,
+  readReceiptIssuer,
   setRegisterFirstNumber,
   setTillSettings,
 } from '../src/index.js';
 import { getTestDbClients } from './helpers/db-clients.js';
 import { TILL_TENANT_A, cleanupTillTestData, ensureTestTenants } from './helpers/test-tenants.js';
 import {
+  OIB_COMPANY,
   OIB_SECOND_WAITER,
   OIB_WAITER,
   type TestClock,
@@ -1014,6 +1017,47 @@ describe('reading receipts', () => {
     expect(await inA((tx) => findReceiptById(tx, restaurant.unit, receipt.id))).toBeNull();
     const theirs = await inA((tx) => listReceipts(tx, restaurant.unit, {}, null, 50));
     expect(theirs.receipts).toEqual([]);
+  });
+
+  it('says who issued a receipt: the company and its premises as they are now, the code as it was', async () => {
+    const { receipt } = await sold([[v.espresso, 1]]);
+    const receiptsBefore = await countOf('receipts');
+
+    expect(await inA((tx) => readReceiptIssuer(tx, deps, receipt))).toEqual({
+      name: 'Ugostiteljstvo d.o.o.',
+      oib: OIB_COMPANY,
+      premises: {
+        code: 'POSL1',
+        name: 'Premises POSL1',
+        address: { street: 'Trg 1', postalCode: '10000', city: 'Zagreb', country: 'HR' },
+      },
+    });
+
+    // The names and the address are not stored on a receipt (ADR 0022,
+    // "Printing a receipt"): premises renamed and moved since are read as
+    // they are today. The code is the receipt's own.
+    const moved = await asA(() =>
+      updateBusinessPremises(userDb, v.premisesId, {
+        name: 'Caffe bar Centar',
+        address: { street: 'Nova 2', postalCode: '31000', city: 'Osijek', country: 'HR' },
+      }),
+    );
+    expect(isOk(moved)).toBe(true);
+    const later = await inA((tx) => readReceiptIssuer(tx, deps, receipt));
+    expect(later.premises).toEqual({
+      code: 'POSL1',
+      name: 'Caffe bar Centar',
+      address: { street: 'Nova 2', postalCode: '31000', city: 'Osijek', country: 'HR' },
+    });
+    expect(later.name).toBe('Ugostiteljstvo d.o.o.');
+
+    // Reading who issued it issues nothing: a print is not a copy.
+    expect(await countOf('receipts')).toBe(receiptsBefore);
+
+    // Another tenant finds neither the receipt nor, asked directly, its company.
+    await expect(
+      asB(() => withTenantTx(userDb, (tx) => readReceiptIssuer(tx, deps, receipt))),
+    ).rejects.toThrow(/the company of receipt/);
   });
 });
 
