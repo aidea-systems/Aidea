@@ -177,7 +177,7 @@ export function TakePayment({ bill, onPaid }: { bill: GuestBillView; onPaid: (do
       ) : null}
       {corrected[part.bill] !== undefined ? (
         <p role="alert" data-slot="bill-changed" className="rounded-md border border-warn bg-warn-soft px-3 py-2 text-sm text-foreground">
-          {`The bill comes to ${formatMoney(total)}, not ${formatMoney(part.balance)}: something was recorded meanwhile, or the guest leaves before the last night booked. Nothing was taken yet. Tell the guest the new amount.`}
+          {`The bill comes to ${formatMoney(total)}, not ${formatMoney(part.balance)}: something was recorded or taken off meanwhile. Nothing was taken yet. Tell the guest the new amount.`}
         </p>
       ) : null}
       <Button onClick={() => pay.mutate()} disabled={!ready || pay.isPending} data-slot="pay" className="max-md:h-11">

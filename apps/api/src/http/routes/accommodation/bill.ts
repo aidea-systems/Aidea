@@ -15,6 +15,7 @@ import type { FastifyInstance } from 'fastify';
 import { guardedBusinessUnit } from '../../lib/module-guard.js';
 import { readStaffSessionToken } from '../../lib/staff-session-header.js';
 import {
+  parseBillQuery,
   parseBillSettingsBody,
   parseCancelInvoiceBody,
   parseChargeBody,
@@ -43,7 +44,7 @@ import {
  * The guest's bill: what a stay owes (docs/modules/accommodation.md,
  * "The guest's bill"; ADR 0025):
  *
- *   GET  .../accommodation/reservations/:id/bill
+ *   GET  .../accommodation/reservations/:id/bill   ?leavingNow=true: as it is paid if the guest leaves now
  *   POST .../accommodation/reservations/:id/bill/charges
  *          { clientRequestId, department, description, amount, bill? }
  *   POST .../accommodation/reservations/:id/bill/charges/:chargeId/remove   { reason }
@@ -142,8 +143,14 @@ export function registerBillRoutes(app: FastifyInstance, ctx: AccommodationRoute
   app.get(BILL, { preHandler }, async (request, reply) => {
     const path = parseIdParam(request.params, parseRoomReservationId);
     if (path.kind !== 'ok') return replyWithBadId(reply, 'reservation', path);
+    const query = parseBillQuery(request.query);
+    if (!isOk(query)) {
+      return reply.code(400).send({ error: 'invalid_query', issues: query.error.issues });
+    }
     const unit = guardedBusinessUnit(request);
-    const bill = await withTenantTx(db, (tx) => readGuestBill(tx, deps, unit.id, path.id));
+    const bill = await withTenantTx(db, (tx) =>
+      readGuestBill(tx, deps, unit.id, path.id, query.value),
+    );
     if (!isOk(bill)) return replyWithAccommodationError(reply, bill.error);
     return reply.code(200).send(serializeGuestBill(bill.value));
   });

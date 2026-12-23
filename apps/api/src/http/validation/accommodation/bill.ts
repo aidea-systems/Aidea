@@ -56,6 +56,20 @@ type InvalidBody = { kind: 'InvalidBody'; issues: z.core.$ZodIssue[] };
 const billNumber = z.union([z.literal(1), z.literal(2)]);
 
 // -----------------------------------------------------------------------------
+// GET .../reservations/:id/bill
+// -----------------------------------------------------------------------------
+
+const billQuerySchema = z.object({ leavingNow: z.enum(['true', 'false']).optional() }).strict();
+
+export function parseBillQuery(
+  raw: unknown,
+): Result<{ leavingNow: boolean }, { kind: 'InvalidQuery'; issues: z.core.$ZodIssue[] }> {
+  const shape = billQuerySchema.safeParse(raw ?? {});
+  if (!shape.success) return err({ kind: 'InvalidQuery', issues: shape.error.issues });
+  return ok({ leavingNow: shape.data.leavingNow === 'true' });
+}
+
+// -----------------------------------------------------------------------------
 // POST .../reservations/:id/bill/charges
 // -----------------------------------------------------------------------------
 

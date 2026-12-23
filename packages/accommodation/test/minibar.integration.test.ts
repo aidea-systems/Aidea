@@ -419,6 +419,27 @@ describe('a check and a payment of the same stay', () => {
   });
 });
 
+describe('what a guest who leaves now would pay', () => {
+  it('is the nights stayed, which is what the payment takes; the bill itself counts tonight', async () => {
+    const ana = await inHouse('Ana Anić', { departure: day('2026-12-14') });
+    at('2026-12-12T07:30:00Z');
+    const leaving = async () =>
+      must(
+        'bill to pay',
+        await inA((tx) => readGuestBill(tx, deps(), h.hotel, ana.id, { leavingNow: true })),
+      );
+    // Tonight is a night they are booked for: three on the bill, two to pay. 118.00 and 2.66 each.
+    expect((await billOf(ana.id)).bill.total).toEqual(eur(3n * 12066n));
+    const toPay = await leaving();
+    expect(toPay.bill.total).toEqual(eur(2n * 12066n));
+    expect(toPay.reservation.reservation.status).toBe('in-house');
+
+    must('payment', await pay(ana.id, 1, toPay.bill.total.amount));
+    // Over, it is one bill however it is asked for.
+    expect((await leaving()).bill.total).toEqual((await billOf(ana.id)).bill.total);
+  });
+});
+
 describe('the list', () => {
   const update = (id: MinibarItemId, fields: Parameters<typeof updateMinibarItem>[2]['fields']) =>
     asA(() => updateMinibarItem(userDb, deps(), { businessUnitId: h.hotel, id, fields }));

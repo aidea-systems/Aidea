@@ -841,7 +841,15 @@ export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
 
 const billPath = (unitId: string, reservationId: string) => `${accommodation(unitId)}/reservations/${encodeURIComponent(reservationId)}/bill`
 
-/** A stay's bill, worked out by the server as it stands now. */
+/**
+ * What a stay pays if it ends now: for a guest in the house the nights stayed,
+ * without tonight. What check-out and the payment form show, because it is
+ * what a payment takes. The same as `getGuestBill` for a stay that has ended.
+ */
+export const getBillToPay = async (unitId: string, reservationId: string): Promise<GuestBillView> =>
+  guestBillViewOf(await withSentences(() => apiGet<GuestBillResponse>(`${billPath(unitId, reservationId)}?leavingNow=true`), REFUSALS))
+
+/** A stay's bill, worked out by the server as it stands now: for a guest in the house tonight is on it. */
 export const getGuestBill = async (unitId: string, reservationId: string): Promise<GuestBillView> =>
   guestBillViewOf(await withSentences(() => apiGet<GuestBillResponse>(billPath(unitId, reservationId)), REFUSALS))
 
@@ -877,8 +885,7 @@ export const moveBillLines = async (unitId: string, reservationId: string, lineI
 
 /**
  * The bill does not come to what the guest was told: a minibar was recorded
- * meanwhile, or a guest who leaves early pays the nights stayed. Nothing was
- * taken; `total` is what it comes to.
+ * meanwhile, or a charge was taken off. Nothing was taken; `total` is what it comes to.
  */
 export class BillChangedError extends ActionError {
   readonly total: number

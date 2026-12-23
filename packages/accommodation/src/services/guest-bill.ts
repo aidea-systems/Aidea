@@ -205,17 +205,28 @@ export type ReadGuestBillError =
  * from the reservation and the venue's settings, and the charges added
  * by hand. Any reservation has one; before check-in it is empty.
  * Stores nothing.
+ *
+ * `leavingNow` asks what a guest in the house would pay if they left
+ * now: the nights stayed, without tonight. It is what `payStayBill`
+ * takes, so it is what check-out shows. For any other stay it changes
+ * nothing.
  */
 export async function readGuestBill(
   tx: TenantTx,
   deps: AccommodationDeps,
   businessUnitId: BusinessUnitId,
   reservationId: RoomReservationId,
+  options: { leavingNow?: boolean } = {},
 ): Promise<Result<GuestBillOfStay, ReadGuestBillError>> {
   const unit = await deps.businessUnits.findBusinessUnit(tx, businessUnitId);
   if (unit === null) return err({ kind: 'BusinessUnitNotFound', businessUnitId });
   const details = await findReservationDetails(tx, businessUnitId, reservationId);
   if (details === null) return err({ kind: 'ReservationNotFound', id: reservationId });
+  if (options.leavingNow && details.reservation.status === 'in-house') {
+    const today = localCalendarDateOf(deps.clock(), unit.timeZone);
+    const loaded = await loadBill(tx, deps, unit, details, { asCheckedOutOn: today });
+    return isOk(loaded) ? ok(loaded.value.stay) : err(loaded.error);
+  }
   return billOfStay(tx, deps, unit, details);
 }
 

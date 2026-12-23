@@ -1193,18 +1193,6 @@ adapter.
 
 ---
 
-### Accommodation: for a guest who leaves early, the bill on screen counts tonight and the payment does not
-
-**Why it's here.** Found on 2026-12-23 while building the minibar; as old as paying at departure. A bill read for a guest in the house counts every night up to tonight. A payment ends the stay, so it charges the nights stayed. For a guest who leaves before the last night booked, the check-out dialog and the Guest bill show a night more than the receipt will. Since that day the payment form refuses to take a total nobody was told and shows the right one, so nothing wrong is charged; the first figure on the screen is still too high.
-
-**What it'd take.** `GET reservations/:id/bill` with a flag for "as if checked out now" (`loadBill` has it: `asCheckedOutOn`), asked by the check-out dialog and the payment form. The Guest bill keeps showing tonight, and says so.
-
-**Cost of not fixing.** An extra press, and a receptionist who first reads out the wrong amount.
-
-**Trigger.** Next change to check-out.
-
----
-
 ### Accommodation: the minibar keeps no stock and cannot collect from a guest who has left
 
 **Why it's here.** Built on 2026-12-23 (ADR 0025, "The minibar, from the housekeeper's phone"). What was used is recorded; what to put back is not. Guests who stay on are not checked, which waits for the hotel's rule for occupied rooms. What is found after the guest has paid is a debt on the Unpaid tab, or is taken off. The seed's prices and tax classes are placeholders.
@@ -1633,6 +1621,8 @@ Smaller things the bell leaves open, none decided: "not started in time" is work
 ---
 
 ## Recently closed
+
+- `Accommodation: for a guest who leaves early, the bill on screen counts tonight and the payment does not` — closed 2026-12-23, the day it was found: check-out and the payment form read the bill as if the guest left now (`?leavingNow=true`), and the Guest bill says that tonight is on it.
 
 - `Accommodation: a venue's bill settings have no screen` — closed 2026-12-22 by the Bill settings tab of Rooms, for an owner (CLAUDE.md, the web's thirty-first piece), together with tabs for a hotel's room types, rooms and rate plans. What remains (tax classes, the reception's register, a manager's tourist tax, reordering) is under "Web app: a new hotel cannot be set up from screens alone".
 - `Accommodation: the dates, the room type and the guest of a reservation cannot be changed` — closed 2026-12-21 by changing a stay (ADR 0024, "Changing a stay"; accommodation migration 0008). `changeReservationDates` lets a guest in the house stay longer or leave earlier and moves a reservation that has not arrived, under the venue's booking lock; `updateReservation` corrects the guest's name, contact and the number of adults and children. Each change has its line in `metadata.change_history`. What remains (the price of added nights, offering other rooms, the room type and the rate plan) is under "Accommodation: a longer stay costs the same, and a full house stops an extension".

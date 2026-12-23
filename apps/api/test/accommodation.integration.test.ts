@@ -2014,6 +2014,10 @@ describe('the guest’s bill', () => {
       expect([early.status, early.body.error]).toEqual([409, 'NoStayForMinibar']);
       const shorter = await post(`reservations/${id}/dates`, { departure: '2026-12-11' });
       expect(shorter.status).toBe(200);
+      // The night of arrival is owed whichever way the bill is asked for; a query it does not know is refused.
+      expect((await get(`reservations/${id}/bill?leavingNow=true`)).body.total).toBe(12066);
+      const odd = await get(`reservations/${id}/bill?leavingNow=yes`);
+      expect([odd.status, odd.body.error]).toEqual([400, 'invalid_query']);
       expect((await get('minibar/rooms')).body).toEqual({
         rooms: [],
         items: [{ id: beer.id, name: 'Beer' }],

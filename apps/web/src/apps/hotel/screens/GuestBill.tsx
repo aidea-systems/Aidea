@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { startOfDay } from 'date-fns'
 import { ArrowLeft, FileText, Plus, Printer, Split } from 'lucide-react'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
@@ -8,13 +9,13 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 
 import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney } from '@/core/format'
-import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
+import { DataTable, ErrorState, KpiCard, PageHeader, SkeletonRows, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Checkbox } from '@/design/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/design/ui/dialog'
 import { Input } from '@/design/ui/input'
 import { Textarea } from '@/design/ui/textarea'
-import { addBillCharge, cancelStayInvoice, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayInvoiceView, type StayPaymentView } from '@/data/repositories'
+import { addBillCharge, cancelStayInvoice, getBillToPay, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayInvoiceView, type StayPaymentView } from '@/data/repositories'
 import { BarList, Field, FormDialog, Panel, PrintSheet, SelectField, actionMessage, countOf, decimalNumber, define, loadError, statusOf, toNumber, useUnit } from '@/modules/shared'
 
 import { useDeskLogIn } from '../components/DeskOperator'
@@ -59,6 +60,8 @@ export function GuestBill() {
   const reservation = bill?.reservation
   const canEdit = may('edit', 'reservations')
   const correctable = reservation?.status === 'in-house' || reservation?.status === 'checked-out'
+  // A guest who leaves before tonight does not pay it: the payment form says what they pay.
+  const tonight = reservation?.status === 'in-house' && startOfDay(demoNow()).getTime() < reservation.departure.getTime()
   const closed = reservation?.status === 'cancelled' || reservation?.status === 'no-show'
   const split = (bill?.bills.length ?? 0) > 1
   const back = linkTo('reservations', reservation ? { record: reservation.id } : undefined)
@@ -123,7 +126,7 @@ export function GuestBill() {
           definition={define('Everything on the bill of this stay: room nights, tourist tax and extras.', SOURCE, undefined, 'With VAT. Tourist tax is on the bill but is not revenue of the hotel.')}
           footer={
             bill && reservation ? (
-              <p className="text-sm text-muted-foreground">{`${countOf(bill.nights, 'night')} charged · ${guestsOf(reservation)}${bill.touristTax > 0 ? ` · ${formatMoney(bill.touristTax)} tourist tax` : ''}`}</p>
+              <p className="text-sm text-muted-foreground">{`${countOf(bill.nights, 'night')} charged${tonight ? ', tonight included' : ''} · ${guestsOf(reservation)}${bill.touristTax > 0 ? ` · ${formatMoney(bill.touristTax)} tourist tax` : ''}`}</p>
             ) : undefined
           }
         />
@@ -220,7 +223,7 @@ export function GuestBill() {
       {bill && canEdit && dialog === 'split' ? <SplitBill bill={bill} onClose={() => setDialog(null)} /> : null}
       {bill && dialog === 'preview' ? <BillPreview bill={bill} onClose={() => setDialog(null)} /> : null}
       {bill && removing ? <RemoveCharge key={removing.id} bill={bill} line={removing} onClose={() => setRemoving(null)} /> : null}
-      {bill && canPay && dialog === 'payment' ? <PayBill bill={bill} onClose={() => setDialog(null)} /> : null}
+      {bill && canPay && dialog === 'payment' ? <PayBill reservation={bill.reservation} onClose={() => setDialog(null)} /> : null}
       {invoice && reservation ? (
         <InvoiceDialog
           key={invoice.id}
@@ -235,9 +238,15 @@ export function GuestBill() {
   )
 }
 
-/** Take the payment of a bill from its page: at check-out for a guest in the house, or afterwards for a stay that left with the bill open. */
-function PayBill({ bill, onClose }: { bill: GuestBillView; onClose: () => void }) {
-  const inHouse = bill.reservation.status === 'in-house'
+/**
+ * Take the payment of a bill from its page: at check-out for a guest in the house, or afterwards for a stay
+ * that left with the bill open. It reads the bill for itself: the page counts tonight, a payment does not.
+ */
+function PayBill({ reservation, onClose }: { reservation: GuestBillView['reservation']; onClose: () => void }) {
+  const { unitId } = useUnit()
+  // Under a name of its own, so that the payment's own write does not empty the dialog.
+  const toPay = useQuery({ queryKey: ['bill-to-pay', unitId, reservation.id], queryFn: () => getBillToPay(unitId, reservation.id), retry: false, gcTime: 0 })
+  const inHouse = reservation.status === 'in-house'
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent data-slot="pay-bill" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
@@ -245,17 +254,21 @@ function PayBill({ bill, onClose }: { bill: GuestBillView; onClose: () => void }
           <DialogTitle>Take payment</DialogTitle>
           <DialogDescription>
             {inHouse
-              ? `A bill is paid when the stay ends: taking the payment checks ${bill.reservation.guestName} out, and the nights on the invoice are the nights stayed.`
-              : `${bill.reservation.guestName} has left. The invoice is issued now, for what is on the bill.`}
+              ? `A bill is paid when the stay ends: taking the payment checks ${reservation.guestName} out, and the nights on the invoice are the nights stayed.`
+              : `${reservation.guestName} has left. The invoice is issued now, for what is on the bill.`}
           </DialogDescription>
         </DialogHeader>
-        <TakePayment
-          bill={bill}
-          onPaid={(done) => {
-            toast.success(`Invoice ${done.payment.receiptNumber} issued for ${formatMoney(done.payment.amount)}${inHouse ? `. ${bill.reservation.guestName} is checked out` : ''}`)
-            onClose()
-          }}
-        />
+        {toPay.isError ? <ErrorState title="The bill could not be read" message={actionMessage(toPay.error)} onRetry={() => void toPay.refetch()} /> : null}
+        {toPay.isPending ? <SkeletonRows rows={3} /> : null}
+        {toPay.data ? (
+          <TakePayment
+            bill={toPay.data}
+            onPaid={(done) => {
+              toast.success(`Invoice ${done.payment.receiptNumber} issued for ${formatMoney(done.payment.amount)}${inHouse ? `. ${reservation.guestName} is checked out` : ''}`)
+              onClose()
+            }}
+          />
+        ) : null}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} className="max-md:h-11">
             Cancel

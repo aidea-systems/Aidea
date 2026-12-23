@@ -17,7 +17,7 @@ import {
   checkInGuest,
   checkOutGuest,
   createHotelReservation,
-  getGuestBill,
+  getBillToPay,
   getHotelBookingOptions,
   getHotelReservation,
   listRoomChoices,
@@ -186,7 +186,7 @@ export function CheckOutDialog({ reservationId, onClose }: { reservationId: stri
   // A venue without bill settings has no bill to show; the guest can still leave.
   const bill = useQuery({
     queryKey: [STAY_DIALOG, unitId, reservationId, 'check-out', 'bill'],
-    queryFn: () => getGuestBill(unitId, reservationId ?? ''),
+    queryFn: () => getBillToPay(unitId, reservationId ?? ''),
     enabled: reservationId !== null,
     retry: false,
     gcTime: 0,
