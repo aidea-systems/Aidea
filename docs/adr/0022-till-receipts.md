@@ -189,3 +189,40 @@ ADR 0025 decided that a private guest's hotel invoice is a receipt of the till. 
 - **Reports.** Sales by article leaves out lines that are no article. The trading day counts every receipt's net as sales, a pass-through amount never (it is not in the net), and counts as items only the pieces of taxed lines.
 
 **Not decided.** A receipt with the buyer's OIB, payment by bank transfer, and anything about advances: ADR 0025, steps 3 and 4.
+
+## Printing a receipt (2026-12-23)
+
+Until now a receipt was shown on a screen and never printed. A hotel hands its guest an invoice on paper, so the reception's invoice is the first receipt to be printed, from the web app. The till's own printing at a counter is not part of this: it needs a decision on the printer.
+
+**What the law says.** Read on 2026-12-23: the Fiscalization Act (NN 89/2025) and its rulebook (NN 153/2025) whole, and članci 78 to 82 of the VAT Act in the text in force until 31 December 2026.
+
+- **What fiscalization adds to a receipt** (Act čl. 7 st. 1): the time of issue in hours and minutes, the operator's mark, the mark of the payment method ("novčanice, kartica, transakcijski račun, ostalo"), the JIR, the ZKI and a QR code, "osim podataka propisanih propisima kojima se uređuje obveza izdavanja računa". The issuer's name, address and OIB are not in that list; they come from those other regulations.
+- **The number** is shown in three parts (čl. 9 st. 1) and printed as `number/premises/device` (rulebook, Privitak 2: "1234567890/POSL1/12").
+- **The JIR and the ZKI are printed** with the other data of čl. 7 when the receipt is printed from the device (čl. 15 st. 5). The JIR is a UUID in the form 8-4-4-4-12, the ZKI 32 characters of lower-case hexadecimal (rulebook čl. 7, čl. 16 st. 3). No label for either is prescribed.
+- **Without a connection** the receipt is issued with everything of čl. 7 but the JIR (čl. 21 st. 1; rulebook čl. 9 st. 2), and the ZKI is what a buyer checks it by (rulebook čl. 14).
+- **The QR code** holds at least the address of the tax authority's page for checking a receipt, the JIR or the ZKI, the date and time of issue and the total, separated by separators (rulebook čl. 17). It is at least 2 by 2 centimetres with 2 millimetres clear around it, of error-correction level L or better, and neither on nor containing a picture (čl. 18). The address itself, the separator and the formats of the date and the amount are not in the rulebook.
+- **A document given before the receipt** that states what is to be paid must carry »OVO NIJE FISKALIZIRANI RAČUN« (čl. 29), visibly (čl. 71 st. 1 t. 2, among the gravest offences). Nothing is said about its size or place.
+- **A receipt that cancels another** is a receipt in every respect (čl. 24). For a receipt in final consumption the Act does not ask that it name the receipt it cancels.
+- **Copies and reprints**: neither the Act nor the rulebook says anything. The buyer must hold the receipt "na papiru ili u drugom obliku" after leaving the premises (čl. 27 st. 1). Software must not be able to change the lines of a receipt already issued (čl. 14 st. 2).
+- **An invoice under the VAT Act** (čl. 79 st. 1) carries its number and date; the seller's name, address and OIB; for a buyer who is a taxable person, the same of the buyer; quantity and usual name of what was supplied; the amount by rate of VAT; the rate; the amount of VAT by rate; and the total. A simplified invoice, up to 100,00 EUR, also names the place of supply by "broj prodajnog mjesta, poslovnog prostora, prodavaonice i slično" (čl. 79 st. 12).
+
+**Not verified.**
+
+- **Which regulation gives the rest of the content of a receipt to a private guest.** Čl. 78 of the VAT Act frames its duty to invoice around taxable persons and legal persons, and čl. 7 of the Fiscalization Act points to "the regulations on the duty to issue receipts" without naming them. The General Tax Act and the VAT rulebook were not read. The printed page carries everything čl. 79 st. 1 lists for a seller, which is the longer list.
+- **Whether the seller's "adresa" is the registered seat or may be the premises.** The VAT Act says "adresu" and nothing more.
+- **The QR code's exact content**: the address of the checking page and the formats are in a technical specification that was not found.
+- The VAT Act as it stands from 1 January 2027.
+
+**Decisions.**
+
+- **A printed receipt is the stored receipt, laid out for paper.** Printing writes nothing, numbers nothing and is not counted: the Act knows no reprint, and a receipt's lines cannot change, so the second print is the first one again. Nothing on the page says "copy".
+- **What the page carries**: the issuer (the company's name and OIB, the premises' name and address); the number in three parts; the date and time of issue; the operator's mark; the payment method in the Act's words; each line with its quantity, price and amount; an amount that is no base for VAT (a guest's tourist tax) apart from the taxed lines; for each pair of rates the base, the VAT and the consumption tax; the total; the ZKI and the JIR. A cancellation also names the receipt it cancels and the reason, which the Act does not ask and a guest will.
+- **The issuer is read when the receipt is read, not stored on it** (decided with the user). The receipt stores the company's id, the premises' code and the register's code as they were; the names and the address come from the financial core as they are today. **So a receipt printed again after the company was renamed, or the premises moved, would differ from the paper first handed over.** No such receipt exists while fiscalization is simulated. The issuer's details are to be stored on each receipt before the first real one is issued (backlog); that is a migration and a step of its own.
+- **The address printed is the premises'.** A company has no address on record here; its premises do, and they are where the supply is made. Whether the registered seat must be printed is not verified. If it must, the seat needs a place in the financial core, which is a step of its own (backlog).
+- **No QR code is printed while fiscalization is simulated.** A code leading to the tax authority's page with an identifier that authority never issued would mislead. It belongs with the real client, and so does reading the technical specification for its content.
+- **A simulated receipt prints with »OVO NIJE FISKALIZIRANI RAČUN«**, large and at the top, as decision 6 already says of every place a receipt is shown. Its ZKI and JIR are printed under the words that they are simulated.
+- **A bill shown before the invoice** (accommodation's bill preview) prints with the same sentence for another reason: čl. 29. That one is the law's own demand and stays when fiscalization is real.
+- **The page is in Croatian with English beside it** (decided with the user): a Croatian invoice that a foreign guest can read. The payment method is said in the Act's words, "novčanice" and "kartica".
+- **It is printed by the browser.** The page is laid out for A4 and sent to whatever printer the reception's computer has. No document is made or kept on the server.
+
+**Not decided.** Printing at a till's counter (a receipt printer, and how a tablet reaches it); an invoice sent by e-mail; a receipt with the buyer's name and OIB.

@@ -271,6 +271,14 @@ It is called inside the module's own transaction and must be called last, like a
 
 **Cancelling it.** The till's own cancellation refuses a receipt that names another module's document (`ReceiptOwnedByModule`): only that module may ask. It asks through `ReceiptIssuing.cancelDocumentInTx`, in its own transaction, naming its key and the receipt; the till then cancels by every step of "Cancelling a receipt", and the module records what it must beside it. Like the other two calls it must be made last, and it writes nothing when it refuses. A pass-through line is negated like any other, and the reversal debits its amount back to its account. The cancellation names no document. A module that names itself for a receipt issued for no document has a bug, and the till throws.
 
+### A receipt as printed
+
+A receipt is read with its **issuer**: the company's name and OIB, and the name and address of the business premises its register is in. The receipt itself stores the company's id and the premises' and the register's codes as they were when it was issued; the names and the address are read from the financial core when the receipt is read, as they are then. ADR 0022, "Printing a receipt", says why, and what that costs: a receipt printed again after a company was renamed or its premises moved would carry the new words. They are to be stored on the receipt before a real one is issued.
+
+Printing is the reader's own matter. The till numbers nothing, counts nothing and writes nothing when a receipt is printed, and has no notion of a copy: a receipt's lines cannot change, so every print is the same receipt. What a printed page must carry, and the sentence a simulated receipt must show, are in ADR 0022.
+
+Only the read of one receipt carries the issuer; the listing does not.
+
 ### Fiscalization
 
 The till calls a fiscalization port (ADR 0017). It has one implementation so far, a simulator.
@@ -359,7 +367,7 @@ Under the business unit and behind the module guard, `/v1/business-units/:unitId
 - `GET`, `POST registers`; `POST registers/:id/deactivate`, `/reactivate`; `PUT registers/:id/years/:year` - the first number of a year. A register comes with the cash register behind it and `canSell`.
 - `POST receipts` - issue. The staff session token travels in the header `x-staff-session`. 201 for a new receipt, 200 with `"repeated": true` for a repeated request. A missing or invalid staff session is 403, never 401.
 - `POST receipts/:id/cancel` - cancel, with `reason` and `clientRequestId`. Answers like a sale, with the cancellation.
-- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`, `kind`, `shiftId`. A receipt says which receipt it cancels and which receipt cancelled it.
+- `GET receipts`, `GET receipts/:id` - by issue time, newest first; filters `businessDateFrom`, `businessDateTo`, `tillRegisterId`, `staffMemberId`, `kind`, `shiftId`. A receipt says which receipt it cancels and which receipt cancelled it. `GET receipts/:id` also carries `issuer`: the company's name and OIB and the premises' code, name and address, as they are when it is read ("A receipt as printed").
 - `POST registers/:id/shifts` - open a shift, with `openingFloat`. `GET registers/:id/shifts/current` - the open shift with its totals, or 404.
 - `POST shifts/:id/close` - close, with `countedCash` and, when it differs from the expected amount, `note`.
 - `GET shifts`, `GET shifts/:id` - newest first; filters `tillRegisterId`, `status`. One shift comes with its totals.
