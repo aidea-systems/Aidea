@@ -903,6 +903,25 @@ adapter.
 
 ---
 
+### Till: a printed receipt's issuer is today's, it has no QR code, and only the reception prints
+
+**Why it's here.** Since 2026-12-23 the reception prints a guest's invoice, the receipt that takes one back and the bill preview (ADR 0022, "Printing a receipt"; CLAUDE.md, the web's thirty-second piece). What was left, each on purpose:
+
+- **The issuer is read when the receipt is read, not stored on it.** A receipt holds the company's id and the premises' and register's codes as they were; the company's name and OIB and the premises' name and address are read from the financial core as they are now. A receipt printed again after a company was renamed or its premises moved would differ from the paper first handed over. Decided with the user for as long as fiscalization is simulated.
+- **A company has no address of its own.** The page carries the premises' address. The VAT Act asks for the seller's "adresu" (čl. 79 st. 1 t. 2) and does not say whether that is the registered seat.
+- **No QR code.** The rulebook (čl. 17, 18) gives its minimum content and size; the address of the tax authority's checking page, the separator and the formats are in a technical specification that was not found. While fiscalization is simulated there is nothing true to encode.
+- **Which regulation gives a consumer receipt's content beyond čl. 7 of the Fiscalization Act was not read** (the General Tax Act, the VAT rulebook). The page carries what čl. 79 st. 1 of the VAT Act lists for a seller. The VAT Act as in force from 1 January 2027 was not read either.
+- **No registration card.** Nothing found requires a guest's signature on one, and it would put guests' particulars on paper. Asked of the user, who left it out; a head of reception may say otherwise.
+- **A till at a counter prints nothing** (see the next entry).
+
+**What it'd take.** For the issuer: columns on `app.receipts` for the company's name and OIB and the premises' name and address, written when a receipt is issued, with `readReceiptIssuer` falling back to the financial core for receipts issued before; a migration on an insert-only table, strict work, about a day. For the seat: an address on the legal entity (or on its own party), which is the financial core. For the QR code: the technical specification, a small generator (a dependency or about two hundred lines), and a place on the page of at least 2 by 2 centimetres.
+
+**Cost of not fixing.** None while fiscalization is simulated: every page says it is no fiscalized invoice. With a real client, an invoice without the QR code breaks čl. 7 of the Act (fines from 2,650 EUR), and a reprint after a change of name would not match the original.
+
+**Trigger.** The real tax-authority client: all three belong before the first receipt it accepts. The accountant's answer on the seat, whenever it comes.
+
+---
+
 ### Till app: no printing, no offline, no search in receipts
 
 **Why it's here.** Agreed with the user on 2026-12-08. `apps/till` covers a working day: log-in, shift, sale, receipt, cancelling, cash in and out, close. Not there: printing a receipt (the buyer must be given one), working without a connection, installing to the home screen, and finding a receipt other than by scrolling back through the register's list ("Show earlier", 50 at a time).

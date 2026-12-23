@@ -1,0 +1,50 @@
+/*
+ * A document for paper (PrintSheet.tsx). On a screen the sheet is never
+ * shown. When the page is printed while a sheet is mounted, the sheet is
+ * the only thing printed; with none mounted, a screen prints as it always
+ * did, because every rule here asks for a sheet in the page.
+ */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  /* Everything beside the sheet: the app, an open dialog and its overlay. */
+  body:has(> .print-sheet) > *:not(.print-sheet) {
+    display: none !important;
+  }
+
+  /*
+   * An open dialog locks the page's scrolling, and the app fills the
+   * window's height. Either would cut a document off after its first
+   * page.
+   */
+  html:has(body > .print-sheet),
+  body:has(> .print-sheet) {
+    height: auto !important;
+    overflow: visible !important;
+    position: static !important;
+    background: #fff !important;
+  }
+
+  .print-sheet {
+    display: block;
+    /* Paper is white and ink is black, whatever the screen's theme. */
+    background: #fff;
+    color: #000;
+    font-size: 10.5pt;
+    line-height: 1.4;
+    page: sheet;
+  }
+
+  /* A row of a table is not split across two pages. */
+  .print-sheet tr {
+    break-inside: avoid;
+  }
+}
+
+/* A4 with a margin, for the sheet only: a browser that knows no named pages uses its own. */
+@page sheet {
+  size: A4;
+  margin: 16mm 16mm 18mm;
+}

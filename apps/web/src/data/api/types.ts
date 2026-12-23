@@ -156,6 +156,19 @@ export interface TillReceiptResponse {
     /** The sentence that must be shown with a receipt no tax authority has seen. Null otherwise. */
     notice: string | null
   }
+  /** `cancellation` for the receipt that takes another back; then `cancels` names that one and `cancellationReason` says why. */
+  kind: 'sale' | 'cancellation'
+  cancels: { id: string; receiptNumber: string; issuedAt: string } | null
+  cancellationReason: string | null
+  /**
+   * Who issued it, as a printed receipt says it: the company and the premises its register is in.
+   * Read from the company's records as they are now, not stored with the receipt.
+   */
+  issuer: {
+    name: string
+    oib: string
+    premises: { code: string; name: string; address: { street: string; postalCode: string; city: string; country: string } }
+  }
 }
 
 /** GET /v1/business-units/:unitId/till/trading-day. Sales are whole minor units, without tax. */

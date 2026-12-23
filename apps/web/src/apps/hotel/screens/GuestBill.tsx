@@ -1,23 +1,24 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, FileText, Plus, Split } from 'lucide-react'
+import { ArrowLeft, FileText, Plus, Printer, Split } from 'lucide-react'
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { formatDate, formatDateTime, formatDayMonth, formatMoney } from '@/core/format'
+import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Checkbox } from '@/design/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/design/ui/dialog'
 import { Input } from '@/design/ui/input'
 import { Textarea } from '@/design/ui/textarea'
-import { addBillCharge, cancelStayInvoice, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayPaymentView } from '@/data/repositories'
-import { BarList, Field, FormDialog, Panel, SelectField, actionMessage, countOf, decimalNumber, define, loadError, statusOf, toNumber, useUnit } from '@/modules/shared'
+import { addBillCharge, cancelStayInvoice, getGuestBill, getStayInvoice, moveBillLines, removeBillCharge, type BillNumber, type GuestBillView, type StayInvoiceView, type StayPaymentView } from '@/data/repositories'
+import { BarList, Field, FormDialog, Panel, PrintSheet, SelectField, actionMessage, countOf, decimalNumber, define, loadError, statusOf, toNumber, useUnit } from '@/modules/shared'
 
 import { useDeskLogIn } from '../components/DeskOperator'
+import { BillPaper, InvoicePaper, type PaperStay } from '../components/Paper'
 import { TakePayment } from '../components/TakePayment'
 import { NOT_FISCAL, NOT_FISCAL_EN, PAYMENT_METHOD, PAYMENT_NOTE, RESERVATION_STATUS, guestsOf } from '../lib/labels'
 
@@ -220,7 +221,16 @@ export function GuestBill() {
       {bill && dialog === 'preview' ? <BillPreview bill={bill} onClose={() => setDialog(null)} /> : null}
       {bill && removing ? <RemoveCharge key={removing.id} bill={bill} line={removing} onClose={() => setRemoving(null)} /> : null}
       {bill && canPay && dialog === 'payment' ? <PayBill bill={bill} onClose={() => setDialog(null)} /> : null}
-      {invoice && reservation ? <InvoiceDialog key={invoice.id} payment={invoice} reservationId={reservation.id} guestName={reservation.guestName} canCancel={canEdit} onClose={() => setInvoice(null)} /> : null}
+      {invoice && reservation ? (
+        <InvoiceDialog
+          key={invoice.id}
+          payment={invoice}
+          reservationId={reservation.id}
+          stay={{ guestName: reservation.guestName, code: reservation.code, roomNumber: reservation.roomNumber, arrival: reservation.arrival, departure: reservation.departure }}
+          canCancel={canEdit}
+          onClose={() => setInvoice(null)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -266,10 +276,26 @@ const cancelSchema = z.object({ reason: z.string().trim().min(3, 'Say why the in
  * "Cancel invoice" is not in the original, which has no invoices. Nothing is
  * edited: the till issues a second receipt that takes this one back, in the
  * name of whoever is at the desk, and the bill is open again.
+ *
+ * "Print" is not in the original either, which prints nothing: the invoice
+ * as the till holds it, on an A4 page through the browser's own print
+ * dialog (`components/Paper.tsx`; ADR 0022, "Printing a receipt"). An
+ * invoice that was cancelled offers the receipt that took it back as well.
+ * Printing reads; it issues, numbers and changes nothing.
  */
-function InvoiceDialog({ payment, reservationId, guestName, canCancel, onClose }: { payment: StayPaymentView; reservationId: string; guestName: string; canCancel: boolean; onClose: () => void }) {
+function InvoiceDialog({ payment, reservationId, stay, canCancel, onClose }: { payment: StayPaymentView; reservationId: string; stay: PaperStay; canCancel: boolean; onClose: () => void }) {
   const { unitId, unitName } = useUnit()
+  const guestName = stay.guestName
   const queryClient = useQueryClient()
+  // What is being printed. A new `run` mounts a new sheet, so the same page can be printed again.
+  const [paper, setPaper] = useState<{ run: number; invoice: StayInvoiceView } | null>(null)
+  const print = (document: StayInvoiceView) => setPaper((previous) => ({ run: (previous?.run ?? 0) + 1, invoice: document }))
+  // The receipt that took the invoice back is read when its page is asked for.
+  const printCancellation = useMutation({
+    mutationFn: () => getStayInvoice(unitId, payment.cancelled?.receiptId ?? ''),
+    onSuccess: print,
+    onError: (error) => toast.error(actionMessage(error)),
+  })
   const query = useQuery({ queryKey: ['unit', unitId, 'stay-invoice', payment.receiptId], queryFn: () => getStayInvoice(unitId, payment.receiptId), retry: false })
   const invoice = query.data
   const [cancelling, setCancelling] = useState(false)
@@ -404,12 +430,31 @@ function InvoiceDialog({ payment, reservationId, guestName, canCancel, onClose }
               </Button>
             </>
           ) : (
-            <Button onClick={onClose} className="max-md:h-11">
-              Close
-            </Button>
+            <>
+              {payment.cancelled ? (
+                <Button variant="outline" onClick={() => printCancellation.mutate()} disabled={printCancellation.isPending} className="max-md:h-11">
+                  <Printer aria-hidden />
+                  Print cancellation
+                </Button>
+              ) : null}
+              {invoice ? (
+                <Button variant="outline" onClick={() => print(invoice)} className="max-md:h-11">
+                  <Printer aria-hidden />
+                  Print
+                </Button>
+              ) : null}
+              <Button onClick={onClose} className="max-md:h-11">
+                Close
+              </Button>
+            </>
           )}
         </DialogFooter>
       </DialogContent>
+      {paper ? (
+        <PrintSheet key={paper.run} onDone={() => setPaper(null)}>
+          <InvoicePaper invoice={paper.invoice} stay={stay} />
+        </PrintSheet>
+      ) : null}
     </Dialog>
   )
 }
@@ -579,6 +624,8 @@ const percent = (value: number) => `${value}%`
 function BillPreview({ bill, onClose }: { bill: GuestBillView; onClose: () => void }) {
   const { unitName } = useUnit()
   const [shown, setShown] = useState<BillNumber>(1)
+  // Not in the original: the preview on paper, for a guest who asks what they owe. A new `run` mounts a new sheet.
+  const [paper, setPaper] = useState<{ run: number; bill: BillNumber } | null>(null)
   const reservation = bill.reservation
   const lines = bill.lines.filter((line) => line.bill === shown)
   const totals = bill.bills.find((entry) => entry.bill === shown) ?? bill.bills[0]
@@ -655,11 +702,24 @@ function BillPreview({ bill, onClose }: { bill: GuestBillView; onClose: () => vo
           <p className="text-sm text-muted-foreground">Amounts are in EUR, with VAT. Tourist tax is charged per adult per night; children are not charged.</p>
         </div>
         <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => setPaper((previous) => ({ run: (previous?.run ?? 0) + 1, bill: shown }))}
+            className="max-md:h-11"
+          >
+            <Printer aria-hidden />
+            Print
+          </Button>
           <Button onClick={onClose} className="max-md:h-11">
             Close
           </Button>
         </DialogFooter>
       </DialogContent>
+      {paper ? (
+        <PrintSheet key={paper.run} onDone={() => setPaper(null)}>
+          <BillPaper bill={bill} shown={paper.bill} hotelName={unitName} at={demoNow()} />
+        </PrintSheet>
+      ) : null}
     </Dialog>
   )
 }

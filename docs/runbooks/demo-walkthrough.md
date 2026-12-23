@@ -158,7 +158,8 @@ Requests, faults and the handover: what a hotel otherwise keeps in a reception s
 - **Is there margin, or cost per dish?** Not yet: that needs recipes and purchase prices, which nothing records. Sales are shown without tax; no margin is estimated.
 - **Where are stock, purchasing and staff rotas?** Not connected yet.
 - **What about the night club?** Its venue exists and can be switched on like the others; its screens are not part of this version.
-- **Can it print? Does it work offline? Is it hosted?** Not yet, to all three.
+- **Can it print?** The reception can: "Print" in an invoice's dialog on the Guest bill and in the bill preview gives an A4 page through the browser's print dialog, in Croatian with English beside it, with the company, its OIB, the hotel's address, the lines, the tourist tax apart and the tax by rate. It says »OVO NIJE FISKALIZIRANI RAČUN« in a box, because fiscalization is simulated; for the same reason it carries no QR code yet. A cancelled invoice also prints the receipt that took it back. The till at a counter does not print yet: that needs a receipt printer chosen.
+- **Does it work offline? Is it hosted?** Not yet, to both.
 - **What if nobody does it?** When a request's time passes and nobody has started it, the bell of the reception and of whoever runs the hotel says "Not started", with the room and when it was due, and keeps the line until someone starts it. It is not shown in the script because the shortest time a request type offers is ten minutes.
 - **Does the phone ring when a request comes?** While the app is open on it, yes: the bell counts it, a sound plays, and an urgent task sounds again every twenty seconds until someone looks. Nothing reaches a locked phone or a closed app yet. Whether that becomes this app installed on the phone or a staff app of its own is the next decision.
 - **Can a guest ask without the reception, from a code in the room?** Not yet. It would make the same request for the same room.
@@ -178,6 +179,7 @@ Requests, faults and the handover: what a hotel otherwise keeps in a reception s
 - **The PIN is refused.** The same: the PIN is the one from `.env` when the staff were created. After a few wrong tries the till says when to try again.
 - **The till says the register cannot sell, or lists no venue.** The seed did not finish; run `pnpm db:seed:organization` again and read its last lines.
 - **The owner's screen does not move.** It reads every ten seconds while its window is visible; bring the window to the front.
+- **The Front desk has nobody to check in** (step 18). The seed books its arrivals around the day it first ran; on a database seeded days earlier there may be none due today. Take a booking for today with "New reservation" first, or seed a database for the day.
 - **The receptionist is asked for a name and PIN.** The sign-in is not linked to "Marta (demo)": link it in Users and roles ("Link to staff member"), or take the payment with name and PIN.
 - **The payment says the reception's drawer is not counted in.** The seed leaves a shift open at the reception; if someone closed it, open one on the till app at the hotel's register.
 - **My rooms has no room to clean.** The seed gives Jasna one on every run, and step 22 gives her the room a guest just left. If she has cleaned them all, run `pnpm db:seed:organization` again (seconds on a seeded database), or for step R3 report the fault at the reception instead: "Report a fault" in a room's drawer.

@@ -829,13 +829,13 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     ])
   })
 
-  it('reads an invoice from the till\'s receipt: lines as issued, the tourist tax apart, and the notice in the server\'s words', () => {
-    const invoice = stayInvoiceViewOf({
+  it('reads an invoice from the till\'s receipt: lines as issued, the tourist tax apart, who issued it, and the notice in the server\'s words', () => {
+    const receipt = {
       id: 'rec-1',
       receiptNumber: '7/POSL3/1',
       issuedAt: '2026-12-13T09:05:00.000Z',
       operatorName: 'Marta',
-      paymentMethod: 'cash',
+      paymentMethod: 'cash' as const,
       currency: 'EUR',
       total: 12066,
       totalPassThrough: 266,
@@ -844,23 +844,45 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
         { lineNumber: 2, articleName: 'Turistička pristojba', articleGroupName: null, quantity: 2, unitPrice: 133, lineTotal: 266, passThrough: true },
       ],
       taxes: [{ vatRateBp: 1300, consumptionTaxRateBp: 0, gross: 11800, net: 10442, vat: 1358, consumptionTax: 0 }],
-      fiscal: { status: 'fiscalized', zki: 'abc', jir: null, notice: 'OVO NIJE FISKALIZIRANI RAČUN' },
-    })
+      fiscal: { status: 'fiscalized' as const, zki: 'abc', jir: null, notice: 'OVO NIJE FISKALIZIRANI RAČUN' },
+      kind: 'sale' as const,
+      cancels: null,
+      cancellationReason: null,
+      issuer: { name: 'Hoteli d.o.o.', oib: '18683136487', premises: { code: 'POSL3', name: 'Hotel Dunav', address: { street: 'Šetalište 4', postalCode: '31000', city: 'Osijek', country: 'HR' } } },
+    }
+    const invoice = stayInvoiceViewOf(receipt)
     expect(invoice).toEqual({
       receiptNumber: '7/POSL3/1',
       issuedAt: new Date('2026-12-13T09:05:00.000Z'),
       operatorName: 'Marta',
       method: 'cash',
       lines: [
-        { id: 1, description: 'Noćenje, Standard Double', quantity: 1, unitPrice: 118, amount: 118 },
-        { id: 2, description: 'Turistička pristojba', quantity: 2, unitPrice: 1.33, amount: 2.66 },
+        { id: 1, description: 'Noćenje, Standard Double', quantity: 1, unitPrice: 118, amount: 118, passThrough: false },
+        { id: 2, description: 'Turistička pristojba', quantity: 2, unitPrice: 1.33, amount: 2.66, passThrough: true },
       ],
       total: 120.66,
-      taxes: [{ vatPct: 13, consumptionTaxPct: 0, gross: 118, vat: 13.58, consumptionTax: 0 }],
+      currency: 'EUR',
+      // The base without tax is the server's own figure, not worked out here.
+      taxes: [{ vatPct: 13, consumptionTaxPct: 0, gross: 118, net: 104.42, vat: 13.58, consumptionTax: 0 }],
+      // The address in the lines a printed page gives it.
+      issuer: { name: 'Hoteli d.o.o.', oib: '18683136487', premises: { code: 'POSL3', name: 'Hotel Dunav', address: ['Šetalište 4', '31000 Osijek', 'HR'] } },
       touristTax: 2.66,
       zki: 'abc',
       notice: 'OVO NIJE FISKALIZIRANI RAČUN',
     })
+
+    // The receipt that takes an invoice back names it and says why; a sale names nothing.
+    const cancellation = stayInvoiceViewOf({
+      ...receipt,
+      id: 'rec-2',
+      receiptNumber: '8/POSL3/1',
+      total: -12066,
+      kind: 'cancellation',
+      cancels: { id: 'rec-1', receiptNumber: '7/POSL3/1', issuedAt: '2026-12-13T09:05:00.000Z' },
+      cancellationReason: 'Rung up as cash, paid by card',
+    })
+    expect(cancellation.cancels).toEqual({ receiptNumber: '7/POSL3/1', reason: 'Rung up as cash, paid by card' })
+    expect(invoice).not.toHaveProperty('cancels')
   })
 
   it('reads the housekeeping board: a room to clean, who has it, and nothing that was not said', () => {

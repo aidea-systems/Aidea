@@ -663,6 +663,8 @@ export type PaymentMethod = 'card' | 'cash'
  */
 export interface GuestBillView {
   reservation: HotelReservationView
+  /** The currency every amount of the bill is in. */
+  currency: string
   /** How many room nights are on it. */
   nights: number
   lines: {
@@ -784,6 +786,7 @@ export function guestBillViewOf(bill: GuestBillResponse): GuestBillView {
   }
   return {
     reservation,
+    currency: bill.currency,
     nights: bill.nights,
     lines: bill.lines.map((line) => ({
       id: line.key,
@@ -936,10 +939,19 @@ export interface StayInvoiceView {
   /** Who issued it. */
   operatorName: string
   method: PaymentMethod
-  lines: { id: number; description: string; quantity: number; unitPrice: number; amount: number }[]
+  /** `passThrough`: a line that is no base for VAT and no revenue of the hotel's, such as the tourist tax. */
+  lines: { id: number; description: string; quantity: number; unitPrice: number; amount: number; passThrough: boolean }[]
   total: number
-  /** By rate, in percent: what it comes to, and the VAT and consumption tax in it. */
-  taxes: { vatPct: number; consumptionTaxPct: number; gross: number; vat: number; consumptionTax: number }[]
+  currency: string
+  /** By rate, in percent: what it comes to, the base without tax, and the VAT and consumption tax in it. */
+  taxes: { vatPct: number; consumptionTaxPct: number; gross: number; net: number; vat: number; consumptionTax: number }[]
+  /**
+   * Who issued it, as the printed page says it: the company with its OIB, and the premises with their address
+   * in the lines a letter would have. As the company's records are now: nothing of it is stored with the receipt.
+   */
+  issuer: { name: string; oib: string; premises: { code: string; name: string; address: string[] } }
+  /** Set on the receipt that takes an invoice back: the invoice it cancels, and why. */
+  cancels?: { receiptNumber: string; reason: string }
   /** Of the total: the tourist tax, which is not the hotel's revenue and carries no VAT. */
   touristTax: number
   /** The tax authority's identifier of the receipt, and the issuer's code. */
@@ -956,15 +968,28 @@ export function stayInvoiceViewOf(receipt: TillReceiptResponse): StayInvoiceView
     issuedAt: new Date(receipt.issuedAt),
     operatorName: receipt.operatorName,
     method: receipt.paymentMethod,
-    lines: receipt.lines.map((line) => ({ id: line.lineNumber, description: line.articleName, quantity: line.quantity, unitPrice: cents(line.unitPrice), amount: cents(line.lineTotal) })),
+    lines: receipt.lines.map((line) => ({ id: line.lineNumber, description: line.articleName, quantity: line.quantity, unitPrice: cents(line.unitPrice), amount: cents(line.lineTotal), passThrough: line.passThrough })),
     total: cents(receipt.total),
+    currency: receipt.currency,
     taxes: receipt.taxes.map((tax) => ({
       vatPct: tax.vatRateBp / 100,
       consumptionTaxPct: tax.consumptionTaxRateBp / 100,
       gross: cents(tax.gross),
+      net: cents(tax.net),
       vat: cents(tax.vat),
       consumptionTax: cents(tax.consumptionTax),
     })),
+    issuer: {
+      name: receipt.issuer.name,
+      oib: receipt.issuer.oib,
+      premises: {
+        code: receipt.issuer.premises.code,
+        name: receipt.issuer.premises.name,
+        // "Trg 1" / "10000 Zagreb" / "HR", as an address is written on paper.
+        address: [receipt.issuer.premises.address.street, `${receipt.issuer.premises.address.postalCode} ${receipt.issuer.premises.address.city}`, receipt.issuer.premises.address.country],
+      },
+    },
+    ...(receipt.kind === 'cancellation' && receipt.cancels ? { cancels: { receiptNumber: receipt.cancels.receiptNumber, reason: receipt.cancellationReason ?? '' } } : {}),
     touristTax: cents(receipt.totalPassThrough),
     ...(receipt.fiscal.jir === null ? {} : { jir: receipt.fiscal.jir }),
     ...(receipt.fiscal.zki === null ? {} : { zki: receipt.fiscal.zki }),
