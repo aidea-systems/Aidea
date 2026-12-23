@@ -9,6 +9,7 @@ import { registerFoundItemRoutes } from './found-items.js';
 import { registerFrontDeskRoutes } from './front-desk.js';
 import { registerGuestRoutes } from './guests.js';
 import { registerHousekeepingRoutes } from './housekeeping.js';
+import { registerMinibarRoutes } from './minibar.js';
 import { registerReservationRoutes } from './reservations.js';
 import { registerSetupRoutes } from './setup.js';
 
@@ -49,5 +50,6 @@ export const accommodationRoutes: FastifyPluginAsync<AccommodationRoutesOptions>
   registerBillRoutes(app, context);
   registerHousekeepingRoutes(app, context);
   registerFoundItemRoutes(app, context);
+  registerMinibarRoutes(app, context);
   registerGuestRoutes(app, context);
 };

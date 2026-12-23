@@ -55,6 +55,8 @@ async function cleanupTestData(db: Database): Promise<void> {
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
+      'minibar_checks',
+      'minibar_items',
       'found_items',
       'housekeeping_tasks',
       'room_reservations',
@@ -1978,6 +1980,86 @@ describe('the guest’s bill', () => {
       const paid = await pay(id, payment({ paymentMethod: 'card' }));
       expect([paid.status, paid.body.balance]).toEqual([201, 0]);
       expect((await get('unpaid-stays')).body).toEqual({ stays: [] });
+    });
+
+    it('takes what a minibar was used for from a room, on the bill, and says when the bill has changed', async () => {
+      await countIn();
+      const id = await guestInHouse();
+      const beer = await created(rooms(hotel, 'minibar/items'), {
+        name: ' Beer ',
+        price: { amount: 450, currency: 'EUR' },
+      });
+      expect(beer).toMatchObject({ name: 'Beer', taxClassId: null, isActive: true });
+      const again = await post('minibar/items', {
+        name: 'beer',
+        price: { amount: 1, currency: 'EUR' },
+      });
+      expect([again.status, again.body.error]).toEqual([409, 'MinibarItemNameAlreadyExists']);
+      const own = await call(
+        'PUT',
+        tokenA,
+        rooms(hotel, `minibar/items/${String(beer.id)}/tax-class`),
+        { taxClassId: drinks },
+      );
+      expect([own.status, own.body.taxClassId]).toEqual([200, drinks]);
+
+      // The guest stays until the 12th: nothing is charged to them today.
+      const check = (overrides: Json = {}): Json => ({
+        clientRequestId: randomUUID(),
+        roomId: room101,
+        used: [{ itemId: beer.id, quantity: 2 }],
+        ...overrides,
+      });
+      const early = await post('minibar/checks', check());
+      expect([early.status, early.body.error]).toEqual([409, 'NoStayForMinibar']);
+      const shorter = await post(`reservations/${id}/dates`, { departure: '2026-12-11' });
+      expect(shorter.status).toBe(200);
+      expect((await get('minibar/rooms')).body).toEqual({
+        rooms: [],
+        items: [{ id: beer.id, name: 'Beer' }],
+      });
+      expect((await get(`reservations/${id}/minibar`)).body).toEqual({
+        offered: true,
+        lastCheck: null,
+      });
+      for (const [body, error] of [
+        [check({ used: [{ itemId: beer.id, quantity: 0 }] }), 'invalid_body'],
+        [check({ used: [{ itemId: beer.id, quantity: 1, amount: 1 }] }), 'invalid_body'],
+        [check({ clientRequestId: 'x' }), 'invalid_client_request_id'],
+        [check({ roomId: 'x' }), 'invalid_room_id'],
+        [check({ used: [{ itemId: 'x', quantity: 1 }] }), 'invalid_minibar_item_id'],
+      ] as const) {
+        const refused = await post('minibar/checks', body);
+        expect([refused.status, refused.body.error]).toEqual([400, error]);
+      }
+
+      // Paid and gone; what the room then shows goes on the second bill, and the answer says nothing of it.
+      const stale = await pay(id, payment({ expectedTotal: 1 }));
+      expect(stale.status).toBe(409);
+      expect(stale.body).toMatchObject({
+        error: 'BillChanged',
+        total: { amount: 12066, currency: 'EUR' },
+      });
+      expect((await pay(id, payment({ expectedTotal: 12066 }))).status).toBe(201);
+      const late = await post('minibar/checks', check());
+      expect(late.status).toBe(201);
+      expect(late.body).toEqual({
+        roomId: room101,
+        roomNumber: '101',
+        pieces: 2,
+        checkedAt: NOW.toISOString(),
+        repeated: false,
+      });
+      expect((await get(`reservations/${id}/bill`)).body.bills).toMatchObject([
+        { bill: 1, balance: 0 },
+        { bill: 2, balance: 900 },
+      ]);
+      expect((await get(`reservations/${id}/minibar`)).body).toMatchObject({
+        lastCheck: { at: NOW.toISOString(), by: USER_A, pieces: 2 },
+      });
+      const off = await call('GET', tokenA, rooms(cafe, 'minibar/rooms'));
+      expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
+      expect((await call('GET', tokenB, rooms(hotel, 'minibar/items'))).status).toBe(404);
     });
 
     it('makes the invoice out to a company when the payment names one, and limits its cash', async () => {

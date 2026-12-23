@@ -68,6 +68,8 @@ async function cleanupTestData(db: Database): Promise<void> {
       'task_links',
       'tasks',
       'task_templates',
+      'minibar_checks',
+      'minibar_items',
       'found_items',
       'housekeeping_tasks',
       'room_reservations',

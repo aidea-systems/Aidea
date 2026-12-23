@@ -183,6 +183,13 @@ export const PERMISSIONS = {
       'Read the rooms given to the staff member one’s sign-in is linked to, start them and say they are cleaned.',
   },
 
+  // The minibar (ADR 0025, "The minibar, from the housekeeper's
+  // phone"). Room numbers and items: no guest, bill or amount.
+  'minibar.record': {
+    data: 'operational',
+    allows: 'Read the rooms whose guest leaves today and record what was used of a minibar.',
+  },
+
   // Lost and found (ADR 0024, "Lost and found"; ADR 0026, amendment of
   // 2026-12-23). Whoever finds a thing says so and is told no stay.
   'found-items.report': {
@@ -281,6 +288,7 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'housekeeping.read',
   'housekeeping.write',
   'housekeeping.mine',
+  'minibar.record',
   'found-items.report',
   'found-items.manage',
   'exceptions.read',
@@ -342,6 +350,7 @@ export const ROLES = {
       'till.receipt.open',
       'reception.read',
       'reception.write',
+      'minibar.record',
       // The reception answers the phone when a guest has left something
       // behind (ADR 0024, "Lost and found").
       'found-items.report',
@@ -368,6 +377,7 @@ export const ROLES = {
     permissions: [
       'unit.open',
       'housekeeping.mine',
+      'minibar.record',
       'tasks.mine',
       'faults.report',
       // They find most of what guests leave behind; they are told no stay.

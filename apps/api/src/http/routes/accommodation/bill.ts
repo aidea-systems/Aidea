@@ -50,7 +50,7 @@ import {
  *   POST .../accommodation/reservations/:id/bill/split   { lines, bill }
  *   POST .../accommodation/reservations/:id/bill/pay
  *          { clientRequestId, bill, paymentMethod, tillRegisterId,
- *            buyer?: { name, address, oib } }
+ *            expectedTotal?, buyer?: { name, address, oib } }
  *          header x-staff-session
  *   POST .../accommodation/reservations/:id/bill/invoices/:invoiceId/cancel
  *          { clientRequestId, reason }    header x-staff-session

@@ -15,6 +15,7 @@ import {
   checkInGuest,
   checkOutGuest,
   closeFoundItem,
+  createMinibarItem,
   createRatePlan,
   createReservation,
   createRoom,
@@ -22,6 +23,7 @@ import {
   createSimulatedGuestRegistration,
   foundItems,
   getBillSettings,
+  listMinibarItems,
   listRatePlans,
   listReservations,
   listRoomTypes,
@@ -523,6 +525,7 @@ export async function seedAccommodationDemo(
     await makeReservations(world, typeIds, planIds);
   }
   await seedBillSettings(world, unit.legalEntityId);
+  await seedMinibar(world);
   const desk = await openDesk(world, staffPin);
   await walkStaysForward(world, desk);
   if (desk !== null) await desk.finish();
@@ -532,6 +535,36 @@ export async function seedAccommodationDemo(
   await seedHousekeeper(world, staffPin);
   await seedFoundItems(world);
   moment = now;
+}
+
+/** What the minibar offers: cents, VAT included. Placeholder prices. */
+const MINIBAR = [
+  ['Mineral water 0.33 l', 250n],
+  ['Cola 0.25 l', 350n],
+  ['Beer 0.33 l', 450n],
+  ['White wine 0.187 l', 900n],
+  ['Nuts', 400n],
+  ['Chocolate', 300n],
+] as const;
+
+/** The minibar's list, once, while the hotel has none (ADR 0025, "The minibar"). */
+async function seedMinibar(world: SeedWorld): Promise<void> {
+  const { userDb, unitId, deps, asSystem, read } = world;
+  const existing = await read((tx) => listMinibarItems(tx, unitId, { includeInactive: true }));
+  if (existing.length > 0) return;
+  for (const [name, cents] of MINIBAR) {
+    must(
+      `minibar item "${name}"`,
+      await asSystem(() =>
+        createMinibarItem(userDb, deps, {
+          businessUnitId: unitId,
+          name,
+          price: money(cents, 'EUR'),
+        }),
+      ),
+    );
+  }
+  console.info(`Seed: added ${MINIBAR.length} minibar items at "${HOTEL}" (placeholder prices).`);
 }
 
 /** Things guests left behind. The last has gone back to its owner; the umbrella was in the lobby. */

@@ -40,7 +40,7 @@ import { z } from 'zod';
 const sortOrderSchema = z.number().int().min(0).max(1_000_000);
 const metadataSchema = z.record(z.string(), z.unknown());
 /** Whole minor units. The upper bound keeps the number exact in JSON. */
-const priceSchema = z
+export const priceSchema = z
   .object({ amount: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), currency: z.string() })
   .strict();
 
@@ -49,7 +49,7 @@ export type SetupBodyError =
   | { kind: 'InvalidCurrency'; details: InvalidCurrencyError }
   | { kind: 'InvalidRoomTypeId'; details: InvalidIdError };
 
-function toMoney(price: z.infer<typeof priceSchema>): Result<Money, SetupBodyError> {
+export function toMoney(price: z.infer<typeof priceSchema>): Result<Money, SetupBodyError> {
   const currency = parseCurrency(price.currency);
   if (!isOk(currency)) return err({ kind: 'InvalidCurrency', details: currency.error });
   return ok(money(BigInt(price.amount), currency.value));

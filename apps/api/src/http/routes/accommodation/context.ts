@@ -11,25 +11,30 @@ import type {
   CheckOutError,
   CloseFoundItemError,
   CompleteHousekeepingTaskError,
+  CreateMinibarItemError,
   CreateRatePlanError,
   CreateReservationError,
   CreateRoomError,
   CreateRoomTypeError,
   InspectHousekeepingTaskError,
+  MinibarItemLifecycleError,
   MoveBillLinesError,
   PayStayBillError,
   RatePlanLifecycleError,
   ReadGuestBillError,
+  RecordMinibarCheckError,
   RegisterFoundItemError,
   RemoveStayChargeError,
   RoomLifecycleError,
   RoomTypeLifecycleError,
   SetBillSettingsError,
+  SetMinibarItemTaxClassError,
   SetRoomHousekeepingStatusError,
   SetRoomOutOfOrderError,
   StartHousekeepingTaskError,
   StayGuestNotFoundError,
   UpdateFoundItemError,
+  UpdateMinibarItemError,
   UpdateRatePlanError,
   UpdateReservationError,
   UpdateRoomError,
@@ -93,6 +98,11 @@ export type AccommodationError =
   | RegisterFoundItemError
   | UpdateFoundItemError
   | CloseFoundItemError
+  | CreateMinibarItemError
+  | UpdateMinibarItemError
+  | SetMinibarItemTaxClassError
+  | MinibarItemLifecycleError
+  | RecordMinibarCheckError
   | WriteStayGuestError
   | StayGuestNotFoundError
   | { kind: 'DocumentNumberErased'; id: StayGuestId }
@@ -122,6 +132,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   StayInvoiceNotFound: { status: 404, error: 'stay_invoice_not_found' },
   HousekeepingTaskNotFound: { status: 404, error: 'housekeeping_task_not_found' },
   StayGuestNotFound: { status: 404, error: 'stay_guest_not_found' },
+  MinibarItemNotFound: { status: 404, error: 'minibar_item_not_found' },
   FoundItemNotFound: { status: 404, error: 'found_item_not_found' },
   TaxClassNotFound: { status: 404, error: 'tax_class_not_found' },
 
@@ -182,6 +193,11 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   BillAlreadyInvoiced: { status: 409 },
   BillNotPayable: { status: 409 },
   NothingToPay: { status: 409 },
+  BillChanged: { status: 409 },
+  MinibarItemNameAlreadyExists: { status: 409 },
+  CannotUpdateInactiveMinibarItem: { status: 409 },
+  MinibarItemNotOffered: { status: 409 },
+  NoStayForMinibar: { status: 409 },
   TouristTaxAccountNotSet: { status: 409 },
   InvoiceAlreadyCancelled: { status: 409 },
   HousekeepingTaskNotOpen: { status: 409 },

@@ -285,6 +285,16 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/accommodation/housekeeping/mine`]: unit('housekeeping.mine'),
   [`POST ${U}/accommodation/housekeeping/mine/:id/start`]: unit('housekeeping.mine'),
   [`POST ${U}/accommodation/housekeeping/mine/:id/complete`]: unit('housekeeping.mine'),
+  [`GET ${U}/accommodation/minibar/rooms`]: unit('minibar.record'),
+  [`POST ${U}/accommodation/minibar/checks`]: unit('minibar.record'),
+  [`GET ${U}/accommodation/reservations/:id/minibar`]: unit('reception.read'),
+  [`GET ${U}/accommodation/minibar/items`]: unit('accommodation.setup'),
+  [`POST ${U}/accommodation/minibar/items`]: unit('accommodation.setup'),
+  [`PATCH ${U}/accommodation/minibar/items/:id`]: unit('accommodation.setup'),
+  [`POST ${U}/accommodation/minibar/items/:id/deactivate`]: unit('accommodation.setup'),
+  [`POST ${U}/accommodation/minibar/items/:id/reactivate`]: unit('accommodation.setup'),
+  // Which rate applies is the books' matter: an owner's, not a manager's.
+  [`PUT ${U}/accommodation/minibar/items/:id/tax-class`]: unit('ledger.manage'),
   // Lost and found: whoever finds a thing says so; the list, with the
   // stay it names, is the reception's and a manager's.
   [`POST ${U}/accommodation/found-items`]: unit('found-items.report'),

@@ -162,6 +162,8 @@ const payBodySchema = z
     paymentMethod: z.enum(INVOICE_PAYMENT_METHODS),
     // The reception's register the receipt is issued at.
     tillRegisterId: z.string(),
+    // What the guest was told, in minor units. Compared, never used.
+    expectedTotal: z.number().int().positive().safe().optional(),
     // The company the invoice is made out to, when it is not the guest's
     // own (ADR 0022, "A receipt with a buyer"): all three or nothing.
     buyer: z
@@ -181,6 +183,7 @@ export type ParsedPayBody = {
   bill: BillNumber;
   paymentMethod: InvoicePaymentMethod;
   tillRegisterId: TillRegisterId;
+  expectedTotal?: bigint;
   buyer?: ReceiptBuyer;
 };
 
@@ -211,6 +214,7 @@ export function parsePayBody(
     bill: b.bill,
     paymentMethod: b.paymentMethod,
     tillRegisterId: register.value,
+    ...(b.expectedTotal === undefined ? {} : { expectedTotal: BigInt(b.expectedTotal) }),
   };
   if (b.buyer === undefined) return ok(parsed);
   const oib = parseOib(b.buyer.oib);

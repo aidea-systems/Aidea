@@ -245,6 +245,7 @@ describe('what each role may call at its venue', () => {
       U(unitId, `accommodation/housekeeping/tasks/${UNKNOWN_ID}/start`),
     ],
     'housekeeping.mine': ['GET', U(unitId, 'accommodation/housekeeping/mine')],
+    'minibar.record': ['GET', U(unitId, 'accommodation/minibar/rooms')],
     'found-items.report': ['POST', U(unitId, 'accommodation/found-items')],
     'found-items.manage': ['GET', U(unitId, 'accommodation/found-items')],
     'tasks.read': ['GET', U(unitId, 'tasks/tasks')],
@@ -288,6 +289,7 @@ describe('what each role may call at its venue', () => {
       'till.receipt.open',
       'reception.read',
       'reception.write',
+      'minibar.record',
       'found-items.report',
       'found-items.manage',
       'tasks.read',
@@ -302,6 +304,7 @@ describe('what each role may call at its venue', () => {
     expect(await letThrough(HOUSEKEEPER, hotel)).toEqual([
       'unit.open',
       'housekeeping.mine',
+      'minibar.record',
       // Says that something was found; the list, which names stays, is not theirs.
       'found-items.report',
       'tasks.mine',
