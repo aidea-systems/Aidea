@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Sparkles, Wrench } from 'lucide-react'
+import { Ban, Pencil, Plus, Sparkles, Wrench } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
@@ -13,12 +13,17 @@ import { Button } from '@/design/ui/button'
 import { Label } from '@/design/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/design/ui/select'
 import { Textarea } from '@/design/ui/textarea'
-import { getRoom, listRooms, markRoomClean, returnRoomToService, setRoomOutOfOrder, type RoomDetailView, type RoomView } from '@/data/repositories'
-import { Field, FormDialog, Panel, actionMessage, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
+import { getRoom, listRooms, markRoomClean, returnRoomToService, setRoomActive, setRoomOutOfOrder, type RoomDetailView, type RoomView } from '@/data/repositories'
+import { Field, FormDialog, ModuleTabs, Panel, actionMessage, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
+import { BillSettings } from '../components/BillSettings'
 import { ReportIssue, RoomFaults } from '../components/Faults'
+import { RatePlans } from '../components/RatePlans'
 import { Requests } from '../components/Requests'
+import { AddRoomDialog, EditRoomDialog, RoomsNotInUse } from '../components/RoomForms'
+import { RoomTypes } from '../components/RoomTypes'
 import { RESERVATION_STATUS, ROOM_STATUS, ROOM_STATUSES } from '../lib/labels'
+import { useHotelSetup } from '../lib/setup'
 
 const SOURCE = 'Room status kept by the front desk'
 const ALL = 'all'
@@ -36,10 +41,23 @@ const ALL = 'all'
  * so: a task can lag behind the room, and the button finishes the room's
  * task on the housekeeping board, so the two cannot disagree (kept when
  * housekeeping was built; ADR 0024, "Housekeeping: cleaning tasks").
+ *
+ * The hotel's own setup is not in the original either, whose rooms and
+ * prices are generated (decided with the user). Whoever runs the hotel gets
+ * tabs here: the rooms as everyone sees them, with "Add room", a room's
+ * number and floor, and taking a room out of use; the room types with their
+ * prices; the rate plans; and, for an owner, what a bill is worked out
+ * from. The reception has one tab, so it sees the screen as it was.
  */
 export function Rooms() {
-  const { unitId, unitName, labelOf } = useUnit()
+  const { unitId, unitName, labelOf, may, access } = useUnit()
   const [recordId, setRecord] = useRecordParam()
+  // Whoever runs the hotel sets up what it lets. The server asks the same of them.
+  const canManage = may('manage', 'rooms')
+  // The bill settings are chosen from the company's tax classes and accounts, which only an owner may read.
+  const owner = access.canOpenAdmin('users')
+  const setup = useHotelSetup(canManage)
+  const [adding, setAdding] = useState(false)
   const [status, setStatus] = useState(ALL)
   const [type, setType] = useState(ALL)
   const rooms = useQuery({ queryKey: ['unit', unitId, 'rooms'], queryFn: () => listRooms(unitId) })
@@ -52,22 +70,14 @@ export function Rooms() {
   const kpi = { status: statusOf(rooms), error: loadError('The rooms', rooms) }
   const total = `${countOf(all.length, 'room')} in the property.`
 
-  return (
-    <div data-slot="rooms" className="space-y-6">
-      <PageHeader title={labelOf('rooms', 'Rooms')} context={unitName} />
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard label="Ready for a guest" value={rooms.data ? formatNumber(count('clean') + count('inspected')) : undefined} {...kpi} definition={define('Rooms that are clean or inspected and have no guest in them.', SOURCE, now, total)} />
-        <KpiCard label="Occupied" value={rooms.data ? formatNumber(count('occupied')) : undefined} {...kpi} definition={define('Rooms with a guest checked in.', SOURCE, now, total)} />
-        <KpiCard label="To clean" value={rooms.data ? formatNumber(count('dirty')) : undefined} {...kpi} definition={define('Rooms a guest has left that have not been cleaned yet.', SOURCE, now, total)} footer={rooms.data ? <p className="text-sm text-muted-foreground">{`${all.filter((room) => room.status === 'dirty' && room.arrivingToday).length} of them with an arrival today`}</p> : undefined} />
-        <KpiCard label="Out of order" value={rooms.data ? formatNumber(count('out-of-order')) : undefined} {...kpi} definition={define('Rooms that cannot be sold until a fault is repaired. They are not counted as available in occupancy.', SOURCE, now, total)} />
-      </div>
-
+  // The first tab: every room by floor and, for whoever runs the hotel, the rooms taken out of use under them.
+  const board = (
+    <>
       <Panel
         title="Rooms by floor"
         description={rooms.data ? `${countOf(shown.length, 'room')} shown` : undefined}
         status={statusOf(rooms) ?? (shown.length === 0 ? 'empty' : undefined)}
-        empty={{ title: 'No room matches', description: 'Clear the filters to see every room.' }}
+        empty={all.length === 0 ? { title: 'No rooms yet', description: canManage ? 'Add the room types on their tab first, then each room with “Add room”.' : 'Whoever runs the hotel adds its rooms.' } : { title: 'No room matches', description: 'Clear the filters to see every room.' }}
         error={loadError('The rooms', rooms)}
         aside={
           <div className="flex flex-wrap items-end gap-2">
@@ -129,8 +139,48 @@ export function Rooms() {
           })}
         </div>
       </Panel>
+      {canManage ? <RoomsNotInUse rooms={(setup.data?.rooms ?? []).filter((room) => !room.active)} /> : null}
+    </>
+  )
+
+  return (
+    <div data-slot="rooms" className="space-y-6">
+      <PageHeader
+        title={labelOf('rooms', 'Rooms')}
+        context={unitName}
+        primaryAction={
+          canManage ? (
+            <Button onClick={() => setAdding(true)} className="max-md:h-11">
+              <Plus aria-hidden />
+              Add room
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard label="Ready for a guest" value={rooms.data ? formatNumber(count('clean') + count('inspected')) : undefined} {...kpi} definition={define('Rooms that are clean or inspected and have no guest in them.', SOURCE, now, total)} />
+        <KpiCard label="Occupied" value={rooms.data ? formatNumber(count('occupied')) : undefined} {...kpi} definition={define('Rooms with a guest checked in.', SOURCE, now, total)} />
+        <KpiCard label="To clean" value={rooms.data ? formatNumber(count('dirty')) : undefined} {...kpi} definition={define('Rooms a guest has left that have not been cleaned yet.', SOURCE, now, total)} footer={rooms.data ? <p className="text-sm text-muted-foreground">{`${all.filter((room) => room.status === 'dirty' && room.arrivingToday).length} of them with an arrival today`}</p> : undefined} />
+        <KpiCard label="Out of order" value={rooms.data ? formatNumber(count('out-of-order')) : undefined} {...kpi} definition={define('Rooms that cannot be sold until a fault is repaired. They are not counted as available in occupancy.', SOURCE, now, total)} />
+      </div>
+
+      <ModuleTabs
+        label="Rooms and their setup"
+        tabs={[
+          { id: 'rooms', label: 'Rooms', content: board },
+          ...(canManage
+            ? [
+                { id: 'room-types', label: 'Room types', content: <RoomTypes /> },
+                { id: 'rate-plans', label: 'Rate plans', content: <RatePlans /> },
+              ]
+            : []),
+          ...(canManage && owner ? [{ id: 'bill-settings', label: 'Bill settings', content: <BillSettings /> }] : []),
+        ]}
+      />
 
       <RoomDrawer roomId={recordId} onClose={() => setRecord(null)} />
+      {canManage && setup.data ? <AddRoomDialog types={setup.data.roomTypes} open={adding} onOpenChange={setAdding} /> : null}
     </div>
   )
 }
@@ -171,6 +221,9 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
   const room = query.data
   const status = room ? ROOM_STATUS[room.status] : undefined
   const canEdit = may('edit', 'rooms')
+  // Not in the original: whoever runs the hotel changes a room's number and floor and takes it out of use.
+  const canManage = may('manage', 'rooms')
+  const [editing, setEditing] = useState(false)
   const names = sees('guest-personal')
   // The tiles, the front desk and the booking chart all show a room's status.
   const changed = () => queryClient.invalidateQueries({ queryKey: ['unit', unitId] })
@@ -187,6 +240,16 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
     onSuccess: async (done) => {
       await changed()
       toast.success(`Room ${done.number} is clean and ready for a guest`)
+    },
+    onError: (error) => toast.error(actionMessage(error)),
+  })
+  const outOfUse = useMutation({
+    mutationFn: () => setRoomActive(unitId, room?.id ?? '', false),
+    onSuccess: async (done) => {
+      await changed()
+      toast.success(`Room ${done.number} is out of use. It is listed under the floors and can be brought back.`)
+      // It has left the board.
+      onClose()
     },
     onError: (error) => toast.error(actionMessage(error)),
   })
@@ -253,12 +316,25 @@ function RoomDrawer({ roomId, onClose }: { roomId: string | null; onClose: () =>
                   Report a fault
                 </Button>
               ) : null}
+              {canManage ? (
+                <>
+                  <Button variant="outline" onClick={() => setEditing(true)} className="max-md:h-11 max-md:flex-1">
+                    <Pencil aria-hidden />
+                    Change number or floor
+                  </Button>
+                  {/* The server refuses while a reservation holds the room for a night to come, and says so. */}
+                  <Button variant="outline" onClick={() => outOfUse.mutate()} disabled={outOfUse.isPending} className="max-md:h-11 max-md:flex-1">
+                    Take out of use
+                  </Button>
+                </>
+              ) : null}
             </div>
           ) : undefined
         }
       />
       {room && canEdit ? <OutOfOrder key={`${room.id}:${fault ?? ''}`} room={room} open={closing} defaultReason={fault ?? ''} onOpenChange={setClosing} /> : null}
       {room && canEdit && faultsHere ? <ReportIssue key={room.id} room={{ id: room.id, number: room.number }} open={reporting} onOpenChange={setReporting} /> : null}
+      {room && canManage ? <EditRoomDialog key={`edit:${room.id}:${room.number}:${room.floor}`} room={room} open={editing} onOpenChange={setEditing} /> : null}
     </>
   )
 }

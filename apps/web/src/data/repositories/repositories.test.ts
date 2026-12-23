@@ -7,6 +7,7 @@ import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
 import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelRevenueViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
+import { adjustmentLabel, basisPointsOf, billSetupViewOf, hotelSetupViewOf, minorUnitsOf, taxRatesLabel } from './hotel-setup'
 import { businessDayOf, organizationDetailOf, organizationViewOf } from './organization'
 import { floorPlanViewOf, rowsLayout, tableBillViewOf } from './restaurant'
 import { cataloguePeriods, categoryBreakdownOf, productsOf, salesHeatmapOf, salesOverviewOf, servicePeriodBreakdownOf, servicePeriodsOfDay, tradingDayViewOf } from './sales'
@@ -1307,5 +1308,83 @@ describe('a request type as the screens read it', () => {
 
   it('says how long it may take in minutes, hours and days', () => {
     expect([10, 45, 60, 90, 120, 480, 1440, 2880, 10080].map(dueWithinLabel)).toEqual(['10 min', '45 min', '1 h', '1 h 30 min', '2 h', '8 h', '1 day', '2 days', '7 days'])
+  })
+})
+
+describe("a hotel's setup, as whoever runs it reads it", () => {
+  const type = (id: string, name: string, sortOrder: number, amount: number, isActive = true) => ({ id, name, capacity: 2, rate: { amount, currency: 'EUR' }, sortOrder, isActive })
+  const room = (id: string, number: string, roomTypeId: string, isActive = true) => ({ id, roomTypeId, number, floor: 1, isActive })
+
+  it('lists the room types in the booking form\'s order with their rooms counted, the rooms by number, and the plans as percentages', () => {
+    const setup = hotelSetupViewOf(
+      [type('suite', 'Suite', 2, 28900), type('double', 'Standard Double', 0, 11850), type('old', 'Annex', 1, 9000, false)],
+      [room('r10', '10', 'double'), room('r9', '9', 'double'), room('r101a', '101A', 'suite'), room('r101', '101', 'suite', false)],
+      [
+        { id: 'hb', name: 'Half board', includes: 'Breakfast and dinner', adjustmentBp: 2200, sortOrder: 1, isActive: true },
+        { id: 'flex', name: 'Flexible rate', includes: null, adjustmentBp: 0, sortOrder: 0, isActive: true },
+        { id: 'nr', name: 'Non-refundable', includes: null, adjustmentBp: -1250, sortOrder: 2, isActive: false },
+      ],
+    )
+    expect(setup.roomTypes.map((entry) => [entry.name, entry.rate, entry.active, entry.rooms, entry.roomsOff])).toEqual([
+      ['Standard Double', 118.5, true, 2, 0],
+      ['Annex', 90, false, 0, 0],
+      ['Suite', 289, true, 1, 1],
+    ])
+    expect(setup.rooms.map((entry) => `${entry.number} ${entry.typeName}${entry.active ? '' : ' (off)'}`)).toEqual(['9 Standard Double', '10 Standard Double', '101 Suite (off)', '101A Suite'])
+    expect(setup.ratePlans.map((entry) => [entry.name, entry.includes, entry.adjustPct, entry.active])).toEqual([
+      ['Flexible rate', '', 0, true],
+      ['Half board', 'Breakfast and dinner', 22, true],
+      ['Non-refundable', '', -12.5, false],
+    ])
+    expect(setup.currency).toBe('EUR')
+    // A new type and a new plan go after the last one, whatever the server would do with no place given.
+    expect(setup.nextOrder).toEqual({ roomType: 3, ratePlan: 3 })
+  })
+
+  it('prices a hotel that has priced nothing yet in euros, and puts its first type and plan first', () => {
+    const setup = hotelSetupViewOf([], [], [])
+    expect(setup.currency).toBe('EUR')
+    expect(setup.nextOrder).toEqual({ roomType: 0, ratePlan: 0 })
+  })
+
+  it('sends a typed price as whole cents and a typed percentage as whole basis points', () => {
+    // 118.5 * 100 and 1.15 * 100 are not whole numbers in binary; both must come out whole.
+    expect([118, 118.5, 1.15, 0, 289.99].map(minorUnitsOf)).toEqual([11800, 11850, 115, 0, 28999])
+    expect([22, -12.5, 0, 0.07].map(basisPointsOf)).toEqual([2200, -1250, 0, 7])
+  })
+
+  it('words a plan\'s change of the price and a tax class\'s rates', () => {
+    expect([22, -12, -12.5, 0].map(adjustmentLabel)).toEqual(['+22%', '−12%', '−12.5%', 'Same price'])
+    expect(taxRatesLabel(1300, 0)).toBe('13% VAT')
+    expect(taxRatesLabel(2500, 300)).toBe('25% VAT + 3% consumption tax')
+    expect(taxRatesLabel(500, 0)).toBe('5% VAT')
+  })
+
+  it('reads the bill settings with every department said, and what they are chosen from', () => {
+    const taxClass = (id: string, name: string, vatRateBp: number, isActive = true) => ({ id, legalEntityId: 'le', name, vatRateBp, consumptionTaxRateBp: 0, isActive })
+    const account = (id: string, code: string, name: string) => ({ id, legalEntityId: 'le', code, name, accountType: 'liability' as const, isPostable: true, isActive: true })
+    const setup = billSetupViewOf(
+      { roomTaxClassId: 'tc-13', departmentTaxClasses: { minibar: 'tc-25', laundry: null }, touristTaxAccountId: 'a-2430', touristTax: { summer: 165, winter: 110, currency: 'EUR' } },
+      [taxClass('tc-25', 'Usluge 25%', 2500), taxClass('tc-13', 'Smještaj 13%', 1300), taxClass('tc-old', 'Stara', 1000, false)],
+      [account('a-2500', '2500', 'Ostale obveze'), account('a-2430', '2430', 'Boravišna pristojba')],
+    )
+    expect(setup.settings).toEqual({
+      roomTaxClassId: 'tc-13',
+      departmentTaxClasses: { minibar: 'tc-25', restaurant: null, bar: null, laundry: null, other: null },
+      touristTaxSummer: 1.65,
+      touristTaxWinter: 1.1,
+      touristTaxAccountId: 'a-2430',
+    })
+    expect(setup.currency).toBe('EUR')
+    expect(setup.departments.map((entry) => entry.label)).toEqual(['Minibar', 'Restaurant', 'Bar', 'Laundry', 'Other'])
+    expect(setup.taxClasses.map((entry) => `${entry.name}: ${entry.rates}${entry.active ? '' : ' (off)'}`)).toEqual(['Smještaj 13%: 13% VAT', 'Stara: 10% VAT (off)', 'Usluge 25%: 25% VAT'])
+    expect(setup.accounts.map((entry) => entry.label)).toEqual(['2430 · Boravišna pristojba', '2500 · Ostale obveze'])
+  })
+
+  it('has no settings and no currency for a hotel that has not set its bill up', () => {
+    const setup = billSetupViewOf(null, [], [])
+    expect(setup.settings).toBeNull()
+    expect(setup.currency).toBeNull()
+    expect(setup.departments).toHaveLength(5)
   })
 })

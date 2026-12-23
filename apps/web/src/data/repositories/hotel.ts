@@ -639,6 +639,8 @@ const DEPARTMENT: Record<BillDepartmentResponse, string> = {
   laundry: 'Laundry',
   other: 'Other',
 }
+/** The screens' word for a department of a bill, for the files of this folder that name one. */
+export const billDepartmentLabel = (department: BillDepartmentResponse): string => DEPARTMENT[department]
 const BILL_LABELS: Record<BillNumber, string> = { 1: 'Bill A', 2: 'Bill B' }
 const cents = (amount: number): number => amount / 100
 

@@ -1227,15 +1227,21 @@ adapter.
 
 ---
 
-### Accommodation: a venue's bill settings have no screen
+### Web app: a new hotel cannot be set up from screens alone
 
-**Why it's here.** Built on 2026-12-10 as an API and a seed, like the till's settings. The original frontend has no screen for a hotel's tax classes or tourist tax, because it has no real bill. Since 2026-12-11 the settings also name the account the tourist tax is owed to, without which a bill with tourist tax cannot be invoiced.
+**Why it's here.** Since 2026-12-22 whoever runs a hotel sets up its room types, rooms and rate plans on tabs of Rooms, and an owner its bill settings (CLAUDE.md, the web's thirty-first piece). What is left, each because it was not part of that change:
 
-**What it'd take.** A settings screen, which is a new screen and needs the user's say, with the venue's tax classes to choose from.
+- **Tax classes and ledger accounts have no screen.** The bill settings choose from the company's tax classes and liability accounts, which the seed makes. A company with no tax class is told so on the tab and can do nothing there.
+- **The reception's premises, cash register and till settings have no screen** either (nor do a cafe's): without them no bill can be paid.
+- **A manager cannot set the tourist tax.** The server lets a manager save the bill settings (`accommodation.setup`), but the tab shows the tax classes and the account by name, and only an owner may read those (`ledger.read`). A read of the names for whoever sets a hotel up would open the two amounts to a manager.
+- **No reordering.** A new room type or rate plan goes after the last one. The web app sends that place itself, because `createRoomType` and `createRatePlan` put one added without a place at 0, before the others, as `createTaskTemplate` did until 2026-12-21.
+- **A changed tourist tax or tax class applies to nights already stayed** on every bill not yet invoiced, because a bill is worked out when it is read. The tab says so before anything is saved. Fixing the amounts per night as they are stayed is the same work as "Accommodation: a paid bill is still worked out from today's settings".
 
-**Cost of not fixing.** A new hotel's settings are entered through the API. Each January someone has to enter the county's new tourist-tax amounts the same way.
+**What it'd take.** A screen for a company's tax classes (and, for accounts, at least a choice from the chart), which is the financial core and strict work; a setup screen for a venue's till (premises, register, accounts); a small read in accommodation that names the tax classes and the account already set; "after the last" as the server's own default, with its test.
 
-**Trigger.** The first hotel that is not the demo; at the latest before a January.
+**Cost of not fixing.** A hotel that is not the demo is still set up partly through the API. Each January the owner, not the manager, enters the new tourist-tax amounts.
+
+**Trigger.** The first hotel that is not the demo.
 
 ---
 
@@ -1556,6 +1562,7 @@ Smaller things the bell leaves open, none decided: "not started in time" is work
 
 ## Recently closed
 
+- `Accommodation: a venue's bill settings have no screen` — closed 2026-12-22 by the Bill settings tab of Rooms, for an owner (CLAUDE.md, the web's thirty-first piece), together with tabs for a hotel's room types, rooms and rate plans. What remains (tax classes, the reception's register, a manager's tourist tax, reordering) is under "Web app: a new hotel cannot be set up from screens alone".
 - `Accommodation: the dates, the room type and the guest of a reservation cannot be changed` — closed 2026-12-21 by changing a stay (ADR 0024, "Changing a stay"; accommodation migration 0008). `changeReservationDates` lets a guest in the house stay longer or leave earlier and moves a reservation that has not arrived, under the venue's booking lock; `updateReservation` corrects the guest's name, contact and the number of adults and children. Each change has its line in `metadata.change_history`. What remains (the price of added nights, offering other rooms, the room type and the rate plan) is under "Accommodation: a longer stay costs the same, and a full house stops an extension".
 
 - `Accommodation: a guest is checked in without being registered` and `Accommodation: the tourist tax is charged for adults only, and nobody is exempt` — closed 2026-12-14 by ADR 0027 (accommodation migrations 0006 and 0007): a stay's guests with the particulars the eVisitor rulebook lists, the tourist tax worked out per person with the basis of each exemption on the invoice, and the reports through a port with a simulator. What is left is in the entries "guests are reported to a simulator", "a pending report is sent again only when someone asks", "three rules of the tourist tax are ours", "a guest joins and leaves with the stay".

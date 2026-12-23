@@ -50,7 +50,7 @@ export class NotSignedInError extends Error {
 const errorCodeOf = (payload: unknown): string =>
   typeof payload === 'object' && payload !== null && 'error' in payload && typeof payload.error === 'string' ? payload.error : 'unknown_error'
 
-async function request<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body: unknown, options: RequestOptions): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', path: string, body: unknown, options: RequestOptions): Promise<T> {
   const { data } = await supabase().auth.getSession()
   const token = data.session?.access_token
   if (!token) throw new NotSignedInError()
@@ -84,3 +84,6 @@ export const apiPost = <T>(path: string, body: unknown = {}, options: RequestOpt
 
 /** A PATCH carries the fields to change; the API leaves the others as they are. */
 export const apiPatch = <T>(path: string, body: unknown, options: RequestOptions = {}): Promise<T> => request<T>('PATCH', path, body, options)
+
+/** A PUT writes the whole of what it names: the API replaces what was there. */
+export const apiPut = <T>(path: string, body: unknown, options: RequestOptions = {}): Promise<T> => request<T>('PUT', path, body, options)

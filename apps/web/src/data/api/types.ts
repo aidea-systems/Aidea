@@ -330,6 +330,93 @@ export interface BookingOptionsResponse {
   channels: string[]
 }
 
+/**
+ * What a hotel lets, as whoever runs it sets it up: `GET .../accommodation/room-types`,
+ * `/rooms` and `/rate-plans`, each a page of a list (`?includeInactive=true` for those
+ * switched off too), and the answer to adding, changing, deactivating and reactivating one.
+ */
+export interface RoomTypeResponse {
+  id: string
+  name: string
+  /** How many people a room of the type sleeps. */
+  capacity: number
+  /** Per room per night, VAT included. */
+  rate: PriceResponse
+  sortOrder: number
+  isActive: boolean
+}
+export interface RoomTypesResponse {
+  roomTypes: RoomTypeResponse[]
+  nextCursor: string | null
+}
+export interface RoomResponse {
+  id: string
+  roomTypeId: string
+  number: string
+  floor: number
+  isActive: boolean
+}
+export interface RoomsResponse {
+  rooms: RoomResponse[]
+  nextCursor: string | null
+}
+export interface RatePlanResponse {
+  id: string
+  name: string
+  includes: string | null
+  /** Signed basis points of the room type's price: 1500 is 15 % more. */
+  adjustmentBp: number
+  sortOrder: number
+  isActive: boolean
+}
+export interface RatePlansResponse {
+  ratePlans: RatePlanResponse[]
+  nextCursor: string | null
+}
+
+/** A department of a bill a charge can be added under. */
+export type ChargeDepartmentResponse = Exclude<BillDepartmentResponse, 'room' | 'tourist-tax'>
+/**
+ * GET and PUT .../accommodation/bill-settings: what a bill is worked out from.
+ * A PUT replaces them whole. `touristTax` is per person per night in minor
+ * units, `summer` for nights from 1 April to 30 September.
+ */
+export interface BillSettingsResponse {
+  roomTaxClassId: string
+  /** A department left out, or null, has no tax class and cannot be charged. */
+  departmentTaxClasses: Partial<Record<ChargeDepartmentResponse, string | null>>
+  touristTaxAccountId: string | null
+  touristTax: { summer: number; winter: number; currency: string }
+}
+
+/** GET /v1/tax-classes: the tax classes of the group's companies. Rates are whole basis points. Read by an owner only. */
+export interface TaxClassResponse {
+  id: string
+  legalEntityId: string
+  name: string
+  vatRateBp: number
+  consumptionTaxRateBp: number
+  isActive: boolean
+}
+export interface TaxClassesResponse {
+  taxClasses: TaxClassResponse[]
+  nextCursor: string | null
+}
+/** GET /v1/accounts: the ledger accounts of the group's companies. Read by an owner only. */
+export interface LedgerAccountResponse {
+  id: string
+  legalEntityId: string
+  code: string
+  name: string
+  accountType: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'
+  isPostable: boolean
+  isActive: boolean
+}
+export interface LedgerAccountsResponse {
+  accounts: LedgerAccountResponse[]
+  nextCursor: string | null
+}
+
 /** The little of a reservation that the room board shows beside a room. */
 export interface RoomHoldResponse {
   reservationId: string
