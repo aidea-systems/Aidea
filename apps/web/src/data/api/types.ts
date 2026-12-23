@@ -169,6 +169,11 @@ export interface TillReceiptResponse {
     oib: string
     premises: { code: string; name: string; address: { street: string; postalCode: string; city: string; country: string } }
   }
+  /**
+   * The business the receipt is made out to: its name, its address in one line and its OIB, as stored with
+   * the receipt. Null for a receipt to nobody in particular, which is every receipt of a counter.
+   */
+  buyer: { name: string; address: string; oib: string } | null
 }
 
 /** GET /v1/business-units/:unitId/till/trading-day. Sales are whole minor units, without tax. */

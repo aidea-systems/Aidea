@@ -131,6 +131,18 @@ const REFUSALS = {
   // Only an invoice is cancelled at the desk; the till asks for this permission there and for taking cash back.
   staff_not_permitted: 'The person logged in at the desk may not cancel invoices. Someone who may has to do it: choose "Someone else".',
   StaffMemberHasNoOib: 'An invoice must carry the OIB of whoever issues it, and this person has none on record. Add it under staff, or let a colleague take the payment.',
+  // An invoice in a company's name (ADR 0022, "A receipt with a buyer").
+  BusinessCashLimitExceeded: (answer: Record<string, unknown>) => {
+    const euros = (key: string) => {
+      const value = answer[key]
+      const amount = typeof value === 'object' && value !== null ? (value as { amount?: unknown }).amount : undefined
+      return typeof amount === 'number' ? `${(amount / 100).toFixed(2)} EUR` : undefined
+    }
+    const limit = euros('limit')
+    const total = euros('total')
+    return `A business may pay another ${limit ? `at most ${limit}` : 'only so much'} in cash for one invoice${total ? `, and this one comes to ${total}` : ''}. Nothing was taken. Take a card instead.`
+  },
+  invalid_buyer_oib: 'That is not a valid OIB: eleven digits with the right check digit. Nothing was taken.',
   TillNotSetUp: 'The till of this property is not set up: it has no ledger accounts yet.',
   TillRegisterNotUsable: 'That register cannot issue a receipt now: it, its cash register or its premises is out of use, or it has no cash account.',
   till_register_not_found: 'That register does not belong to this property.',
@@ -877,9 +889,16 @@ export const moveBillLines = async (unitId: string, reservationId: string, lineI
 export async function payGuestBill(
   unitId: string,
   reservationId: string,
-  payment: { clientRequestId: string; bill: BillNumber; method: PaymentMethod; registerId: string },
+  payment: { clientRequestId: string; bill: BillNumber; method: PaymentMethod; registerId: string; buyer?: InvoiceBuyer },
 ): Promise<{ bill: GuestBillView; payment: StayPaymentView }> {
-  const body = { clientRequestId: payment.clientRequestId, bill: payment.bill, paymentMethod: payment.method, tillRegisterId: payment.registerId }
+  const body = {
+    clientRequestId: payment.clientRequestId,
+    bill: payment.bill,
+    paymentMethod: payment.method,
+    tillRegisterId: payment.registerId,
+    // The server trims the words and takes the OIB with the spaces or the "HR" people type around it.
+    ...(payment.buyer ? { buyer: { name: payment.buyer.name, address: payment.buyer.address, oib: payment.buyer.oib } } : {}),
+  }
   const answer = await withSentences(() => asDeskOperator(unitId, (headers) => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/pay`, body, headers)), REFUSALS)
   if (!answer.invoice) throw new Error('The server took the payment and did not say which invoice it made.')
   return { bill: guestBillViewOf(answer), payment: paymentViewOf(answer.invoice) }
@@ -950,6 +969,8 @@ export interface StayInvoiceView {
    * in the lines a letter would have. As the company's records are now: nothing of it is stored with the receipt.
    */
   issuer: { name: string; oib: string; premises: { code: string; name: string; address: string[] } }
+  /** The company the invoice is made out to, as stored with it. Absent on a guest's own invoice. */
+  buyer?: InvoiceBuyer
   /** Set on the receipt that takes an invoice back: the invoice it cancels, and why. */
   cancels?: { receiptNumber: string; reason: string }
   /** Of the total: the tourist tax, which is not the hotel's revenue and carries no VAT. */
@@ -959,6 +980,17 @@ export interface StayInvoiceView {
   zki?: string
   /** The sentence that must be shown with a receipt no tax authority has seen, in the server's words. */
   notice?: string
+}
+
+/**
+ * The company an invoice is made out to: its name, its address in one line, and its OIB. Typed at the desk
+ * with the payment and stored with the receipt; nothing else keeps it. A sole trader's OIB is the person's
+ * own, so it is shown where the invoice is and nowhere else.
+ */
+export interface InvoiceBuyer {
+  name: string
+  address: string
+  oib: string
 }
 
 /** From the till's receipt to the view the invoice dialog reads. Exported for its test. */
@@ -989,6 +1021,7 @@ export function stayInvoiceViewOf(receipt: TillReceiptResponse): StayInvoiceView
         address: [receipt.issuer.premises.address.street, `${receipt.issuer.premises.address.postalCode} ${receipt.issuer.premises.address.city}`, receipt.issuer.premises.address.country],
       },
     },
+    ...(receipt.buyer ? { buyer: { name: receipt.buyer.name, address: receipt.buyer.address, oib: receipt.buyer.oib } } : {}),
     ...(receipt.kind === 'cancellation' && receipt.cancels ? { cancels: { receiptNumber: receipt.cancels.receiptNumber, reason: receipt.cancellationReason ?? '' } } : {}),
     touristTax: cents(receipt.totalPassThrough),
     ...(receipt.fiscal.jir === null ? {} : { jir: receipt.fiscal.jir }),

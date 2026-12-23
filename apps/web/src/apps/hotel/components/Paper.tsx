@@ -11,7 +11,8 @@ import { PAPER, PAPER_PAYMENT, both, paperAmount, paperDate, paperDateTime, pape
  * original, which prints nothing (decided with the user).
  *
  * What an invoice must carry is in ADR 0022, "Printing a receipt": the
- * issuer with its OIB and the premises' address, the number in three
+ * issuer with its OIB and the premises' address, the buyer with its
+ * address and OIB when the invoice is a business's, the number in three
  * parts, the time of issue, the operator, the payment method, each line,
  * what is no base for VAT apart from the taxed lines, the base and the tax
  * for each rate, the total, the ZKI and the JIR. **No QR code is printed
@@ -111,6 +112,18 @@ export function InvoicePaper({ invoice, stay }: { invoice: StayInvoiceView; stay
           </span>{' '}
           <Label words={PAPER.reason} />: {invoice.cancels.reason}
         </p>
+      ) : null}
+
+      {invoice.buyer ? (
+        // An invoice to a business names it with its address and OIB (Zakon o PDV-u, čl. 79 st. 1 t. 3).
+        <section data-slot="paper-buyer" className="mt-4">
+          <p>
+            <Label words={PAPER.buyer} />
+          </p>
+          <p className="text-[12pt] font-bold">{invoice.buyer.name}</p>
+          <p>{invoice.buyer.address}</p>
+          <p>{`OIB: ${invoice.buyer.oib}`}</p>
+        </section>
       ) : null}
 
       <StayFacts stay={stay} />

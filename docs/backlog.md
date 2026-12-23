@@ -645,7 +645,7 @@ adapter.
 
 **What it'd take.** A question on the payout ("paid to a business?"), and then a refusal or a warning above the limit. Or the supplier as a Party on the movement.
 
-**Cost of not fixing.** A venue can record a payout the law does not allow, and nothing tells it. A payout of that size from a cafe's drawer is rare.
+**Cost of not fixing.** A venue can record a payout the law does not allow, and nothing tells it. A payout of that size from a cafe's drawer is rare. (The other direction is checked since 2026-12-23: a receipt issued to a business is refused in cash above 700.00 EUR; ADR 0022, "A receipt with a buyer".)
 
 **Trigger.** Payout categories being built, or a question from an accountant.
 
@@ -903,6 +903,25 @@ adapter.
 
 ---
 
+### A company's invoice: only at a hotel's desk by card or cash, typed each time, for a Croatian OIB
+
+**Why it's here.** Since 2026-12-23 a hotel's bill can be paid in a company's name: the receipt carries the buyer's name, address and OIB, the OIB goes to fiscalization, and cash above 700.00 EUR is refused (ADR 0022, "A receipt with a buyer"; ADR 0025, "A company's invoice paid at the desk"; CLAUDE.md, the web's thirty-third piece). What was left, each on purpose:
+
+- **A company that pays by bank transfer gets nothing.** A supply to a taxable person paid by transfer is an e-invoice (eRačun; Fiscalization Act čl. 38), which only the exception for cash and card lets the till's receipt replace (čl. 39). An e-invoice needs an information intermediary, the financial core's Invoice and Payment (parked, ADR 0017), receivables, and a way to match the transfer. Such a guest leaves with "Check out without payment" and stays on the Unpaid tab.
+- **The buyer is typed with each payment.** There is no register of companies: not on the reservation, not as a Party of the financial core. A company whose people stay every week is typed every week, and two spellings of one company are two buyers.
+- **A Croatian OIB only.** A foreign company cannot be named. What is issued to one was not verified (it is outside the e-invoice; the Act says nothing else).
+- **Only a hotel's desk names a buyer.** The tablet at a counter has no screen for one, so a company that wants an invoice ("R1") for a lunch gets a plain receipt. The receipt's columns and the till's rule are ready for it; `issueSaleInTx` passes no buyer.
+- **A wrong buyer is corrected by cancelling the invoice and issuing another.** The rulebook has a correction of a recipient's OIB on a fiscalized receipt (čl. 11), which was not worked through.
+- **Not verified, for the customer's accountant:** who chooses between the receipt and the e-invoice when a company pays at the desk; whether the 700 EUR limit, worded as the payer's duty, also binds the seller who takes the cash; whether tourist tax belongs on a company's invoice; whether a company's invoice must carry more than a guest's own (the VAT Act as in force from 1 January 2027 was not read).
+
+**What it'd take.** For transfers: the e-invoice project, which opens with choosing an intermediary and reading its interface, and builds Invoice and Payment in the financial core. For the register: buyers as Parties (the financial core has them, with tax ids), offered by name on the payment form and on the reservation; a migration and a lookup through `@bi/financial-api`. For a counter: a "Račun na tvrtku" step in the till app before the payment, in Croatian, and a buyer on `IssueReceiptInput`. For foreign buyers: the accountant's answer first.
+
+**Cost of not fixing.** A hotel whose corporate guests pay by transfer, which is most of them at a business hotel, still settles those stays outside the system. Typing a company each time is slow and invites two spellings. A restaurant cannot give a company an invoice at all.
+
+**Trigger.** A hotel that invoices companies by transfer (the head of reception's answer will say how often); the first restaurant or cafe asked for an invoice in a company's name; the accountant's answers.
+
+---
+
 ### Till: a printed receipt's issuer is today's, it has no QR code, and only the reception prints
 
 **Why it's here.** Since 2026-12-23 the reception prints a guest's invoice, the receipt that takes one back and the bill preview (ADR 0022, "Printing a receipt"; CLAUDE.md, the web's thirty-second piece). What was left, each on purpose:
@@ -1132,7 +1151,7 @@ adapter.
 
 **What it'd take.** Invoices to companies (step 4); a write-off with an owner's approval, which is an accounting decision for the user's accountant; a permission for leaving unpaid, with roles.
 
-**Cost of not fixing.** A company's stay can only be settled by card or cash at the desk. A debt nobody will pay stays on the list.
+**Cost of not fixing.** A company's stay can only be settled by card or cash at the desk (since 2026-12-23 with the invoice in the company's name; see "A company's invoice: only at a hotel's desk by card or cash, typed each time, for a Croatian OIB"). A debt nobody will pay stays on the list.
 
 **Trigger.** Business guests (ADR 0025, step 4); permissions for staff with a PIN (ADR 0026, third stage).
 

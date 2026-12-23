@@ -354,6 +354,13 @@ function InvoiceDialog({ payment, reservationId, stay, canCancel, onClose }: { p
                 <p className="text-sm text-muted-foreground">{`${formatDateTime(invoice.issuedAt)} · issued by ${invoice.operatorName}`}</p>
               </div>
             </div>
+            {invoice.buyer ? (
+              <p data-slot="invoice-buyer" className="text-sm text-foreground">
+                <span className="text-muted-foreground">Invoice to </span>
+                <span className="font-semibold">{invoice.buyer.name}</span>
+                {`, ${invoice.buyer.address} · OIB ${invoice.buyer.oib}`}
+              </p>
+            ) : null}
             <table className="w-full text-sm">
               <caption className="sr-only">Lines of the invoice</caption>
               <thead>

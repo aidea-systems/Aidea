@@ -849,6 +849,7 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
       cancels: null,
       cancellationReason: null,
       issuer: { name: 'Hoteli d.o.o.', oib: '18683136487', premises: { code: 'POSL3', name: 'Hotel Dunav', address: { street: 'Šetalište 4', postalCode: '31000', city: 'Osijek', country: 'HR' } } },
+      buyer: null,
     }
     const invoice = stayInvoiceViewOf(receipt)
     expect(invoice).toEqual({
@@ -883,6 +884,11 @@ describe('a hotel\'s reservations and rooms, as the screens read them', () => {
     })
     expect(cancellation.cancels).toEqual({ receiptNumber: '7/POSL3/1', reason: 'Rung up as cash, paid by card' })
     expect(invoice).not.toHaveProperty('cancels')
+
+    // An invoice in a company's name carries it as stored; a guest's own names nobody.
+    const company = { name: 'Gradnja Osijek d.o.o.', address: 'Vukovarska 12, 31000 Osijek', oib: '12345678903' }
+    expect(stayInvoiceViewOf({ ...receipt, buyer: company }).buyer).toEqual(company)
+    expect(invoice).not.toHaveProperty('buyer')
   })
 
   it('reads the housekeeping board: a room to clean, who has it, and nothing that was not said', () => {

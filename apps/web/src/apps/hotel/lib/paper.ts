@@ -24,6 +24,7 @@ export const PAPER = {
   operator: ['Oznaka operatera', 'Operator'],
   payment: ['Način plaćanja', 'Payment method'],
   premises: ['Poslovni prostor', 'Premises'],
+  buyer: ['Kupac', 'Buyer'],
   guest: ['Gost', 'Guest'],
   room: ['Soba', 'Room'],
   stay: ['Boravak', 'Stay'],
