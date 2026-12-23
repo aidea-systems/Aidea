@@ -9,6 +9,7 @@ import {
   type NoOpenShiftError,
   type OperatorError,
   type Receipt,
+  type ReceiptIssuer,
   type ReceiptReference,
   type ReceiptWithDetails,
   type RegisterError,
@@ -18,6 +19,7 @@ import {
   isPassThroughLine,
   issueReceipt,
   listReceipts,
+  readReceiptIssuer,
 } from '@bi/till';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { encodeCursor } from '../../cursors.js';
@@ -40,7 +42,7 @@ import { TILL_BASE_PATH, type TillRouteContext, replyWithUnitError } from './con
  *   GET  .../till/receipts             newest first; businessDateFrom,
  *                                      businessDateTo, tillRegisterId,
  *                                      staffMemberId, kind, shiftId
- *   GET  .../till/receipts/:id         with lines and tax lines
+ *   GET  .../till/receipts/:id         with lines, tax lines and who issued it
  *
  * A sale is `{ tillRegisterId, paymentMethod, clientRequestId, lines:
  * [{ articleId, quantity }] }`. It carries no amounts: prices and tax
@@ -194,11 +196,19 @@ export function registerReceiptRoutes(app: FastifyInstance, ctx: TillRouteContex
     }
     const unit = guardedBusinessUnit(request);
 
-    const details = await withTenantTx(ctx.userDb, (tx) => findReceiptById(tx, unit.id, path.id));
-    if (details === null) {
+    // One read, so that the receipt and who issued it are of one moment.
+    const found = await withTenantTx(ctx.userDb, async (tx) => {
+      const details = await findReceiptById(tx, unit.id, path.id);
+      if (details === null) return null;
+      return { details, issuer: await readReceiptIssuer(tx, ctx.deps, details.receipt) };
+    });
+    if (found === null) {
       return reply.code(404).send({ error: 'receipt_not_found' });
     }
-    return reply.code(200).send(serializeReceiptWithDetails(details));
+    return reply.code(200).send({
+      ...serializeReceiptWithDetails(found.details),
+      issuer: serializeIssuer(found.issuer),
+    });
   });
 }
 
@@ -422,6 +432,29 @@ function serializeReceipt(receipt: Receipt): Record<string, unknown> {
       notice: receipt.fiscalMode === 'simulated' ? NOT_FISCALIZED_NOTICE : null,
     },
     createdAt: receipt.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Who issued a receipt, as a printed receipt says it: the company and
+ * the premises its register is in, as they are when the receipt is read
+ * (till.md, "A receipt as printed"). The company's OIB is on every
+ * receipt it hands out; nothing here is private.
+ */
+function serializeIssuer(issuer: ReceiptIssuer): Record<string, unknown> {
+  return {
+    name: issuer.name,
+    oib: issuer.oib,
+    premises: {
+      code: issuer.premises.code,
+      name: issuer.premises.name,
+      address: {
+        street: issuer.premises.address.street,
+        postalCode: issuer.premises.address.postalCode,
+        city: issuer.premises.address.city,
+        country: issuer.premises.address.country,
+      },
+    },
   };
 }
 

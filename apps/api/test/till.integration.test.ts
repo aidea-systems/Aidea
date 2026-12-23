@@ -642,7 +642,23 @@ describe('ringing up a sale over HTTP', () => {
 
     const { repeated: _repeated, ...receipt } = res.body;
     const read = await call('GET', tokenA, till(cafe, `receipts/${String(res.body.id)}`));
-    expect([read.status, read.body]).toEqual([200, receipt]);
+    // Read back, the receipt also says who issued it, for whoever prints it
+    // (ADR 0022, "Printing a receipt"): the company and its premises.
+    const { issuer, ...served } = read.body;
+    expect([read.status, served]).toEqual([200, receipt]);
+    expect(issuer).toEqual({
+      name: 'Till API Co',
+      oib: OIB_COMPANY,
+      premises: {
+        code: 'POSL1',
+        name: 'Caffe bar',
+        address: { street: 'Trg 1', postalCode: '10000', city: 'Zagreb', country: 'HR' },
+      },
+    });
+    // The answer to the sale itself and the listing do not carry it.
+    expect(res.body).not.toHaveProperty('issuer');
+    const list = await call('GET', tokenA, till(cafe, 'receipts'));
+    expect((list.body.receipts as Json[])[0]).not.toHaveProperty('issuer');
   });
 
   it('answers a repeated request with the same receipt and 200', async () => {
@@ -1203,7 +1219,9 @@ describe('cancelling a receipt over HTTP', () => {
     // The sale reads as it was issued, and now says what cancelled it.
     const original = await call('GET', tokenA, till(cafe, `receipts/${String(sale.id)}`));
     const { repeated: _repeated, ...asIssued } = sale;
-    expect(original.body).toEqual({
+    // A receipt read back also says who issued it; the rest is as it was issued.
+    const { issuer: _issuer, ...read } = original.body;
+    expect(read).toEqual({
       ...asIssued,
       cancelledByReceiptId: res.body.id,
       cancelledBy: { id: res.body.id, receiptNumber: '2/POSL1/1', issuedAt: res.body.issuedAt },
