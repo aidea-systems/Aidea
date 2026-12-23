@@ -49,7 +49,8 @@ import {
  *   POST .../accommodation/reservations/:id/bill/charges/:chargeId/remove   { reason }
  *   POST .../accommodation/reservations/:id/bill/split   { lines, bill }
  *   POST .../accommodation/reservations/:id/bill/pay
- *          { clientRequestId, bill, paymentMethod, tillRegisterId }
+ *          { clientRequestId, bill, paymentMethod, tillRegisterId,
+ *            buyer?: { name, address, oib } }
  *          header x-staff-session
  *   POST .../accommodation/reservations/:id/bill/invoices/:invoiceId/cancel
  *          { clientRequestId, reason }    header x-staff-session
@@ -226,6 +227,9 @@ export function registerBillRoutes(app: FastifyInstance, ctx: AccommodationRoute
           return reply.code(400).send({ error: 'invalid_client_request_id' });
         case 'InvalidTillRegisterId':
           return reply.code(400).send({ error: 'invalid_till_register_id', details: e.details });
+        case 'InvalidBuyerOib':
+          // The reason only: the OIB that was typed is never sent back.
+          return reply.code(400).send({ error: 'invalid_buyer_oib', reason: e.reason });
       }
     }
     const unit = guardedBusinessUnit(request);

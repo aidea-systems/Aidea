@@ -28,12 +28,18 @@ import {
   ok,
   parseAccountId,
   parseCurrency,
+  parseOib,
   parseRoomReservationId,
   parseStayChargeId,
   parseStayInvoiceId,
   parseTaxClassId,
   parseTillRegisterId,
 } from '@bi/core';
+import {
+  RECEIPT_BUYER_ADDRESS_MAX_LENGTH,
+  RECEIPT_BUYER_NAME_MAX_LENGTH,
+  type ReceiptBuyer,
+} from '@bi/till';
 import { z } from 'zod';
 
 /**
@@ -156,6 +162,17 @@ const payBodySchema = z
     paymentMethod: z.enum(INVOICE_PAYMENT_METHODS),
     // The reception's register the receipt is issued at.
     tillRegisterId: z.string(),
+    // The company the invoice is made out to, when it is not the guest's
+    // own (ADR 0022, "A receipt with a buyer"): all three or nothing.
+    buyer: z
+      .object({
+        name: z.string().trim().min(1).max(RECEIPT_BUYER_NAME_MAX_LENGTH),
+        address: z.string().trim().min(1).max(RECEIPT_BUYER_ADDRESS_MAX_LENGTH),
+        // A Croatian OIB; `parseOib` checks it.
+        oib: z.string(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -164,7 +181,14 @@ export type ParsedPayBody = {
   bill: BillNumber;
   paymentMethod: InvoicePaymentMethod;
   tillRegisterId: TillRegisterId;
+  buyer?: ReceiptBuyer;
 };
+
+/**
+ * Why a buyer's OIB was refused, without the OIB: a sole trader's is a
+ * person's own, so the answer never repeats what was typed.
+ */
+export type InvalidBuyerOibReason = 'length' | 'not_digits' | 'checksum';
 
 /** No amount is sent: what is paid is what the server works the bill out to. */
 export function parsePayBody(
@@ -174,6 +198,7 @@ export function parsePayBody(
   | InvalidBody
   | { kind: 'InvalidClientRequestId' }
   | { kind: 'InvalidTillRegisterId'; details: InvalidIdError }
+  | { kind: 'InvalidBuyerOib'; reason: InvalidBuyerOibReason }
 > {
   const shape = payBodySchema.safeParse(raw);
   if (!shape.success) return err({ kind: 'InvalidBody', issues: shape.error.issues });
@@ -181,11 +206,26 @@ export function parsePayBody(
   if (!isValidUuid(b.clientRequestId)) return err({ kind: 'InvalidClientRequestId' });
   const register = parseTillRegisterId(b.tillRegisterId);
   if (!isOk(register)) return err({ kind: 'InvalidTillRegisterId', details: register.error });
-  return ok({
+  const parsed: ParsedPayBody = {
     clientRequestId: b.clientRequestId,
     bill: b.bill,
     paymentMethod: b.paymentMethod,
     tillRegisterId: register.value,
+  };
+  if (b.buyer === undefined) return ok(parsed);
+  const oib = parseOib(b.buyer.oib);
+  if (!isOk(oib)) {
+    const reason: InvalidBuyerOibReason =
+      oib.error.kind === 'OibInvalidLength'
+        ? 'length'
+        : oib.error.kind === 'OibNonDigit'
+          ? 'not_digits'
+          : 'checksum';
+    return err({ kind: 'InvalidBuyerOib', reason });
+  }
+  return ok({
+    ...parsed,
+    buyer: { name: b.buyer.name, address: b.buyer.address, oib: oib.value },
   });
 }
 

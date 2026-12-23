@@ -367,6 +367,15 @@ export function replyWithIssueDocumentError(
     case 'ZeroTotal':
     case 'DocumentAlreadyIssued':
       return reply.code(409).send({ error: e.kind, ...e });
+    case 'BusinessCashLimitExceeded':
+      // Money is a bigint and is not spread: both go out as whole minor
+      // units beside their currency.
+      return reply.code(409).send({
+        error: e.kind,
+        kind: e.kind,
+        limit: { amount: amount(e.limit, 'limit'), currency: e.limit.currency },
+        total: { amount: amount(e.total, 'total'), currency: e.total.currency },
+      });
     case 'AccountingPeriodClosed':
       return replyWithPeriodClosed(reply, e);
     case 'LedgerRefused':
@@ -409,6 +418,12 @@ function serializeReceipt(receipt: Receipt): Record<string, unknown> {
     // Such a receipt is cancelled only through that module.
     sourceModule: receipt.sourceModule,
     sourceId: receipt.sourceId,
+    // The business the receipt was issued to, as it stands on the paper,
+    // or null. Its OIB can be a person's: it is never logged.
+    buyer:
+      receipt.buyer === null
+        ? null
+        : { name: receipt.buyer.name, address: receipt.buyer.address, oib: receipt.buyer.oib },
     clientRequestId: receipt.clientRequestId,
     transactionId: receipt.transactionId,
     // `sale`, or `cancellation` with what it cancels and why. On a sale

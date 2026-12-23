@@ -1978,6 +1978,87 @@ describe('the guest’s bill', () => {
       expect([paid.status, paid.body.balance]).toEqual([201, 0]);
       expect((await get('unpaid-stays')).body).toEqual({ stays: [] });
     });
+
+    it('makes the invoice out to a company when the payment names one, and limits its cash', async () => {
+      await countIn();
+      const id = await guestInHouse();
+      // Invented, like the OIB's owner. Typed with what people type around it.
+      const company = {
+        name: '  Gradnja Osijek d.o.o. ',
+        address: ' Vukovarska 12, 31000 Osijek',
+        oib: 'HR 12345678903',
+      };
+      const asStored = {
+        name: 'Gradnja Osijek d.o.o.',
+        address: 'Vukovarska 12, 31000 Osijek',
+        oib: '12345678903',
+      };
+
+      // A buyer is whole or not there, and its OIB is a real one.
+      const { address: _address, ...noAddress } = company;
+      for (const buyer of [noAddress, { ...company, name: ' ' }, { ...company, vatId: 'x' }]) {
+        const refused = await pay(id, payment({ buyer }));
+        expect([refused.status, refused.body.error]).toEqual([400, 'invalid_body']);
+      }
+      const wrongDigit = await pay(id, payment({ buyer: { ...company, oib: '12345678904' } }));
+      expect(wrongDigit.status).toBe(400);
+      // Why, and never what was typed: an OIB can be a person's.
+      expect(wrongDigit.body).toEqual({ error: 'invalid_buyer_oib', reason: 'checksum' });
+      const short = await pay(id, payment({ buyer: { ...company, oib: '1234567890' } }));
+      expect(short.body).toEqual({ error: 'invalid_buyer_oib', reason: 'length' });
+      const letters = await pay(id, payment({ buyer: { ...company, oib: '1234567890X' } }));
+      expect(letters.body).toEqual({ error: 'invalid_buyer_oib', reason: 'not_digits' });
+
+      // 120.66 and a bar bill of 600.00: more than one business may pay another in cash.
+      const charged = await post(`reservations/${id}/bill/charges`, {
+        clientRequestId: randomUUID(),
+        department: 'bar',
+        description: 'Reception for the site crew',
+        amount: 60000,
+      });
+      expect(charged.status).toBe(201);
+      const inCash = await pay(id, payment({ paymentMethod: 'cash', buyer: company }));
+      expect(inCash.status).toBe(409);
+      // Answered as the till answers its other refusals, with the two amounts in minor units.
+      expect(inCash.body).toEqual({
+        error: 'BusinessCashLimitExceeded',
+        kind: 'BusinessCashLimitExceeded',
+        limit: { amount: 70000, currency: 'EUR' },
+        total: { amount: 72066, currency: 'EUR' },
+      });
+      expect((await get(`reservations/${id}/bill`)).body).toMatchObject({
+        reservation: { status: 'in-house' },
+        invoices: [],
+      });
+
+      // By card it is issued, with the company on the receipt as the receipt will print it.
+      const paid = await pay(id, payment({ paymentMethod: 'card', buyer: company }));
+      expect([paid.status, paid.body.balance]).toEqual([201, 0]);
+      const invoice = paid.body.invoice as Json;
+      const receipt = await call('GET', tokenA, till(`receipts/${String(invoice.receiptId)}`));
+      expect(receipt.body).toMatchObject({ total: 72066, buyer: asStored });
+
+      // The receipt that takes it back names the company too; a guest's own invoice names nobody.
+      const cancelled = await call(
+        'POST',
+        tokenA,
+        rooms(hotel, `reservations/${id}/bill/invoices/${String(invoice.id)}/cancel`),
+        { clientRequestId: randomUUID(), reason: 'The guest pays it' },
+        session,
+      );
+      expect(cancelled.status).toBe(201);
+      const cancellation = (cancelled.body.invoice as Json).cancellation as Json;
+      const taking = await call('GET', tokenA, till(`receipts/${String(cancellation.receiptId)}`));
+      expect(taking.body).toMatchObject({ kind: 'cancellation', total: -72066, buyer: asStored });
+      const own = await pay(id, payment({ paymentMethod: 'cash' }));
+      expect(own.status).toBe(201);
+      const ownReceipt = await call(
+        'GET',
+        tokenA,
+        till(`receipts/${String((own.body.invoice as Json).receiptId)}`),
+      );
+      expect(ownReceipt.body).toMatchObject({ total: 72066, buyer: null });
+    });
   });
 });
 
