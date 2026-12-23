@@ -217,3 +217,12 @@ Decision 2 said that a role's id is the frontend's, with one exception, `till-de
 
 `faults.report` is also held by the managers, the front office and housekeeping.
 
+## Amendment, 2026-12-23: two permissions for lost and found
+
+Lost and found (ADR 0024, "Lost and found") asks two permissions, both at the venue.
+
+- **`found-items.report`** (operational data): say that something was found. Held by everyone who holds `faults.report`: the owner, the managers, the front office, housekeeping and maintenance. The answer says that the item is registered and names no stay.
+- **`found-items.manage`** (guest-personal data): read the list, correct an item and end it. Held by the owner, the managers and the front office. It is guest data because an item names the stay that last left its room, and its ending can name who collected it. So housekeeping and maintenance, whose roles may see no guest data, cannot hold it, which `validateRoles` checks at import.
+
+One permission covers reading and ending because nobody is meant to read the list who may not act on it: the person who finds a thing hands it in, and the person who answers the phone gives it back.
+

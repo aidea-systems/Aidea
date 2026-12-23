@@ -161,7 +161,7 @@ Every change is made by whoever is signed in, and their user id is kept on the t
 
 ### Left out
 
-Checklists and Room standards; what a clean used, and Linen; lost and found; maintenance faults; stayover cleans. ("My rooms" came on 2026-12-15.) Each has its own data to decide first.
+Checklists and Room standards; what a clean used, and Linen; lost and found; maintenance faults; stayover cleans. ("My rooms" came on 2026-12-15, faults on 2026-12-18 as tasks of another module, lost and found on 2026-12-23, below.) Each has its own data to decide first.
 
 ### Locks
 
@@ -231,3 +231,53 @@ eVisitor's report of arrival carries the planned departure, and a correction is 
 
 "Change dates", which reads "Extend or shorten stay" for a guest in the house, and "Edit guest", both in a reservation's drawer.
 
+## Lost and found (2026-12-23)
+
+The frontend's Housekeeping has a "Lost and found" tab and a "Found an item" button for a room attendant. Approved by the user on 2026-12-23, with four things the frontend does not have.
+
+### What the law says
+
+Read on 2026-12-23 in the Property Act (Zakon o vlasništvu i drugim stvarnim pravima), consolidated text NN 81/2015, čl. 134 to 139 and 392. **Whether those articles were amended after 2015 was not checked.**
+
+- A lost thing stays its owner's. The finder "ju je ... dužan bez odgode predati onomu tko ju je izgubio, odnosno vlasniku stvari", when that person can be told from the thing or the circumstances and is not hard to reach (čl. 134 st. 1).
+- Otherwise the finder hands it without delay to the nearest lost property office ("nalazni ured"), in person or through the person on whose premises it was found, who hands it over in the finder's name. A thing of negligible value is the one exception (čl. 134 st. 2). Until such offices are set up, police stations do their work (čl. 392 st. 2).
+- The office keeps the thing; one that spoils or costs more to keep than it is worth is sold at auction, by the office (čl. 135). The owner has a year from the notice to claim it, and pays the costs and the finder's reward of 10 % (čl. 136, 137); after the year it goes to the finder in possession, not in ownership (čl. 138, 139).
+- **Nothing in these articles is about a hotel.** They do not make whoever runs the premises the keeper, and they give nobody but the office a way to sell or dispose of a thing.
+
+**Not read:** the Obligations Act on a hotelkeeper's liability for what guests bring; the Hospitality Act; how long such a list, which can name a person, may be kept.
+
+What follows for the model: the first duty is to give the thing back to whoever lost it, and a hotel is the rare finder who can usually tell who that is, because it knows who stayed in the room. A thing whose owner cannot be reached goes to the police. Throwing something away is for things of no value. A hotel that keeps things for some months by its own house rules does so by custom; this module records what was done and sets no period.
+
+### A found item is a record, and it ends once
+
+What was found, in a room or in a public area, when, by whom, and where it is kept. It is `stored` until it ends in one of three ways: `returned` to its owner, `handed-over` to the police, or `disposed`. **`handed-over` is ours** (decided with the user): the frontend has `stored`, `returned` and `disposed`, and the law's own path for a thing nobody claims is none of those.
+
+Ending is final and nothing is deleted. A record that has ended does not change, for anyone; the database refuses.
+
+### Ending says to whom, or how (decided with the user)
+
+The frontend ends an item with one click and records nothing. Here returning and handing over take a short note: who collected it or how it was sent, which police station took it. Disposing may take one. A hotel that is later told "I never got it" has something to answer with.
+
+The note can name a person. It is personal data, like a guest's name: never logged, repeated by no error, and read only by whoever may see guests.
+
+### The stay that last left the room (decided with the user)
+
+An item found in a room is linked, when it is registered, to **the stay that last left that room**: the guest who last checked out of it, or a guest in the house who was moved out of it since. (A moved guest's reservation holds the new room, so the cleaning task written for the room they left is what names them; the later of the two counts.) It is a fact about the room, not a verdict about the thing: something found under a bed may be older than the last guest, and the screens say "last stay in the room", never "owner".
+
+It is stored with the item and not worked out later, because a room's last stay changes with every departure. An item found in a public area names no stay.
+
+The link is what lets the reception act on čl. 134 st. 1: the item's line opens the stay, where the guest's phone and e-mail are, and a stay's own record lists what was found after it, so a guest who phones is found by name and the answer is on the screen.
+
+Housekeeping never sees the stay. Whoever registers an item is told that it is registered and nothing more.
+
+### What can be corrected
+
+The description and where the item is kept, while it is kept (ours; the frontend's record cannot be changed). Things are moved from a trolley to an office to a safe. Where it was found, when and by whom are fixed.
+
+### Who
+
+Registering is for everyone who can report a fault: an attendant, a technician, the reception, whoever runs the hotel. Reading the list, correcting and ending an item are for the reception and whoever runs the hotel (ADR 0026, amendment of 2026-12-23). **The reception has the list** (decided with the user), which in the frontend only housekeeping's supervisors have: it is the reception that answers the phone.
+
+### Left out
+
+A photo; valuables logged apart, with a safe; what posting an item cost and who paid; a reminder that something has been kept long; found things at a restaurant or a cafe (this is accommodation's, because a room and a stay are); how long records are kept; the finder's reward, which a hotel's staff do not claim from a guest.

@@ -24,6 +24,7 @@ It is a capability, not a kind of business: a hotel, a guest house and rooms abo
 - **StayCharge** - something added to a stay's bill by hand: a minibar, a laundry.
 - **StayInvoice** - which receipt of the till a bill of a stay became when it was paid.
 - **StayGuest** - one person of a stay, with the particulars the law asks a hotel to record and report.
+- **FoundItem** - something a guest left behind: where it was found, where it is kept, and how it ended.
 
 ## Decisions that shape the model (2026-12-10)
 
@@ -131,6 +132,44 @@ Setting a room's cleaning state by hand (`setRoomHousekeepingStatus`) goes the s
 A guest's name is not on the board.
 
 **Someone's own rooms** (`readMyHousekeepingTasks`, ADR 0026, decision 17): of the board's tasks, those given to one staff member that are still to do, and those of theirs finished today by the venue's date. Each as the board shows it. `startHousekeepingTask` and `completeHousekeepingTask` take an optional `assignedTo`: given, a task that is not given to that staff member is `HousekeepingTaskNotFound`. Which staff member a signed-in user is, accommodation does not know; the API says.
+
+## FoundItem
+
+**Purpose.** Something found at the venue that is not the venue's: what it is, where it was found, where it is kept, and how it ended (ADR 0024, "Lost and found", with what the Property Act says a finder must do).
+
+**Fields.**
+
+- `id`, `tenant_id`, `business_unit_id`.
+- `description` - what was found, 1 to 200 characters.
+- `room_id` - the room it was found in. Empty for a public area.
+- `reservation_id` - **the stay that last left that room** when the item was registered. Set by the module, never by a caller; empty for a public area and for a room no stay has left.
+- `storage` - where it is kept, 1 to 100 characters.
+- `status` - `stored`, `returned`, `handed-over` (to the police) or `disposed`.
+- `found_at`, `found_by` - when it was registered, by the module's clock, and which signed-in user registered it.
+- `closed_at`, `closed_by`, `closing_note` - when and by whom it ended, and to whom it went or how, at most 300 characters.
+- `client_request_id`, `created_at`, `updated_at`.
+
+No `is_active`: an item has a status and is never deleted, like a Period (ADR 0015).
+
+**Invariants.**
+
+- An item is `stored` exactly while it has no `closed_at`. **It ends once**: an item that has ended never changes again, which a trigger holds for everyone.
+- An item that was `returned` or `handed-over` says to whom or how. A `disposed` one may.
+- A stay is named only for an item found in a room. The room and the stay are of the item's own business unit.
+- Where it was found, when, by whom and the stay it names never change. The description and the storage change while it is `stored`.
+- **A closing note can name a person, and a description can** ("passport of ..."): personal data. Never logged; no error repeats either.
+
+**What can be done with an item.**
+
+- `registerFoundItem` - the description, where it is kept, and optionally a room of the venue (one out of use too). Safe to repeat by `clientRequestId`, also for two copies that race. The venue must be active. The module looks up the stay that last left the room: the guest who last checked out of it, or one moved out of it since, whom the cleaning task written for that room names; the later of the two.
+- `updateFoundItem` - the description, the storage, or both (ADR 0013), while it is `stored` (`FoundItemClosed` otherwise). Nothing given changes nothing.
+- `closeFoundItem` - `returned`, `handed-over` or `disposed`, with a note that the first two require (`ClosingNoteRequired`). An item that already ended the same way is answered as it is; one that ended another way is `FoundItemClosed`.
+
+Every change takes the item's row.
+
+**What can be read** (`listFoundItems`): every item still kept, whatever its age, and those that ended in the last 90 days, the newest found first; or every item that names one stay, whatever its age. Each with its room's number and its stay's number and check-out. Not paged: what is kept is what nobody has collected yet, and the rest is bounded by the 90 days.
+
+**Whoever registers an item is answered without the stay.** The list is for readers who may see guests.
 
 ## Room nights
 
@@ -598,6 +637,7 @@ Under `/v1/business-units/:unitId/accommodation/`, behind the module guard.
 - `POST rooms/:id/housekeeping-status` with `status`; `POST rooms/:id/out-of-order` with `reason`; `POST rooms/:id/return-to-service`.
 - `GET front-desk`.
 - `GET housekeeping` - the board. `POST housekeeping/tasks/:id/assign` with `staffMemberId` (or `null`); `POST housekeeping/tasks/:id/start`; `POST housekeeping/tasks/:id/complete` with an optional `issue`; `POST housekeeping/tasks/:id/inspect`.
+- `POST found-items` with `clientRequestId`, `description`, `storage` and optionally `roomId` (201 new, 200 repeated; the answer names no stay). `GET found-items`, or `GET found-items?reservationId=` for one stay's. `PATCH found-items/:id` with `description`, `storage` or both. `POST found-items/:id/close` with `outcome` (`returned`, `handed-over`, `disposed`) and `note`. 409 `FoundItemClosed`, 400 `ClosingNoteRequired`.
 - `GET reservations?from=&to=&status=`, `GET reservations/:id`, `POST reservations`. `GET reservations?search=` finds any stay (above): it takes no dates and no status (400 `invalid_query`, `reason: search_takes_no_filters`), and fewer than two characters are refused (400 `invalid_query`).
 - `POST reservations/:id/{confirm,cancel,no-show}` with an optional `note`.
 - `POST reservations/:id/check-in` with an optional `roomId` and `note`; `POST reservations/:id/check-out` with an optional `note`.
@@ -624,7 +664,7 @@ A price is `{ "amount": 11800, "currency": "EUR" }`, in minor units. Dates are `
 - A guest who joins a stay later or leaves it earlier than the others: every guest's arrival and departure are the stay's.
 - A fee for a cancellation, a no-show or an early departure. Charges that arrive from a restaurant's or a bar's own till.
 - Reading a document with a scanner or a camera. Proof of an exemption.
-- Housekeeping, room standards, linen, lost property.
+- The rest of housekeeping: cleans of occupied rooms, room standards, linen. For lost property: a photo, valuables logged apart, a reminder for what has been kept long, how long records are kept.
 - Changing the room type or the rate plan of a reservation. A different price for nights added to a stay. A stay split across two rooms. Offering other free rooms when a guest in the house cannot stay on in theirs.
 - A record of when a room was out of order, and of who cleaned it when.
 - A room move written into the reservation's history.
