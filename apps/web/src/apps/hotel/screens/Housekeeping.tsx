@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { ArrowLeft, CircleCheck, Play, SprayCan, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, CircleCheck, PackageSearch, Play, SprayCan, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -26,6 +26,7 @@ import {
 import { ModuleTabs, Panel, SelectField, actionMessage, countOf, define, loadError, percentOrDash, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
 import { ReportIssue } from '../components/Faults'
+import { FoundItemDialog, LostFound } from '../components/LostFound'
 
 import { ROOM_STATUS, TASK_STATUS, TASK_STATUSES, TASK_TYPE } from '../lib/labels'
 
@@ -55,7 +56,7 @@ export function Housekeeping() {
  * - Every clean is a departure clean. How often an occupied room is cleaned
  *   is the hotel's own rule, and it is not decided yet.
  * - No checklist, no room standard and no consumables: the task's drawer has
- *   no tabs. No lost and found, and no "Register a found item".
+ *   no tabs.
  * - The board can also start a room and mark it as cleaned: two buttons the
  *   original's board does not have, because there only the attendant presses
  *   them. Here an attendant without a sign-in has nobody else to do it.
@@ -66,7 +67,7 @@ export function Housekeeping() {
  * drawer finishes it here too.
  */
 function SupervisorBoard() {
-  const { unitId, unitName, labelOf } = useUnit()
+  const { unitId, unitName, labelOf, may } = useUnit()
   const [recordId, setRecord] = useRecordParam()
   const [floor, setFloor] = useState(ALL)
   const [attendant, setAttendant] = useState(ALL)
@@ -198,6 +199,7 @@ function SupervisorBoard() {
             ),
           },
           { id: 'attendants', label: 'Attendants', count: board.data ? staff.length : undefined, content: <Workload board={board} /> },
+          { id: 'lost-found', label: 'Lost and found', content: <LostFound canEdit={may('edit', 'housekeeping')} /> },
         ]}
       />
 
@@ -362,16 +364,19 @@ function Workload({ board }: { board: UseQueryResult<HousekeepingBoardView> }) {
  * checklist and no consumables, so a room is started and then marked as
  * cleaned, with a line for anything the clean found. "Report an issue" is
  * as built: a fault in the room goes to maintenance (ADR 0028, "Faults").
- * No "Found an item" (no lost and found). Every clean is a departure clean.
+ * "Found an item" is as built too, and offers her own rooms of today: she may
+ * not read every room of the property. Every clean is a departure clean.
  */
 function MyRooms() {
   const { unitId, unitName } = useUnit()
   const [taskId, setTask] = useRecordParam('task')
+  const [finding, setFinding] = useState(false)
   const rooms = useQuery({ queryKey: ['unit', unitId, 'housekeeping', 'mine'], queryFn: () => getMyRooms(unitId) })
   const mine = rooms.data?.tasks ?? []
   const open = mine.filter(isOpen)
   const finished = mine.filter((task) => !isOpen(task))
   const task = mine.find((entry) => entry.id === taskId)
+  const places = [...new Map(mine.map((entry) => [entry.roomId, { id: entry.roomId, number: entry.roomNumber }])).values()]
   const day = rooms.data?.date ?? demoNow()
   const who = rooms.data?.staffMember
 
@@ -428,6 +433,11 @@ function MyRooms() {
           </ul>
         </Panel>
       ) : null}
+      <Button variant="outline" onClick={() => setFinding(true)} className="h-11 w-full">
+        <PackageSearch aria-hidden />
+        Found an item
+      </Button>
+      <FoundItemDialog open={finding} onOpenChange={setFinding} rooms={places} />
     </div>
   )
 }
@@ -461,6 +471,7 @@ function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: Ho
   const queryClient = useQueryClient()
   const [issue, setIssue] = useState('')
   const [reporting, setReporting] = useState(false)
+  const [finding, setFinding] = useState(false)
   // A fault is a task for maintenance: reported only where tasks are switched on for the property.
   const canReport = linkTo('tasks') !== null
   // The room's state moves with the task: Rooms and the front desk read it again too.
@@ -474,6 +485,18 @@ function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: Ho
     },
     onError: (error) => toast.error(actionMessage(error)),
   })
+
+  const place = { id: task.roomId, number: task.roomNumber }
+  // A thing is also found once the room is finished, so the button stands on both views of it.
+  const found = (
+    <>
+      <Button variant="outline" onClick={() => setFinding(true)} className="h-11 w-full">
+        <PackageSearch aria-hidden />
+        Found an item
+      </Button>
+      <FoundItemDialog open={finding} onOpenChange={setFinding} roomId={task.roomId} rooms={[place]} />
+    </>
+  )
 
   if (!isOpen(task)) {
     return (
@@ -492,6 +515,7 @@ function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: Ho
             Back to my rooms
           </Button>
         )}
+        {found}
       </div>
     )
   }
@@ -536,6 +560,7 @@ function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: Ho
           <ReportIssue room={{ id: task.roomId, number: task.roomNumber }} open={reporting} cleaning onOpenChange={setReporting} onReported={(title) => setIssue((written) => written || title)} />
         </>
       ) : null}
+      {found}
     </div>
   )
 }

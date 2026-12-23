@@ -5,6 +5,7 @@ import type { GuestBillResponse, HandoverNoteResponse, MeResponse, ModuleStatesR
 import { asDeskOperator, forgetDeskOperators } from './desk'
 import { disabledModulesOf, hasServerSwitch } from './entitlements'
 import { withSentences } from './errors'
+import { foundItemViewOf } from './found-items'
 import { groupPerformanceOf, groupPeriods } from './group'
 import { bookingOptionsViewOf, frontDeskViewOf, guestBillViewOf, guestOptionsViewOf, hotelRevenueViewOf, hotelTodayViewOf, housekeepingBoardViewOf, nightlyRateOf, reservationViewOf, roomDetailViewOf, roomViewsOf, stayGuestsViewOf, stayInvoiceViewOf } from './hotel'
 import { adjustmentLabel, basisPointsOf, billSetupViewOf, hotelSetupViewOf, minorUnitsOf, taxRatesLabel } from './hotel-setup'
@@ -1414,5 +1415,23 @@ describe("a hotel's setup, as whoever runs it reads it", () => {
     expect(setup.settings).toBeNull()
     expect(setup.currency).toBeNull()
     expect(setup.departments).toHaveLength(5)
+  })
+})
+
+describe('lost and found', () => {
+  it('reads an item with the stay that last left its room, and leaves out what is not there', () => {
+    const kept = {
+      id: 'item-1', description: 'Phone charger', roomId: 'room-1', roomNumber: '101', storage: 'Reception', status: 'stored' as const, foundAt: '2026-12-23T10:00:00.000Z',
+      foundBy: 'user-1', foundByName: 'Jasna', lastStay: { reservationId: 'res-1', code: 'R-00369', checkedOutAt: '2026-12-23T08:00:00.000Z' }, closing: null,
+    }
+    expect(foundItemViewOf(kept)).toEqual({
+      id: 'item-1', description: 'Phone charger', foundAt: new Date('2026-12-23T10:00:00.000Z'), roomNumber: '101', finder: 'Jasna', storage: 'Reception', status: 'stored',
+      lastStay: { reservationId: 'res-1', code: 'R-00369', checkedOutAt: new Date('2026-12-23T08:00:00.000Z') },
+    })
+    // A public area, found by the seed, ended by someone nobody has named.
+    const ended = foundItemViewOf({ ...kept, roomId: null, roomNumber: null, lastStay: null, foundBy: '00000000-0000-0000-0000-000000000001', foundByName: null, status: 'handed-over', closing: { at: '2026-12-24T10:00:00.000Z', by: 'user-2', byName: null, note: 'First station' } })
+    expect(ended).toMatchObject({ finder: 'Sample data', status: 'handed-over', closed: { at: new Date('2026-12-24T10:00:00.000Z'), by: 'A colleague', note: 'First station' } })
+    expect(ended).not.toHaveProperty('roomNumber')
+    expect(ended).not.toHaveProperty('lastStay')
   })
 })

@@ -343,7 +343,7 @@ export async function listMaintenanceRooms(unitId: string): Promise<{ id: string
 
 /** Who the seed writes as (`SYSTEM_ACTOR_ID` in packages/core). */
 const SYSTEM_USER = '00000000-0000-0000-0000-000000000001'
-const nameOfWriter = (id: string, name: string | null): string => name ?? (id === SYSTEM_USER ? 'Sample data' : 'A colleague')
+export const nameOfWriter = (id: string, name: string | null): string => name ?? (id === SYSTEM_USER ? 'Sample data' : 'A colleague')
 
 export interface HandoverView {
   id: string

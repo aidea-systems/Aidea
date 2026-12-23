@@ -16,6 +16,7 @@ import { ModuleTabs, actionMessage, countOf, loadError, statusOf, statusOfAll, u
 import { ChangeDatesDialog, ChangeRoomTypeDialog, EditGuestDialog } from '../components/ChangeStay'
 import { FindStay } from '../components/FindStay'
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
+import { StayFoundItems } from '../components/LostFound'
 import { Requests } from '../components/Requests'
 import { StayGuests } from '../components/StayGuests'
 import { DATE_PARAM, RESERVATION_PATH, RESERVATION_STATUS, RESERVATION_STATUSES, RESERVATION_TRANSITIONS, ROOM_STATUS, dayLabel, guestsOf } from '../lib/labels'
@@ -382,6 +383,8 @@ function ReservationDrawer({ reservationId, onClose, onCheckIn, onCheckOut }: { 
             {reservation.status === 'cancelled' || reservation.status === 'no-show' ? null : (
               <Requests room={{ id: reservation.roomId, number: reservation.roomNumber }} reservationId={reservation.id} canAsk={holdsRoom} />
             )}
+            {/* Not in the original: what was found in the room after the guest left it. */}
+            {reservation.status === 'in-house' || reservation.status === 'checked-out' ? <StayFoundItems reservationId={reservation.id} /> : null}
             {/* Not in the original: who actually stays, for the report the law asks and the tourist tax per person. */}
             {reservation.status === 'cancelled' || reservation.status === 'no-show' ? null : <StayGuests reservationId={reservation.id} canEdit={canEdit} />}
           </div>

@@ -1193,15 +1193,27 @@ adapter.
 
 ---
 
-### Accommodation: a clean has no checklist, uses nothing, and finds nothing but a note
+### Accommodation: lost and found has no photo, no period, and the hotel's venues only
 
-**Why it's here.** Left out of the first step of housekeeping on 2026-12-14. The frontend's task has a checklist (Tasks and checklists), a room standard and what the clean used (Room standards, Linen, inventory), and beside the board a lost-and-found register and maintenance faults. Here a finished clean carries an optional note and nothing else; a note is not a maintenance request and nobody is told of it. Since 2026-12-18 a housekeeper can report a fault from the room being cleaned ("Report an issue"), which is a task for maintenance; the note itself is still only a note.
+**Why it's here.** Built on 2026-12-23 (ADR 0024, "Lost and found"). Left out on purpose: a photo; valuables logged apart, with a safe and two people; what posting an item cost and who paid; a reminder that something has been kept long; found things at a restaurant or a cafe, which have no rooms and no stays. Nothing says how long a record is kept, although its description and its closing note can name a person. The Property Act was read in the 2015 consolidated text only.
 
-**What it'd take.** Each has its own data to decide first: checklists are a shared module of the frontend; consumables need an inventory; maintenance is a module of its own. Lost and found is self-contained and small.
+**What it'd take.** A photo needs file storage, which nothing here uses yet. A reminder needs the hotel's own period; then it is one more kind of exception. Lost property elsewhere means a table that knows no rooms, probably beside `tasks`. Erasure belongs with the guests' own (ADR 0027).
+
+**Cost of not fixing.** Items can sit for years with nobody told. The status filter and the date show them to whoever looks.
+
+**Trigger.** The head of reception's answers: how long things are kept, who decides on disposal, whether valuables are logged apart, whether items are posted.
+
+---
+
+### Accommodation: a clean has no checklist and uses nothing
+
+**Why it's here.** Left out of the first step of housekeeping on 2026-12-14. The frontend's task has a checklist (Tasks and checklists), a room standard and what the clean used (Room standards, Linen, inventory), and beside the board maintenance faults. (Its lost-and-found register was built on 2026-12-23.) Here a finished clean carries an optional note and nothing else; a note is not a maintenance request and nobody is told of it. Since 2026-12-18 a housekeeper can report a fault from the room being cleaned ("Report an issue"), which is a task for maintenance; the note itself is still only a note.
+
+**What it'd take.** Each has its own data to decide first: checklists are a shared module of the frontend; consumables need an inventory; maintenance is a module of its own.
 
 **Cost of not fixing.** A broken lamp written into a clean's note, and not reported as an issue, is a line in the task's drawer. Nothing counts what cleaning uses.
 
-**Trigger.** The frontend's Tasks and checklists, Inventory or Maintenance; or a hotel that asks for lost and found.
+**Trigger.** The frontend's Tasks and checklists, Inventory or Maintenance.
 
 ---
 

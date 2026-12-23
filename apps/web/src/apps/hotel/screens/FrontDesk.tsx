@@ -7,9 +7,10 @@ import { Link } from 'react-router'
 import { demoNow, formatDate, formatDateTime, formatDayMonth, formatMoney, formatNumber, formatPercent } from '@/core/format'
 import { DataTable, KpiCard, PageHeader, StatusChip, type DataTableColumn } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
-import { getFrontDesk, listHandovers, listStaysToRegister, listUnpaidStays, unreadHandoversOf, type HotelReservationView, type StayToRegisterView, type UnpaidStayView } from '@/data/repositories'
+import { getFrontDesk, listFoundItems, listHandovers, listStaysToRegister, listUnpaidStays, unreadHandoversOf, type HotelReservationView, type StayToRegisterView, type UnpaidStayView } from '@/data/repositories'
 import { ModuleTabs, countOf, define, loadError, statusOf, useRecordParam, useUnit } from '@/modules/shared'
 
+import { LostFound } from '../components/LostFound'
 import { CheckInDialog, CheckOutDialog, NewReservationDialog } from '../components/StayDialogs'
 import { RESERVATION_STATUS, guestsOf } from '../lib/labels'
 
@@ -34,6 +35,10 @@ const HANDOVER_REFRESH_MS = 10_000
  * can be cancelled. Such a stay is listed here until it is invoiced, so that
  * it is not forgotten.
  *
+ * Added: the Lost and found tab, which in the original only housekeeping's
+ * supervisors have. The reception answers the phone (ADR 0024, "Lost and
+ * found").
+ *
  * A guest who was due on an earlier day and has not come stays among the
  * arrivals, and one who has stayed past the departure date stays among the
  * departures, until someone at the desk says otherwise.
@@ -51,6 +56,8 @@ export function FrontDesk() {
   const desk = useQuery({ queryKey: ['unit', unitId, 'front-desk'], queryFn: () => getFrontDesk(unitId) })
   const unpaid = useQuery({ queryKey: ['unit', unitId, 'unpaid-stays'], queryFn: () => listUnpaidStays(unitId) })
   const toRegister = useQuery({ queryKey: ['unit', unitId, 'stays-to-register'], queryFn: () => listStaysToRegister(unitId) })
+  // The same read as the tab's own list.
+  const foundItems = useQuery({ queryKey: ['unit', unitId, 'found-items'], queryFn: () => listFoundItems(unitId) })
   // Only for a reader who has Tasks, where the notes are, and only where tasks are switched on.
   const handoverHref = linkTo('tasks', { tab: 'handover' })
   const handovers = useQuery({ queryKey: ['unit', unitId, 'handovers'], queryFn: () => listHandovers(unitId), enabled: handoverHref !== null, refetchInterval: HANDOVER_REFRESH_MS })
@@ -390,6 +397,7 @@ export function FrontDesk() {
               />
             ),
           },
+          { id: 'lost-found', label: 'Lost and found', count: foundItems.data?.filter((item) => item.status === 'stored').length, content: <LostFound canEdit={canEdit} /> },
         ]}
       />
 

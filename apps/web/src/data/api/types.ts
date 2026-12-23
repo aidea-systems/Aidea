@@ -634,6 +634,27 @@ export interface MyHousekeepingResponse {
   tasks: HousekeepingTaskResponse[]
 }
 
+/** POST .../accommodation/found-items: what whoever registered an item is told. It names no stay. */
+export interface RegisteredFoundItemResponse {
+  id: string
+  description: string
+  /** Null for a public area. */
+  roomId: string | null
+  roomNumber: string | null
+  storage: string
+  status: 'stored' | 'returned' | 'handed-over' | 'disposed'
+  foundAt: string
+}
+
+/** An item of GET .../accommodation/found-items, for a reader who may see guests. A description and a note can name a person. */
+export interface FoundItemResponse extends RegisteredFoundItemResponse {
+  foundBy: string
+  foundByName: string | null
+  /** The stay that last left the room. `checkedOutAt` is null for a guest who was moved to another room. */
+  lastStay: { reservationId: string; code: string; checkedOutAt: string | null } | null
+  closing: { at: string; by: string; byName: string | null; note: string | null } | null
+}
+
 /** One guest of a stay, as the API reads them back. Personal data: shown at the reception, kept nowhere else. */
 export interface StayGuestResponse {
   id: string
