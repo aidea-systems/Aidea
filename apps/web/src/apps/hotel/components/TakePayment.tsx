@@ -8,6 +8,7 @@ import { Button } from '@/design/ui/button'
 import { Checkbox } from '@/design/ui/checkbox'
 import { Input } from '@/design/ui/input'
 import {
+  BillChangedError,
   listDeskRegisters,
   payGuestBill,
   type BillNumber,
@@ -59,6 +60,8 @@ export function TakePayment({ bill, onPaid }: { bill: GuestBillView; onPaid: (do
   const [toCompany, setToCompany] = useState(false)
   const [company, setCompany] = useState({ name: '', address: '', oib: '' })
   const [oibLeft, setOibLeft] = useState(false)
+  // What the server said a bill comes to when it was not what is shown: asked again with that, once the guest was told.
+  const [corrected, setCorrected] = useState<Partial<Record<BillNumber, number>>>({})
   // One id for every attempt to pay this bill from this form: a second tap, or a retry after a dropped connection, is the same payment.
   const requestIds = useRef<Partial<Record<BillNumber, string>>>({})
 
@@ -77,6 +80,7 @@ export function TakePayment({ bill, onPaid }: { bill: GuestBillView; onPaid: (do
         bill: part.bill,
         method,
         registerId: register.id,
+        expected: corrected[part.bill] ?? part.balance,
         ...(toCompany ? { buyer: { name: company.name.trim(), address: company.address.trim(), oib: company.oib.trim() } } : {}),
       })
       // The bill, the front desk, the rooms: the stay may have ended with this.
@@ -91,6 +95,7 @@ export function TakePayment({ bill, onPaid }: { bill: GuestBillView; onPaid: (do
       onPaid(done)
     },
     onError: (error) => {
+      if (error instanceof BillChangedError && part) setCorrected((was) => ({ ...was, [part.bill]: error.total }))
       desk.clearPin()
       toast.error(actionMessage(error))
     },
@@ -100,6 +105,7 @@ export function TakePayment({ bill, onPaid }: { bill: GuestBillView; onPaid: (do
   if (!part) return null
   const oibWrong = company.oib.trim() === '' ? null : oibProblem(company.oib)
   const companyReady = !toCompany || (company.name.trim() !== '' && company.address.trim() !== '' && company.oib.trim() !== '' && oibWrong === null)
+  const total = corrected[part.bill] ?? part.balance
   const ready = register !== undefined && desk.ready && companyReady
 
   return (
@@ -169,9 +175,14 @@ export function TakePayment({ bill, onPaid }: { bill: GuestBillView; onPaid: (do
           This property has no register an invoice can be issued at. One is attached in the till's settings.
         </p>
       ) : null}
+      {corrected[part.bill] !== undefined ? (
+        <p role="alert" data-slot="bill-changed" className="rounded-md border border-warn bg-warn-soft px-3 py-2 text-sm text-foreground">
+          {`The bill comes to ${formatMoney(total)}, not ${formatMoney(part.balance)}: something was recorded meanwhile, or the guest leaves before the last night booked. Nothing was taken yet. Tell the guest the new amount.`}
+        </p>
+      ) : null}
       <Button onClick={() => pay.mutate()} disabled={!ready || pay.isPending} data-slot="pay" className="max-md:h-11">
         {pay.isPending ? <LoaderCircle className="animate-spin" aria-hidden /> : null}
-        {`Take ${formatMoney(part.balance)}${inHouse ? ' and check out' : ''}`}
+        {`Take ${formatMoney(total)}${inHouse ? ' and check out' : ''}`}
       </Button>
       <p className="text-sm text-muted-foreground">
         {`The invoice is a receipt of the till${register ? `, issued at ${register.label}` : ''}. Its drawer must be counted in at the till first.${inHouse ? ' Taking the payment ends the stay.' : ''}`}

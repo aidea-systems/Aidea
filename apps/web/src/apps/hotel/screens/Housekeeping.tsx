@@ -27,6 +27,7 @@ import { ModuleTabs, Panel, SelectField, actionMessage, countOf, define, loadErr
 
 import { ReportIssue } from '../components/Faults'
 import { FoundItemDialog, LostFound } from '../components/LostFound'
+import { MinibarButton, MinibarRound } from '../components/Minibar'
 
 import { ROOM_STATUS, TASK_STATUS, TASK_STATUSES, TASK_TYPE } from '../lib/labels'
 
@@ -365,7 +366,8 @@ function Workload({ board }: { board: UseQueryResult<HousekeepingBoardView> }) {
  * cleaned, with a line for anything the clean found. "Report an issue" is
  * as built: a fault in the room goes to maintenance (ADR 0028, "Faults").
  * "Found an item" is as built too, and offers her own rooms of today: she may
- * not read every room of the property. Every clean is a departure clean.
+ * not read every room of the property. Added: the minibars of the rooms
+ * leaving today, and "Minibar" in a room being cleaned (ADR 0025). Every clean is a departure clean.
  */
 function MyRooms() {
   const { unitId, unitName } = useUnit()
@@ -422,6 +424,7 @@ function MyRooms() {
           </ul>
         </Panel>
       )}
+      <MinibarRound />
       {finished.length > 0 ? (
         <Panel title="Finished today" description={countOf(finished.length, 'room')}>
           <ul className="space-y-2">
@@ -550,6 +553,8 @@ function RoomTask({ task, next, onOpen }: { task: HousekeepingTaskView; next: Ho
           </>
         )}
       </div>
+      {/* Only while the room is to clean: until then no next guest can be in it. */}
+      <MinibarButton room={place} />
       {canReport ? (
         <>
           <Button variant="outline" onClick={() => setReporting(true)} className="h-11 w-full">

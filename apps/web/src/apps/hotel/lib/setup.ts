@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { useCurrentContext, useOrg } from '@/core/context'
 import { getHotelSetup } from '@/data/repositories'
 import { useUnit } from '@/modules/shared'
 
@@ -18,3 +19,12 @@ export function useHotelSetup(enabled = true) {
 
 /** An amount in euros and cents as it is typed: "118", "118.5", "118,50". Never below zero. */
 export const MONEY_TYPED = /^\d{1,7}([.,]\d{1,2})?$/
+
+/** The company a unit belongs to: an outlet's is its unit's. */
+export function useCompanyId(): string | null {
+  const org = useOrg()
+  const { node } = useCurrentContext()
+  let at: typeof node | undefined = node
+  while (at && at.kind !== 'company') at = at.parentId ? org.byId.get(at.parentId) : undefined
+  return at?.id ?? null
+}

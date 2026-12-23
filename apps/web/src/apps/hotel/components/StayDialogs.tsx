@@ -31,6 +31,7 @@ import { Facts, Field, FormDialog, SelectField, actionMessage, countOf, toNumber
 
 import { DATE_PARAM, ROOM_STATUS, dayLabel, dayOptions, guestsOf } from '../lib/labels'
 
+import { StayMinibar } from './Minibar'
 import { TakePayment } from './TakePayment'
 
 /**
@@ -174,6 +175,7 @@ function NotFoundDialog({ what, onClose }: { what: string; onClose: () => void }
 /** Check out (spec 8.4): review what the stay comes to, take the payment and close it. The room goes to housekeeping. */
 export function CheckOutDialog({ reservationId, onClose }: { reservationId: string | null; onClose: () => void }) {
   const { unitId } = useUnit()
+  const queryClient = useQueryClient()
   const reservation = useQuery({
     queryKey: [STAY_DIALOG, unitId, reservationId, 'check-out', 'reservation'],
     queryFn: () => getHotelReservation(unitId, reservationId ?? ''),
@@ -192,12 +194,12 @@ export function CheckOutDialog({ reservationId, onClose }: { reservationId: stri
   if (reservationId === null) return null
   if (reservation.isError) return <NotFoundDialog what="reservation" onClose={onClose} />
   if (!reservation.data || reservation.isFetching || bill.isFetching) return null
-  return <CheckOutReview key={reservationId} reservation={reservation.data} bill={bill.data} onClose={onClose} />
+  return <CheckOutReview key={reservationId} reservation={reservation.data} bill={bill.data} onClose={onClose} onBillChanged={() => void queryClient.invalidateQueries({ queryKey: [STAY_DIALOG, unitId, reservationId, 'check-out'] })} />
 }
 
 const unpaidSchema = z.object({ reason: z.string().trim().min(3, 'Say why nothing is paid at the desk.').max(200, 'Keep it under 200 characters.') })
 
-function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelReservationView; bill: GuestBillView | undefined; onClose: () => void }) {
+function CheckOutReview({ reservation, bill, onClose, onBillChanged }: { reservation: HotelReservationView; bill: GuestBillView | undefined; onClose: () => void; onBillChanged: () => void }) {
   const { unitId, linkTo } = useUnit()
   const billHref = bill ? linkTo(`reservations/${reservation.id}/bill`) : null
   const queryClient = useQueryClient()
@@ -243,6 +245,9 @@ function CheckOutReview({ reservation, bill, onClose }: { reservation: HotelRese
             ]}
           />
           {when ? <p className="text-sm text-foreground">{when}</p> : null}
+          {bill ? (
+            <StayMinibar reservationId={reservation.id} room={{ id: reservation.roomId, number: reservation.roomNumber }} canRecord={reservation.departure.getTime() <= today.getTime()} onRecorded={onBillChanged} />
+          ) : null}
           {bill ? (
             <ul className="divide-y divide-border rounded-md border border-border">
               {bill.byDepartment.map((row) => (

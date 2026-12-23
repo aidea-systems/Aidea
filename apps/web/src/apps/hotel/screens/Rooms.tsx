@@ -18,6 +18,7 @@ import { Field, FormDialog, ModuleTabs, Panel, actionMessage, countOf, define, l
 
 import { BillSettings } from '../components/BillSettings'
 import { ReportIssue, RoomFaults } from '../components/Faults'
+import { MinibarItems } from '../components/MinibarItems'
 import { RatePlans } from '../components/RatePlans'
 import { Requests } from '../components/Requests'
 import { AddRoomDialog, EditRoomDialog, RoomsNotInUse } from '../components/RoomForms'
@@ -173,6 +174,7 @@ export function Rooms() {
             ? [
                 { id: 'room-types', label: 'Room types', content: <RoomTypes /> },
                 { id: 'rate-plans', label: 'Rate plans', content: <RatePlans /> },
+                { id: 'minibar', label: 'Minibar', content: <MinibarItems owner={owner} /> },
               ]
             : []),
           ...(canManage && owner ? [{ id: 'bill-settings', label: 'Bill settings', content: <BillSettings /> }] : []),

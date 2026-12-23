@@ -1,6 +1,6 @@
 import { format, parse } from 'date-fns'
 
-import { apiGet, apiPatch, apiPost } from '../api/http'
+import { ApiError, apiGet, apiPatch, apiPost } from '../api/http'
 import type {
   BillDepartmentResponse,
   BookingOptionsResponse,
@@ -32,7 +32,7 @@ import type {
 } from '../api/types'
 
 import { asDeskOperator } from './desk'
-import { withSentences } from './errors'
+import { ActionError, withSentences } from './errors'
 
 /**
  * A hotel's rooms, reservations and front desk, read from and written to the
@@ -876,6 +876,20 @@ export const moveBillLines = async (unitId: string, reservationId: string, lineI
   guestBillViewOf(await withSentences(() => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/split`, { lines: lineIds, bill }), REFUSALS))
 
 /**
+ * The bill does not come to what the guest was told: a minibar was recorded
+ * meanwhile, or a guest who leaves early pays the nights stayed. Nothing was
+ * taken; `total` is what it comes to.
+ */
+export class BillChangedError extends ActionError {
+  readonly total: number
+  constructor(total: number) {
+    super(`The bill comes to ${total.toFixed(2)} EUR now. Nothing was taken. Tell the guest, then take the payment.`)
+    this.name = 'BillChangedError'
+    this.total = total
+  }
+}
+
+/**
  * Takes the payment of one of a stay's bills, whole, in cash or by card. The
  * till issues the invoice at the reception's register, a guest who is still
  * in the house is checked out, and the invoice is recorded: together or not
@@ -889,17 +903,22 @@ export const moveBillLines = async (unitId: string, reservationId: string, lineI
 export async function payGuestBill(
   unitId: string,
   reservationId: string,
-  payment: { clientRequestId: string; bill: BillNumber; method: PaymentMethod; registerId: string; buyer?: InvoiceBuyer },
+  payment: { clientRequestId: string; bill: BillNumber; method: PaymentMethod; registerId: string; expected: number; buyer?: InvoiceBuyer },
 ): Promise<{ bill: GuestBillView; payment: StayPaymentView }> {
   const body = {
     clientRequestId: payment.clientRequestId,
     bill: payment.bill,
     paymentMethod: payment.method,
     tillRegisterId: payment.registerId,
+    // What the guest was told. The server compares it and works out what is paid itself.
+    expectedTotal: Math.round(payment.expected * 100),
     // The server trims the words and takes the OIB with the spaces or the "HR" people type around it.
     ...(payment.buyer ? { buyer: { name: payment.buyer.name, address: payment.buyer.address, oib: payment.buyer.oib } } : {}),
   }
-  const answer = await withSentences(() => asDeskOperator(unitId, (headers) => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/pay`, body, headers)), REFUSALS)
+  const answer = await withSentences(() => asDeskOperator(unitId, (headers) => apiPost<GuestBillResponse>(`${billPath(unitId, reservationId)}/pay`, body, headers)), REFUSALS).catch((error: unknown) => {
+    const total = error instanceof ApiError && error.code === 'BillChanged' ? (error.payload as { total?: { amount?: unknown } }).total?.amount : undefined
+    throw typeof total === 'number' ? new BillChangedError(total / 100) : error
+  })
   if (!answer.invoice) throw new Error('The server took the payment and did not say which invoice it made.')
   return { bill: guestBillViewOf(answer), payment: paymentViewOf(answer.invoice) }
 }

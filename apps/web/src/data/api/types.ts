@@ -634,6 +634,26 @@ export interface MyHousekeepingResponse {
   tasks: HousekeepingTaskResponse[]
 }
 
+/** GET .../accommodation/minibar/rooms: the rooms whose guest leaves today, and what is offered. No guest, no price. */
+export interface MinibarRoomsResponse {
+  rooms: { roomId: string; roomNumber: string; floor: number; checkedAt: string | null }[]
+  items: { id: string; name: string }[]
+}
+/** GET .../accommodation/reservations/:id/minibar. */
+export interface StayMinibarResponse {
+  offered: boolean
+  lastCheck: { at: string; by: string; byName: string | null; pieces: number } | null
+}
+/** An item of .../accommodation/minibar/items. `taxClassId` null: the minibar's class of the bill settings. */
+export interface MinibarItemResponse {
+  id: string
+  name: string
+  price: PriceResponse
+  taxClassId: string | null
+  sortOrder: number
+  isActive: boolean
+}
+
 /** POST .../accommodation/found-items: what whoever registered an item is told. It names no stay. */
 export interface RegisteredFoundItemResponse {
   id: string

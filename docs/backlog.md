@@ -1193,6 +1193,28 @@ adapter.
 
 ---
 
+### Accommodation: for a guest who leaves early, the bill on screen counts tonight and the payment does not
+
+**Why it's here.** Found on 2026-12-23 while building the minibar; as old as paying at departure. A bill read for a guest in the house counts every night up to tonight. A payment ends the stay, so it charges the nights stayed. For a guest who leaves before the last night booked, the check-out dialog and the Guest bill show a night more than the receipt will. Since that day the payment form refuses to take a total nobody was told and shows the right one, so nothing wrong is charged; the first figure on the screen is still too high.
+
+**What it'd take.** `GET reservations/:id/bill` with a flag for "as if checked out now" (`loadBill` has it: `asCheckedOutOn`), asked by the check-out dialog and the payment form. The Guest bill keeps showing tonight, and says so.
+
+**Cost of not fixing.** An extra press, and a receptionist who first reads out the wrong amount.
+
+**Trigger.** Next change to check-out.
+
+---
+
+### Accommodation: the minibar keeps no stock and cannot collect from a guest who has left
+
+**Why it's here.** Built on 2026-12-23 (ADR 0025, "The minibar, from the housekeeper's phone"). What was used is recorded; what to put back is not. Guests who stay on are not checked, which waits for the hotel's rule for occupied rooms. What is found after the guest has paid is a debt on the Unpaid tab, or is taken off. The seed's prices and tax classes are placeholders.
+
+**What it'd take.** Refilling: a list of what was used per room, from the checks' own lines (a check stores only how many). Daily checks: the rule for stayover cleans first. Collecting: a card kept on file, which is a payment provider and a legal question.
+
+**Trigger.** The head of reception's answers: when the minibar is checked, and what happens to what is found too late.
+
+---
+
 ### Accommodation: lost and found has no photo, no period, and the hotel's venues only
 
 **Why it's here.** Built on 2026-12-23 (ADR 0024, "Lost and found"). Left out on purpose: a photo; valuables logged apart, with a safe and two people; what posting an item cost and who paid; a reminder that something has been kept long; found things at a restaurant or a cafe, which have no rooms and no stays. Nothing says how long a record is kept, although its description and its closing note can name a person. The Property Act was read in the 2015 consolidated text only.
@@ -1255,7 +1277,7 @@ adapter.
 
 ### Accommodation: one department, one tax class; no price list for extras
 
-**Why it's here.** Decided on 2026-12-10 (ADR 0025, decision 6), following the frontend, where a charge is a department, words and an amount. A restaurant charge with food and wine in it has two VAT rates and must be typed as two charges. What a minibar item costs is typed each time. The VAT rate on a minibar, on laundry and on parking **was not verified**.
+**Why it's here.** Decided on 2026-12-10 (ADR 0025, decision 6), following the frontend, where a charge is a department, words and an amount. A restaurant charge with food and wine in it has two VAT rates and must be typed as two charges. (What a minibar item costs comes from the hotel's list since 2026-12-23, when housekeeping records it; a charge typed at the reception still has it typed.) The VAT rate on a minibar, on laundry and on parking **was not verified**.
 
 **What it'd take.** Extras as articles of the catalog (a price and a tax class each), which the till's receipt already understands; or charges that arrive from the restaurant's and the bar's own tills as a way of paying there ("to the room").
 

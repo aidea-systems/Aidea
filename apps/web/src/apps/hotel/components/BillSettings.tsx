@@ -6,26 +6,16 @@ import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
-import { useCurrentContext, useOrg } from '@/core/context'
 import { EmptyState, ErrorState, LoadingRegion, SkeletonRows } from '@/design/patterns'
 import { Button } from '@/design/ui/button'
 import { Input } from '@/design/ui/input'
 import { getBillSetup, saveBillSettings, type BillSetupView } from '@/data/repositories'
 import { Field, Panel, SelectField, actionMessage, toNumber, useUnit } from '@/modules/shared'
 
-import { MONEY_TYPED, useHotelSetup } from '../lib/setup'
+import { MONEY_TYPED, useCompanyId, useHotelSetup } from '../lib/setup'
 
 /** What a select holds for "no tax class" and "no account": a select cannot hold an empty value. */
 const NONE = 'none'
-
-/** The company a unit belongs to: an outlet's is its unit's. */
-function useCompanyId(): string | null {
-  const org = useOrg()
-  const { node } = useCurrentContext()
-  let at: typeof node | undefined = node
-  while (at && at.kind !== 'company') at = at.parentId ? org.byId.get(at.parentId) : undefined
-  return at?.id ?? null
-}
 
 /**
  * What a guest's bill is worked out from: the tax class of a room night and
