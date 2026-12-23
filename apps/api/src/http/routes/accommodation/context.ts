@@ -9,6 +9,7 @@ import type {
   ChangeReservationTermsError,
   CheckInError,
   CheckOutError,
+  CloseFoundItemError,
   CompleteHousekeepingTaskError,
   CreateRatePlanError,
   CreateReservationError,
@@ -19,6 +20,7 @@ import type {
   PayStayBillError,
   RatePlanLifecycleError,
   ReadGuestBillError,
+  RegisterFoundItemError,
   RemoveStayChargeError,
   RoomLifecycleError,
   RoomTypeLifecycleError,
@@ -27,6 +29,7 @@ import type {
   SetRoomOutOfOrderError,
   StartHousekeepingTaskError,
   StayGuestNotFoundError,
+  UpdateFoundItemError,
   UpdateRatePlanError,
   UpdateReservationError,
   UpdateRoomError,
@@ -87,6 +90,9 @@ export type AccommodationError =
   | StartHousekeepingTaskError
   | CompleteHousekeepingTaskError
   | InspectHousekeepingTaskError
+  | RegisterFoundItemError
+  | UpdateFoundItemError
+  | CloseFoundItemError
   | WriteStayGuestError
   | StayGuestNotFoundError
   | { kind: 'DocumentNumberErased'; id: StayGuestId }
@@ -116,6 +122,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   StayInvoiceNotFound: { status: 404, error: 'stay_invoice_not_found' },
   HousekeepingTaskNotFound: { status: 404, error: 'housekeeping_task_not_found' },
   StayGuestNotFound: { status: 404, error: 'stay_guest_not_found' },
+  FoundItemNotFound: { status: 404, error: 'found_item_not_found' },
   TaxClassNotFound: { status: 404, error: 'tax_class_not_found' },
 
   NegativeRate: { status: 400 },
@@ -127,6 +134,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   InvalidCancellationReason: { status: 400 },
   InvalidIssue: { status: 400 },
   InvalidGuest: { status: 400 },
+  ClosingNoteRequired: { status: 400 },
 
   RoomTypeNameAlreadyExists: { status: 409 },
   CannotUpdateInactiveRoomType: { status: 409 },
@@ -179,6 +187,7 @@ const ANSWERS: Record<AccommodationError['kind'], { status: number; error?: stri
   HousekeepingTaskNotOpen: { status: 409 },
   HousekeepingTaskNotFinished: { status: 409 },
   StaffMemberNotAtVenue: { status: 409 },
+  FoundItemClosed: { status: 409 },
   GuestsNotAllowed: { status: 409 },
   StayIsFull: { status: 409 },
   GuestAlreadyOnStay: { status: 409 },

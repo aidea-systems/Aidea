@@ -245,6 +245,8 @@ describe('what each role may call at its venue', () => {
       U(unitId, `accommodation/housekeeping/tasks/${UNKNOWN_ID}/start`),
     ],
     'housekeeping.mine': ['GET', U(unitId, 'accommodation/housekeeping/mine')],
+    'found-items.report': ['POST', U(unitId, 'accommodation/found-items')],
+    'found-items.manage': ['GET', U(unitId, 'accommodation/found-items')],
     'tasks.read': ['GET', U(unitId, 'tasks/tasks')],
     'tasks.write': ['POST', U(unitId, 'tasks/tasks')],
     'tasks.setup': ['POST', U(unitId, 'tasks/templates')],
@@ -286,6 +288,8 @@ describe('what each role may call at its venue', () => {
       'till.receipt.open',
       'reception.read',
       'reception.write',
+      'found-items.report',
+      'found-items.manage',
       'tasks.read',
       'tasks.write',
       'tasks.mine',
@@ -294,19 +298,22 @@ describe('what each role may call at its venue', () => {
     ]);
   });
 
-  it('lets housekeeping work its own rooms, tasks and handover and report a fault, and not the board or anything with a guest on it', async () => {
+  it('lets housekeeping work its own rooms, tasks and handover and report a fault or a found item, and not the board or anything with a guest on it', async () => {
     expect(await letThrough(HOUSEKEEPER, hotel)).toEqual([
       'unit.open',
       'housekeeping.mine',
+      // Says that something was found; the list, which names stays, is not theirs.
+      'found-items.report',
       'tasks.mine',
       'faults.report',
       'handover.use',
     ]);
   });
 
-  it('lets a technician do their own tasks and handover and report a fault, and nothing else', async () => {
+  it('lets a technician do their own tasks and handover and report a fault or a found item, and nothing else', async () => {
     expect(await letThrough(TECHNICIAN, hotel)).toEqual([
       'unit.open',
+      'found-items.report',
       'tasks.mine',
       'faults.report',
       'handover.use',

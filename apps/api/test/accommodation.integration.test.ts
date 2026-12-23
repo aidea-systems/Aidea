@@ -55,6 +55,7 @@ async function cleanupTestData(db: Database): Promise<void> {
       'stay_bill_lines',
       'stay_charges',
       'accommodation_bill_settings',
+      'found_items',
       'housekeeping_tasks',
       'room_reservations',
       'rooms',
@@ -2272,6 +2273,185 @@ describe('the guests of a stay', () => {
     const theirs = await call('GET', tokenB, rooms(hotel, `reservations/${id}/guests`));
 
     expect(theirs.status).toBe(404);
+  });
+});
+
+describe('lost and found', () => {
+  const answer = async (res: Promise<Answer>) => {
+    const { status, body } = await res;
+    return [status, body.error];
+  };
+  const found = (overrides: Json = {}): Json => ({
+    clientRequestId: randomUUID(),
+    description: 'Phone charger',
+    storage: 'Housekeeping office',
+    ...overrides,
+  });
+  const items = async (query = '') => (await get(`found-items${query}`)).body.items as Json[];
+  const patch = (id: unknown, body: Json) =>
+    call('PATCH', tokenA, rooms(hotel, `found-items/${String(id)}`), body);
+  const close = (id: unknown, body: Json) => post(`found-items/${String(id)}/close`, body);
+  /** A guest who came today and has left room 101. This venue keeps no bills. */
+  const stayThatLeft = async () => {
+    const id = String(
+      (
+        await created(
+          rooms(hotel, 'reservations'),
+          stay({ arrival: '2026-12-10', departure: '2026-12-12', roomId: room101 }),
+        )
+      ).id,
+    );
+    for (const action of ['check-in', 'check-out']) {
+      const done = await post(`reservations/${id}/${action}`);
+      if (done.status !== 200) throw new Error(`fixture ${action} answered ${done.status}`);
+    }
+    return id;
+  };
+
+  it('registers what was found without saying whose stay, lists it with the stay, and ends it once', async () => {
+    const reservationId = await stayThatLeft();
+    expect(await items()).toEqual([]);
+
+    const body = found({ description: '  Phone charger ', roomId: room101 });
+    const registered = await post('found-items', body);
+    expect(registered.status).toBe(201);
+    // Whoever finds a thing may see no guest: the answer names no stay and nobody.
+    expect(registered.body).toEqual({
+      id: expect.any(String),
+      description: 'Phone charger',
+      roomId: room101,
+      roomNumber: '101',
+      storage: 'Housekeeping office',
+      status: 'stored',
+      foundAt: NOW.toISOString(),
+      repeated: false,
+    });
+    const id = registered.body.id;
+    const again = await post('found-items', body);
+    expect([again.status, again.body.repeated, again.body.id]).toEqual([200, true, id]);
+    const lobby = await post('found-items', found({ description: 'Umbrella' }));
+    expect([lobby.status, lobby.body.roomId, lobby.body.roomNumber]).toEqual([201, null, null]);
+
+    // The list is for a reader who may see guests: the stay that last left the room is on it.
+    const listed = await items();
+    expect(listed).toHaveLength(2);
+    expect(listed.find((item) => item.id === id)).toMatchObject({
+      description: 'Phone charger',
+      roomNumber: '101',
+      status: 'stored',
+      foundBy: USER_A,
+      lastStay: {
+        reservationId,
+        code: expect.stringMatching(/^R-\d{5}$/),
+        checkedOutAt: NOW.toISOString(),
+      },
+      closing: null,
+    });
+    expect(listed.find((item) => item.id === lobby.body.id)).toMatchObject({ lastStay: null });
+    expect((await items(`?reservationId=${reservationId}`)).map((item) => item.id)).toEqual([id]);
+
+    // Where it is kept can be corrected; an empty body changes nothing.
+    const moved = await patch(id, { storage: ' Reception safe ' });
+    expect([moved.status, moved.body.storage]).toEqual([200, 'Reception safe']);
+    expect((await patch(id, {})).body).toMatchObject({ storage: 'Reception safe' });
+
+    // Something that goes to someone says to whom.
+    const silent = await close(id, { outcome: 'returned' });
+    expect([silent.status, silent.body.error, silent.body.outcome]).toEqual([
+      400,
+      'ClosingNoteRequired',
+      'returned',
+    ]);
+    const returned = await close(id, { outcome: 'returned', note: ' Collected in person ' });
+    expect(returned.status).toBe(200);
+    expect(returned.body).toMatchObject({
+      status: 'returned',
+      closing: { at: NOW.toISOString(), by: USER_A, note: 'Collected in person' },
+    });
+    // Asked again the same way nothing changes; another way, and a correction, are refused.
+    expect((await close(id, { outcome: 'returned', note: 'Posted' })).body).toMatchObject({
+      closing: { note: 'Collected in person' },
+    });
+    const otherwise = await close(id, { outcome: 'disposed' });
+    expect([otherwise.status, otherwise.body.error, otherwise.body.status]).toEqual([
+      409,
+      'FoundItemClosed',
+      'returned',
+    ]);
+    expect(await answer(patch(id, { storage: 'Bin' }))).toEqual([409, 'FoundItemClosed']);
+    // What is thrown away, or goes to the police, ends the same way.
+    const disposed = await close(lobby.body.id, { outcome: 'disposed' });
+    expect([disposed.status, disposed.body.status, (disposed.body.closing as Json).note]).toEqual([
+      200,
+      'disposed',
+      null,
+    ]);
+  });
+
+  it('refuses what is malformed or not there, and never repeats what was typed', async () => {
+    const { id } = (await post('found-items', found())).body;
+    expect(await answer(post('found-items', {}))).toEqual([400, 'invalid_body']);
+    expect(await answer(post('found-items', found({ storage: ' ' })))).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    // A stay is the server's to name.
+    expect(await answer(post('found-items', found({ reservationId: MISSING_UUID })))).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    const tooLong = await post(
+      'found-items',
+      found({ description: `Passport of ${'x'.repeat(200)}` }),
+    );
+    expect([tooLong.status, tooLong.body.error]).toEqual([400, 'invalid_body']);
+    expect(JSON.stringify(tooLong.body)).not.toContain('Passport');
+    expect(await answer(post('found-items', found({ clientRequestId: 'again' })))).toEqual([
+      400,
+      'invalid_client_request_id',
+    ]);
+    expect(await answer(post('found-items', found({ roomId: 'nope' })))).toEqual([
+      400,
+      'invalid_room_id',
+    ]);
+    expect(await answer(post('found-items', found({ roomId: MISSING_UUID })))).toEqual([
+      404,
+      'room_not_found',
+    ]);
+
+    expect(await answer(get('found-items?status=stored'))).toEqual([400, 'invalid_query']);
+    expect(await answer(get('found-items?reservationId=nope'))).toEqual([
+      400,
+      'invalid_reservation_id',
+    ]);
+    expect(await answer(patch('nope', { storage: 'Bin' }))).toEqual([400, 'invalid_found_item_id']);
+    expect(await answer(patch(MISSING_UUID, { storage: 'Bin' }))).toEqual([
+      404,
+      'found_item_not_found',
+    ]);
+    expect(await answer(patch(id, { roomId: room101 }))).toEqual([400, 'invalid_body']);
+    expect(await answer(close(id, { outcome: 'lost' }))).toEqual([400, 'invalid_body']);
+    expect(await answer(close(id, { outcome: 'returned', note: 'x'.repeat(301) }))).toEqual([
+      400,
+      'invalid_body',
+    ]);
+    expect(await answer(close(MISSING_UUID, { outcome: 'disposed' }))).toEqual([
+      404,
+      'found_item_not_found',
+    ]);
+    expect((await items()).map((item) => item.status)).toEqual(['stored']);
+  });
+
+  it('is behind the switch and the tenant like the rest', async () => {
+    const { id } = (await post('found-items', found())).body;
+    const off = await call('GET', tokenA, rooms(cafe, 'found-items'));
+    expect([off.status, off.body.error]).toEqual([403, 'module_not_enabled']);
+    expect((await call('GET', tokenB, rooms(hotel, 'found-items'))).status).toBe(404);
+    const theirs = await call('POST', tokenB, rooms(hotel, `found-items/${String(id)}/close`), {
+      outcome: 'disposed',
+    });
+    expect(theirs.status).toBe(404);
+    expect((await items())[0]?.status).toBe('stored');
   });
 });
 

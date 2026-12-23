@@ -183,6 +183,21 @@ export const PERMISSIONS = {
       'Read the rooms given to the staff member one’s sign-in is linked to, start them and say they are cleaned.',
   },
 
+  // Lost and found (ADR 0024, "Lost and found"; ADR 0026, amendment of
+  // 2026-12-23). Whoever finds a thing says so and is told no stay.
+  'found-items.report': {
+    data: 'operational',
+    allows: 'Say that something was found, and where it is kept.',
+  },
+  // One permission for reading and ending: who answers the phone gives
+  // the thing back. An item names the stay that last left its room, and
+  // its ending can name who collected it, so it is guest data.
+  'found-items.manage': {
+    data: 'guest-personal',
+    allows:
+      'Read the lost and found with the stay each item names, correct an item, and say that it was returned, handed over or disposed of.',
+  },
+
   // tasks (ADR 0028, decision 6). A task carries a room's number and a
   // line of words, never a guest's name by the system's own doing.
   'tasks.read': {
@@ -266,6 +281,8 @@ const RUNS_A_VENUE: readonly Permission[] = [
   'housekeeping.read',
   'housekeeping.write',
   'housekeeping.mine',
+  'found-items.report',
+  'found-items.manage',
   'exceptions.read',
   'tasks.read',
   'tasks.write',
@@ -325,6 +342,10 @@ export const ROLES = {
       'till.receipt.open',
       'reception.read',
       'reception.write',
+      // The reception answers the phone when a guest has left something
+      // behind (ADR 0024, "Lost and found").
+      'found-items.report',
+      'found-items.manage',
       // A guest's request is said once, at the desk, and reception sees
       // how far it is (ADR 0028).
       'tasks.read',
@@ -344,7 +365,15 @@ export const ROLES = {
   // they may report one.
   housekeeping: {
     data: ['operational'],
-    permissions: ['unit.open', 'housekeeping.mine', 'tasks.mine', 'faults.report', 'handover.use'],
+    permissions: [
+      'unit.open',
+      'housekeeping.mine',
+      'tasks.mine',
+      'faults.report',
+      // They find most of what guests leave behind; they are told no stay.
+      'found-items.report',
+      'handover.use',
+    ],
   },
 
   // A technician: their own tasks and the maintenance department's
@@ -352,7 +381,7 @@ export const ROLES = {
   // frontend does not have (ADR 0026, amendment of 2026-12-18).
   maintenance: {
     data: ['operational'],
-    permissions: ['unit.open', 'tasks.mine', 'faults.report', 'handover.use'],
+    permissions: ['unit.open', 'tasks.mine', 'faults.report', 'found-items.report', 'handover.use'],
   },
 
   // The account a till's tablet is signed in with: what the tablet app

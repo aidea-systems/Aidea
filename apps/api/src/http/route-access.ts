@@ -285,6 +285,12 @@ export const ROUTE_ACCESS: Readonly<Record<string, RouteAccess>> = {
   [`GET ${U}/accommodation/housekeeping/mine`]: unit('housekeeping.mine'),
   [`POST ${U}/accommodation/housekeeping/mine/:id/start`]: unit('housekeeping.mine'),
   [`POST ${U}/accommodation/housekeeping/mine/:id/complete`]: unit('housekeeping.mine'),
+  // Lost and found: whoever finds a thing says so; the list, with the
+  // stay it names, is the reception's and a manager's.
+  [`POST ${U}/accommodation/found-items`]: unit('found-items.report'),
+  [`GET ${U}/accommodation/found-items`]: unit('found-items.manage'),
+  [`PATCH ${U}/accommodation/found-items/:id`]: unit('found-items.manage'),
+  [`POST ${U}/accommodation/found-items/:id/close`]: unit('found-items.manage'),
 
   // tasks: work for a venue's departments (ADR 0028). The list and the steps on any task
   // are for those who hand work out; `mine` is for those who do it.

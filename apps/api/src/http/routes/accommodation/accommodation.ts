@@ -5,6 +5,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { registerModuleGuard } from '../../lib/module-guard.js';
 import { registerBillRoutes } from './bill.js';
 import type { AccommodationRouteContext } from './context.js';
+import { registerFoundItemRoutes } from './found-items.js';
 import { registerFrontDeskRoutes } from './front-desk.js';
 import { registerGuestRoutes } from './guests.js';
 import { registerHousekeepingRoutes } from './housekeeping.js';
@@ -47,5 +48,6 @@ export const accommodationRoutes: FastifyPluginAsync<AccommodationRoutesOptions>
   registerFrontDeskRoutes(app, context);
   registerBillRoutes(app, context);
   registerHousekeepingRoutes(app, context);
+  registerFoundItemRoutes(app, context);
   registerGuestRoutes(app, context);
 };

@@ -14,11 +14,13 @@ import {
   changeReservationStatus,
   checkInGuest,
   checkOutGuest,
+  closeFoundItem,
   createRatePlan,
   createReservation,
   createRoom,
   createRoomType,
   createSimulatedGuestRegistration,
+  foundItems,
   getBillSettings,
   listRatePlans,
   listReservations,
@@ -27,6 +29,7 @@ import {
   payStayBill,
   readHousekeepingBoard,
   readRoomBoard,
+  registerFoundItem,
   setBillSettings,
   setRoomHousekeepingStatus,
   stayCharges,
@@ -527,6 +530,98 @@ export async function seedAccommodationDemo(
   await seedCharges(world);
   moment = now;
   await seedHousekeeper(world, staffPin);
+  await seedFoundItems(world);
+  moment = now;
+}
+
+/** Things guests left behind. The last has gone back to its owner; the umbrella was in the lobby. */
+const SAMPLE_FOUND: ReadonlyArray<{ description: string; storage: string; returned?: string }> = [
+  { description: 'Phone charger, white', storage: 'Housekeeping office' },
+  { description: 'Reading glasses in a brown case', storage: 'Reception' },
+  { description: 'Child’s toy rabbit', storage: 'Housekeeping office' },
+  { description: 'Grey scarf', storage: 'Housekeeping office', returned: 'Posted to the guest' },
+];
+const SAMPLE_FOUND_IN_LOBBY = { description: 'Black umbrella', storage: 'Reception' };
+
+/**
+ * A few found items, once, while the hotel has none (ADR 0024, "Lost
+ * and found"): each in a room of its own that a guest left in the last
+ * days, two hours after they did, so that the item names their stay.
+ */
+async function seedFoundItems(world: SeedWorld): Promise<void> {
+  const { userDb, unitId, deps, asSystem, read, now, today } = world;
+  const any = await read((tx) =>
+    tx
+      .select({ id: foundItems.id })
+      .from(foundItems)
+      .where(eq(foundItems.businessUnitId, unitId))
+      .limit(1),
+  );
+  if (any.length > 0) return;
+
+  const recent = await read((tx) =>
+    listReservations(
+      tx,
+      unitId,
+      { from: new Date(today.getTime() - 14 * 24 * 60 * 60 * 1000), statuses: ['checked-out'] },
+      null,
+      MAX_LIST_LIMIT,
+    ),
+  );
+  // The last guest to leave each room, the latest departure first.
+  const lastOut = new Map<RoomId, Date>();
+  for (const { reservation } of recent.reservations) {
+    const out = reservation.checkedOutAt;
+    const known = lastOut.get(reservation.roomId);
+    if (out !== null && (known === undefined || out > known)) lastOut.set(reservation.roomId, out);
+  }
+  const rooms = [...lastOut].sort(([, a], [, b]) => b.getTime() - a.getTime());
+  const hoursLater = (moment: Date, hours: number) =>
+    new Date(Math.min(moment.getTime() + hours * 60 * 60 * 1000, now.getTime()));
+
+  let added = 0;
+  const register = async (
+    item: { description: string; storage: string },
+    foundAt: Date,
+    roomId?: RoomId,
+  ) => {
+    world.setClock(foundAt);
+    added += 1;
+    return must(
+      `found item "${item.description}"`,
+      await asSystem(() =>
+        registerFoundItem(userDb, deps, {
+          businessUnitId: unitId,
+          clientRequestId: randomUUID(),
+          description: item.description,
+          storage: item.storage,
+          ...(roomId === undefined ? {} : { roomId }),
+        }),
+      ),
+    ).item;
+  };
+  for (const [index, sample] of SAMPLE_FOUND.entries()) {
+    const room = rooms[index];
+    if (room === undefined) break;
+    const [roomId, leftAt] = room;
+    const item = await register(sample, hoursLater(leftAt, 2), roomId);
+    if (sample.returned === undefined) continue;
+    const { returned } = sample;
+    world.setClock(hoursLater(leftAt, 24));
+    must(
+      `return of "${sample.description}"`,
+      await asSystem(() =>
+        closeFoundItem(userDb, deps, {
+          businessUnitId: unitId,
+          id: item.id,
+          outcome: 'returned',
+          note: returned,
+        }),
+      ),
+    );
+  }
+  await register(SAMPLE_FOUND_IN_LOBBY, new Date(now.getTime() - 3 * 60 * 60 * 1000));
+  console.info(`Seed: added ${added} found items at "${HOTEL}".`);
 }
 
 /** The demo room attendant; the seed links the housekeeper's sign-in to her (seed-organization.ts). */

@@ -55,7 +55,13 @@ describe('the roles as they are', () => {
   it("keep guests' data from housekeeping, maintenance, finance and a till's tablet", () => {
     const guestData = exposing('guest-personal');
     // Every department's handover notes are guests' data: the reception's name guests.
-    expect(guestData).toEqual(['reception.read', 'reception.write', 'handover.all']);
+    // So is the lost and found's list: an item names the stay that last left its room.
+    expect(guestData).toEqual([
+      'reception.read',
+      'reception.write',
+      'found-items.manage',
+      'handover.all',
+    ]);
     for (const roleId of ['housekeeping', 'maintenance', 'finance', 'till-device']) {
       expect([roleId, held(roleId).filter((p) => guestData.includes(p))]).toEqual([roleId, []]);
     }
