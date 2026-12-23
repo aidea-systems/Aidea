@@ -12,7 +12,12 @@ import {
 } from '@bi/core';
 import type { TenantTx } from '@bi/db';
 import type { TaxClassSummary } from '@bi/financial-api';
-import type { IssueDocumentError, IssueDocumentInTxInput } from '@bi/till-api';
+import {
+  type IssueDocumentError,
+  type IssueDocumentInTxInput,
+  RECEIPT_BUYER_ADDRESS_MAX_LENGTH,
+  RECEIPT_BUYER_NAME_MAX_LENGTH,
+} from '@bi/till-api';
 import { RECEIPT_LINE_QUANTITY_MAX } from '../domain/receipt.js';
 import { type LineToIssue, completeSale, openSale } from './issue-receipt.js';
 import type { IssuedInTx } from './issuing-steps.js';
@@ -44,10 +49,16 @@ function noRate(): BasisPoints {
  * A tax class may be inactive: what a guest has had is charged, as with
  * an article off sale on a tab (ADR 0023, decision 4).
  *
+ * The document may be in a business's name (`buyer`; ADR 0022, "A
+ * receipt with a buyer"): the receipt then carries its name, address
+ * and OIB, the OIB goes to the tax authority with it, and cash above
+ * what one business may pay another is refused.
+ *
  * A malformed line (a description that is empty or too long, a quantity
  * out of range, a negative amount), a `sourceModule` that is no module
- * key and a `sourceId` or `clientRequestId` that is no UUID are bugs of
- * the calling module, not something its user can cause: they throw.
+ * key, a `sourceId` or `clientRequestId` that is no UUID, and a buyer
+ * whose name or address is empty, untrimmed or too long are bugs of the
+ * calling module, not something its user can cause: they throw.
  */
 export async function issueDocumentInTx(
   tx: TenantTx,
@@ -69,6 +80,19 @@ export async function issueDocumentInTx(
       amount.amount < 0n
     ) {
       throw new Error(`issueDocumentInTx: line ${index + 1} is malformed`);
+    }
+  }
+
+  const buyer = input.buyer ?? null;
+  if (buyer !== null) {
+    const wellFormed = (text: string, max: number) =>
+      text.length >= 1 && text.length <= max && text === text.trim();
+    if (
+      !wellFormed(buyer.name, RECEIPT_BUYER_NAME_MAX_LENGTH) ||
+      !wellFormed(buyer.address, RECEIPT_BUYER_ADDRESS_MAX_LENGTH)
+    ) {
+      // Neither is put into the message: a buyer can be a person.
+      throw new Error('issueDocumentInTx: the buyer is malformed');
     }
   }
 
@@ -163,5 +187,6 @@ export async function issueDocumentInTx(
     clientRequestId: input.clientRequestId,
     lines,
     source: { module: input.sourceModule, id: input.sourceId },
+    buyer,
   });
 }

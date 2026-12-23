@@ -31,8 +31,10 @@ import type {
   IssueReceiptLineInput,
   NoOpenShiftError,
   OperatorError,
+  ReceiptBuyer,
   RegisterError,
 } from '@bi/till-api';
+import { cashOverBusinessLimit } from '../domain/business-cash-limit.js';
 import { sumOf } from '../domain/money-sum.js';
 import { type PricedLine, computeReceiptAmounts } from '../domain/receipt-amounts.js';
 import {
@@ -183,6 +185,7 @@ export async function openSale(
 /** Why a sale that has begun is not issued. Each is one of `IssueReceiptError`. */
 export type CompleteSaleError =
   | { kind: 'ZeroTotal' }
+  | { kind: 'BusinessCashLimitExceeded'; limit: Money; total: Money }
   | NoOpenShiftError
   | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
   | { kind: 'LedgerRefused'; error: PostTransactionError }
@@ -201,6 +204,10 @@ export type CompleteSaleError =
  *
  * `source` names another module's document the receipt is for, or is
  * `null` for a sale of the till's own.
+ *
+ * `buyer` is the business the receipt is issued to, or `null`. With a
+ * buyer, cash above what one business may pay another for one receipt
+ * is refused before a number is taken (`BusinessCashLimitExceeded`).
  */
 export async function completeSale(
   tx: TenantTx,
@@ -211,11 +218,12 @@ export async function completeSale(
     clientRequestId: string;
     lines: readonly LineToIssue[];
     source: { module: string; id: string } | null;
+    buyer: ReceiptBuyer | null;
   },
 ): Promise<Result<IssuedInTx, CompleteSaleError>> {
   const ctx = getCurrentTenantContext();
   const { operator, unit, settings, tillRegister, cashRegister, cashAccountId, currency } = sale;
-  const { clientRequestId, source } = input;
+  const { clientRequestId, source, buyer } = input;
 
   // 5. Amounts. Taxed lines are split by pair of rates; pass-through
   // lines are only added up, per account they are owed to.
@@ -258,6 +266,13 @@ export async function completeSale(
   const total = sumOf(currency, [amounts.total, totalPassThrough]);
   if (isZero(total)) {
     return err({ kind: 'ZeroTotal' });
+  }
+  // A business may pay another only so much in cash for one receipt
+  // (ADR 0022, "A receipt with a buyer"). Asked here, where the total
+  // is known and nothing has been locked, numbered or written.
+  if (buyer !== null) {
+    const limit = cashOverBusinessLimit(total, input.paymentMethod);
+    if (limit !== null) return err({ kind: 'BusinessCashLimitExceeded', limit, total });
   }
 
   // 6. Lock. Everything above happened before it, so a sale holds the
@@ -381,6 +396,9 @@ export async function completeSale(
     totalPassThrough: totalPassThrough.amount,
     sourceModule: source?.module ?? null,
     sourceId: source?.id ?? null,
+    buyerName: buyer?.name ?? null,
+    buyerAddress: buyer?.address ?? null,
+    buyerOib: buyer?.oib ?? null,
     clientRequestId,
     transactionId: posted.value.id,
     kind: 'sale',
@@ -500,10 +518,16 @@ export async function issueSaleInTx(
     clientRequestId: input.clientRequestId,
     lines,
     source: null,
+    // A sale over the counter is to nobody in particular: the tablet
+    // has no screen for a buyer.
+    buyer: null,
   });
   if (isOk(issued)) return issued;
   if (issued.error.kind === 'DocumentAlreadyIssued') {
     throw new Error('issueReceipt: a sale of the till names no document');
+  }
+  if (issued.error.kind === 'BusinessCashLimitExceeded') {
+    throw new Error('issueReceipt: a sale of the till names no buyer');
   }
   return err(issued.error);
 }

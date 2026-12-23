@@ -18,6 +18,14 @@ export type FiscalizationRequest = {
   readonly premisesCode: BusinessPremisesCode;
   readonly registerCode: CashRegisterCode;
   readonly paymentMethod: PaymentMethod;
+  /**
+   * The OIB of the business the receipt was issued to, or null for a
+   * receipt to nobody in particular. Sent beside the receipt's other
+   * elements when a business pays by cash or card and takes a receipt
+   * in place of an e-invoice (Zakon o fiskalizaciji, čl. 15 st. 6;
+   * ADR 0022, "A receipt with a buyer"). It can be a person's OIB.
+   */
+  readonly recipientOib: Oib | null;
   readonly total: Money;
   readonly taxes: readonly ReceiptTax[];
   /**

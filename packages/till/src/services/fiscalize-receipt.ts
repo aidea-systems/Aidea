@@ -73,6 +73,7 @@ export async function fiscalizeReceipt(
       premisesCode: receipt.premisesCode,
       registerCode: receipt.registerCode,
       paymentMethod: receipt.paymentMethod,
+      recipientOib: receipt.buyer?.oib ?? null,
       total: receipt.total,
       taxes,
       passThrough: receipt.totalPassThrough,

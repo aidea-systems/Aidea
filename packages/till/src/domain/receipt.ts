@@ -24,6 +24,7 @@ import {
   parseCurrency,
   parseOib,
 } from '@bi/core';
+import type { ReceiptBuyer } from '@bi/till-api';
 import type { receiptLines } from '../infrastructure/db/tables/receipt-lines.js';
 import type { receiptTaxes } from '../infrastructure/db/tables/receipt-taxes.js';
 import type { receipts } from '../infrastructure/db/tables/receipts.js';
@@ -146,6 +147,13 @@ export type Receipt = {
    */
   readonly sourceModule: string | null;
   readonly sourceId: string | null;
+  /**
+   * The business the receipt was issued to, or null for a receipt to
+   * nobody in particular (ADR 0022, "A receipt with a buyer"). Stored on
+   * the receipt as given; a cancellation carries the buyer of the sale
+   * it takes back. Its OIB can be a person's: never log it.
+   */
+  readonly buyer: ReceiptBuyer | null;
   readonly clientRequestId: string;
   readonly transactionId: TransactionId;
   readonly kind: ReceiptKind;
@@ -302,6 +310,21 @@ function fiscalErrorFromDb(raw: unknown, id: string): FiscalError | null {
   return { kind: r.kind, code: r.code, message: r.message, at: r.at };
 }
 
+/**
+ * The buyer of a row: all three columns or none, which
+ * `receipts_buyer_consistency_check` holds. Neither the name nor the
+ * OIB is put into the message of a broken row: they can be a person's.
+ */
+function buyerFromDb(row: typeof receipts.$inferSelect): ReceiptBuyer | null {
+  if (row.buyerName === null && row.buyerAddress === null && row.buyerOib === null) return null;
+  if (row.buyerName === null || row.buyerAddress === null || row.buyerOib === null) {
+    return broken('receipts.buyer_*', '(a buyer in part)', row.id);
+  }
+  const oib = parseOib(row.buyerOib);
+  if (!isOk(oib)) return broken('receipts.buyer_oib', '(not a valid OIB)', row.id);
+  return { name: row.buyerName, address: row.buyerAddress, oib: oib.value };
+}
+
 /** `cancelledByReceiptId` is looked up by the query; see `Receipt`. */
 export function rowToReceipt(
   row: typeof receipts.$inferSelect,
@@ -323,6 +346,7 @@ export function rowToReceipt(
   if (paymentMethod === null) return broken('receipts.payment_method', row.paymentMethod, row.id);
   if (fiscalStatus === undefined) return broken('receipts.fiscal_status', row.fiscalStatus, row.id);
   if (fiscalMode === undefined) return broken('receipts.fiscal_mode', row.fiscalMode, row.id);
+  const buyer = buyerFromDb(row);
 
   return {
     id: row.id,
@@ -348,6 +372,7 @@ export function rowToReceipt(
     totalPassThrough: money(row.totalPassThrough, currency),
     sourceModule: row.sourceModule,
     sourceId: row.sourceId,
+    buyer,
     clientRequestId: row.clientRequestId,
     transactionId: row.transactionId,
     kind,

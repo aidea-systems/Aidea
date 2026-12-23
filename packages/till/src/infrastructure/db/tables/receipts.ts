@@ -59,6 +59,11 @@ export const receipts = appSchema.table('receipts', {
   totalPassThrough: bigint('total_pass_through', { mode: 'bigint' }).notNull().default(0n),
   sourceModule: text('source_module'),
   sourceId: uuid('source_id'),
+  // Migration 0005: the business the receipt is issued to, all three or
+  // none. The OIB is plain text here; the row mapper parses it.
+  buyerName: text('buyer_name'),
+  buyerAddress: text('buyer_address'),
+  buyerOib: text('buyer_oib'),
   clientRequestId: uuid('client_request_id').notNull(),
   transactionId: transactionIdColumn('transaction_id').notNull(),
   // Migration 0001: a receipt is a sale or the cancellation of one.

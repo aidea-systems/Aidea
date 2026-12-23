@@ -43,6 +43,7 @@ function request(overrides: Partial<FiscalizationRequest> = {}): FiscalizationRe
     premisesCode: unwrap(parseBusinessPremisesCode('POSL1')),
     registerCode: unwrap(parseCashRegisterCode('1')),
     paymentMethod: 'cash',
+    recipientOib: null,
     total: money(1000n, 'EUR'),
     taxes: [tax(2500, 300), tax(1300)],
     passThrough: money(0n, 'EUR'),

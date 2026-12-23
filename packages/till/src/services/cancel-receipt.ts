@@ -229,6 +229,12 @@ async function cancelInTx(
     // A cancellation names the receipt it cancels, not a document.
     sourceModule: null,
     sourceId: null,
+    // It is issued to whoever the sale was issued to, and goes to the
+    // tax authority with the same OIB. The database refuses any other
+    // (receipts_cancellation_buyer_check).
+    buyerName: sale.buyer?.name ?? null,
+    buyerAddress: sale.buyer?.address ?? null,
+    buyerOib: sale.buyer?.oib ?? null,
     clientRequestId,
     transactionId: reversed.value.id,
     kind: 'cancellation',

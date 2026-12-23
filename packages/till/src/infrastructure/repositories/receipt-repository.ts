@@ -127,6 +127,10 @@ export type ReceiptInsertData = {
   /** The document of another module the receipt is for, or both null. */
   sourceModule: string | null;
   sourceId: string | null;
+  /** The business the receipt is issued to: all three, or all null. */
+  buyerName: string | null;
+  buyerAddress: string | null;
+  buyerOib: string | null;
   clientRequestId: string;
   transactionId: TransactionId;
   kind: ReceiptKind;

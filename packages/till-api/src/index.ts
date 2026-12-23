@@ -8,6 +8,10 @@
  * Entries are added when another module needs them.
  */
 
+export {
+  RECEIPT_BUYER_ADDRESS_MAX_LENGTH,
+  RECEIPT_BUYER_NAME_MAX_LENGTH,
+} from './receipt-issuing.js';
 export type {
   BusinessUnitGateError,
   CancelDocumentInTxInput,
@@ -25,6 +29,7 @@ export type {
   NoOpenShiftError,
   OperatorError,
   PaymentMethod,
+  ReceiptBuyer,
   ReceiptIssuing,
   RegisterError,
   TillRegisterNotUsableReason,

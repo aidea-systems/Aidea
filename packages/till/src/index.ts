@@ -231,4 +231,6 @@ export { type FiscalizeReceiptError, fiscalizeReceipt } from './services/fiscali
 export { createReceiptIssuing } from './api/receipt-issuing.js';
 // Why a receipt for another module's document is refused, defined in
 // `@bi/till-api` and re-exported for `apps/api`, which answers it.
-export type { IssueDocumentError, StaffNotPermittedError } from '@bi/till-api';
+export type { IssueDocumentError, ReceiptBuyer, StaffNotPermittedError } from '@bi/till-api';
+export { RECEIPT_BUYER_ADDRESS_MAX_LENGTH, RECEIPT_BUYER_NAME_MAX_LENGTH } from '@bi/till-api';
+export { BUSINESS_CASH_LIMIT } from './domain/business-cash-limit.js';

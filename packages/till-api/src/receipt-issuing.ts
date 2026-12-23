@@ -4,6 +4,7 @@ import type {
   BusinessUnitId,
   Currency,
   Money,
+  Oib,
   PeriodId,
   ReceiptId,
   Result,
@@ -20,6 +21,30 @@ import type { PostTransactionError, ReverseTransactionError } from '@bi/financia
  * on `app.receipts` hold the same two values.
  */
 export type PaymentMethod = 'cash' | 'card';
+
+/**
+ * Longest name and address of a receipt's buyer. Paired with the DB
+ * CHECKs `receipts_buyer_name_check` and `receipts_buyer_address_check`
+ * (till migration 0005); change both in the same commit.
+ */
+export const RECEIPT_BUYER_NAME_MAX_LENGTH = 200;
+export const RECEIPT_BUYER_ADDRESS_MAX_LENGTH = 300;
+
+/**
+ * The business a receipt is issued to, when it asked for the receipt in
+ * its own name (ADR 0022, "A receipt with a buyer"): its name, its
+ * address as one line, and its Croatian OIB. The three stand on the
+ * receipt as given and the OIB goes to the tax authority with it.
+ *
+ * `name` and `address` are trimmed, not empty and within the bounds
+ * above; whoever builds one has checked. **The OIB can be a person's**
+ * (a sole trader's): never log a buyer.
+ */
+export type ReceiptBuyer = {
+  readonly name: string;
+  readonly address: string;
+  readonly oib: Oib;
+};
 
 /** A business unit that cannot sell: it is not in the caller's tenant, or it is closed. */
 export type BusinessUnitGateError =
@@ -178,6 +203,12 @@ export type IssueDocumentInTxInput = {
   sourceId: string;
   /** In the order they stand on the receipt. */
   lines: readonly IssueDocumentLineInput[];
+  /**
+   * The business the receipt is issued to, when the document is to be
+   * in its name. Left out for a receipt to nobody in particular. A
+   * malformed name or address is a programming error and throws.
+   */
+  buyer?: ReceiptBuyer;
 };
 
 /**
@@ -190,6 +221,9 @@ export type IssueDocumentInTxInput = {
  *   - `PassThroughAccountNotUsable`: the account is not an active,
  *     postable liability account of the unit's company.
  *   - `DocumentAlreadyIssued`: the document has a receipt already.
+ *   - `BusinessCashLimitExceeded`: the receipt names a buyer, is paid in
+ *     cash and comes to more than one business may pay another in cash
+ *     for one receipt (700.00 EUR; Zakon o fiskalizaciji, čl. 30 st. 3).
  *
  * The rest are what refuses a sale over the counter.
  */
@@ -213,6 +247,7 @@ export type IssueDocumentError =
       reason: 'not_found' | 'inactive' | 'not_postable' | 'not_a_liability';
     }
   | { kind: 'ZeroTotal' }
+  | { kind: 'BusinessCashLimitExceeded'; limit: Money; total: Money }
   | NoOpenShiftError
   | { kind: 'AccountingPeriodClosed'; businessDate: Date; periodId: PeriodId }
   | { kind: 'LedgerRefused'; error: PostTransactionError }
